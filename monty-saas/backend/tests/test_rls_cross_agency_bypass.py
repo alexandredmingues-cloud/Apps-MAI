@@ -311,6 +311,19 @@ async def test_security_definer_not_executable_by_ephemeral_role() -> None:
             )
 
         async with engine.begin() as conn:
+            privileges = (
+                await conn.execute(
+                    text("""
+                        SELECT
+                          has_function_privilege(:role, 'monty_set_rls_context_secret(text)', 'EXECUTE'),
+                          has_function_privilege(:role, 'monty_verified_rls_payload()', 'EXECUTE'),
+                          has_table_privilege(:role, 'monty_private.rls_context_secrets', 'SELECT')
+                    """),
+                    {"role": role_name},
+                )
+            ).one()
+            assert privileges == (False, False, False), "Runtime roles must not read or rotate the signing secret"
+
             await conn.execute(text(f'SET LOCAL ROLE "{role_name}"'))
             with pytest.raises(DBAPIError):
                 async with conn.begin_nested():
