@@ -316,8 +316,7 @@ export function MarketplacePublishForm({
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               {photos.map((photo) => (
                 <div key={photo.id} className="relative rounded-lg overflow-hidden border border-borderSubtle aspect-square bg-white">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photo.url} alt={photo.name} className="w-full h-full object-cover" />
+                                    <img src={photo.url} alt={photo.name} className="w-full h-full object-cover" />
                   <button
                     type="button"
                     onClick={() => handleRemovePhoto(photo.id)}
@@ -431,8 +430,7 @@ export function MarketplacePublishForm({
 
           {photos.length > 0 && (
             <div className="rounded-xl overflow-hidden border border-borderSubtle h-40 bg-ivoryWarm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photos[0].url} alt={previewTitle} className="w-full h-full object-cover" />
+                            <img src={photos[0].url} alt={previewTitle} className="w-full h-full object-cover" />
             </div>
           )}
 
