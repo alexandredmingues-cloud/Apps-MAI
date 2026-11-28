@@ -69,11 +69,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mon_agent_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO mon_agent_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  GRANT EXECUTE ON FUNCTIONS TO mon_agent_app;
 ```
 
-If migrations create objects under a different owner, repeat the default-privilege statements for that exact owner. Do not assume `postgres` owns every object.
+If migrations create objects under a different owner, repeat the table/sequence default-privilege statements for that exact owner. Do not configure broad default EXECUTE grants on functions: new SECURITY DEFINER functions must be reviewed and granted individually.
 
 ## Verify before switching the API
 
