@@ -120,6 +120,41 @@ The membership query should return no unexpected privileged roles. The ownership
 7. Only then schedule the production secret change with a rollback URL stored securely.
 8. Keep Alembic migrations on the admin/migration connection; the runtime role must not receive DDL rights.
 
+## Signed RLS context secret (migration 0021)
+
+The API no longer authorizes rows from caller-settable `app.current_agency_id`,
+`app.current_user_id`, `app.current_role`, `app.payment_processor`,
+`app.messaging_processor`, or `app.rnic_pass_token` flags. RLS reads a short-lived
+HMAC-SHA256 context token (`app.rls_context_token`) and fails closed if its
+signature, claims, or expiry are invalid. The maximum accepted token lifetime is
+10 minutes; the API currently issues 5-minute tokens.
+
+1. Generate a separate random secret of at least 32 characters. Store it as
+   `RLS_CONTEXT_SECRET` in the API secret manager. Do not reuse the user JWT secret.
+2. After migration `0021_signed_rls_context` is applied, connect to PostgreSQL as
+   a true superuser (normally `postgres`) and provision the exact same secret:
+
+   ```sql
+   SELECT public.monty_set_rls_context_secret('<RLS_CONTEXT_SECRET>');
+   ```
+
+   Run this statement locally in the SQL editor; never commit the real value or
+   include it in a pull request, log, issue, or chat. The function rejects callers
+   that are not PostgreSQL superusers.
+3. Restart the API only after both sides are configured. If the secret is absent
+   or mismatched, all tenant RLS context resolves to anonymous and protected
+   queries fail closed. Do not restore legacy GUC authorization as a workaround.
+4. Verify while connected as the runtime role that it cannot read
+   `monty_private.rls_context_secrets`, and that it cannot execute
+   `monty_set_rls_context_secret(text)`. It should be able to execute only the
+   signed RLS helper functions explicitly granted by migration 0021.
+
+The signed token also carries narrow scopes for payment processing, messaging,
+DVF synchronization and governance operations. A raw `app.payment_processor`,
+`app.messaging_processor`, or `app.rnic_pass_token` setting grants no access.
+RNIC bearer-token access is represented only by a SHA-256 hash inside the signed
+context, not by a caller-controlled GUC.
+
 ## Rollback
 
 If staging checks fail, restore the previous runtime secret in the hosting secret manager and restart the API. Do not drop the new role until logs and connection pools show it is unused. Never disable FORCE RLS or the production role guard as a rollback shortcut.
