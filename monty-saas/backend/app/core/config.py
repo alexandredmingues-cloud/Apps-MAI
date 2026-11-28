@@ -70,6 +70,7 @@ class Settings:
     local_llm_allow_private_hosts: bool = False
     turnstile_secret_key: str = ""
     turnstile_allowed_hostnames: tuple[str, ...] = ()
+    rls_context_secret: str = ""
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -87,6 +88,16 @@ class Settings:
         if self.is_production:
             raise RuntimeError("JWT_SECRET must be configured in production.")
         return _PROCESS_EPHEMERAL_DEV_SECRET
+
+    @property
+    def effective_rls_context_secret(self) -> str:
+        if self.rls_context_secret:
+            if len(self.rls_context_secret) < 32:
+                raise RuntimeError("RLS_CONTEXT_SECRET doit contenir au moins 32 caractères.")
+            return self.rls_context_secret
+        if self.is_production:
+            raise RuntimeError("RLS_CONTEXT_SECRET doit être configuré en production.")
+        return self.effective_jwt_secret
 
     @property
     def is_production(self) -> bool:
@@ -163,4 +174,5 @@ def load_settings() -> Settings:
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
         turnstile_secret_key=os.environ.get("TURNSTILE_SECRET_KEY", "").strip(),
         turnstile_allowed_hostnames=tuple(h.strip().lower() for h in os.environ.get("TURNSTILE_ALLOWED_HOSTNAMES", "").split(",") if h.strip()),
+        rls_context_secret=os.environ.get("RLS_CONTEXT_SECRET", "").strip(),
     )
