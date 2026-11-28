@@ -115,6 +115,11 @@ jobs:
           echo "| Policies USING/CHECK (true) | $PERMISSIVE |" >> "$REPORT"
           test "$PERMISSIVE" = "0"
 
+          AGENCY_POLICY_GAPS=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT count(*) FROM information_schema.columns c WHERE c.table_schema='public' AND c.column_name='agency_id' AND c.table_name <> 'alembic_version' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=c.table_schema AND p.tablename=c.table_name)")
+          echo "| Tables with agency_id and no RLS policy | $AGENCY_POLICY_GAPS |" >> "$REPORT"
+          test "$AGENCY_POLICY_GAPS" = "0"
+
           PRIVATE_SCHEMA=$(psql -h localhost -U postgres -d monty_audit -Atc \
             "SELECT has_schema_privilege('mon_agent_app','monty_private','USAGE')")
           echo "| Runtime role can use monty_private | $PRIVATE_SCHEMA |" >> "$REPORT"

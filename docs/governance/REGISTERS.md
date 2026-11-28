@@ -56,4 +56,4 @@ Le statut « opérationnel » exige un parcours API, une persistance et un test.
 | 2026-11-28 | #10 | `audit/p0-guc-capability-spoofing` | Documentation du P0 GUC. | Fusionnée. |
 | 2026-11-28 | #11 | `fix/p0-signed-rls-context` | Contexte RLS signé, migration 0021, tests RLS. | 13 tests RLS réels, CI verte hors Vercel. |
 | 2026-11-29 | #12 | `fix/signed-rls-context-regressions` | Réparation des flux Stripe, publicité, Price Index, Alembic et Render. | 189 tests, migration vierge, validation sous `mon_agent_app`. |
-| 2026-11-29 | #13 | `chore/audit-governance` | Registres, grille qualité, workflow d'audit en lecture seule. | À vérifier par la CI. |
+| 2026-11-29 | #13 | `chore/audit-governance` | Registres, grille qualité, workflow d'audit en lecture seule, dont le contrôle des tables `agency_id` sans policy (ajouté après revue de cohérence). | YAML analysé ; grep GUC local vide ; invariant `agency_id` = 0 sur PostgreSQL 16. Runs CI GitHub déclenchés, résultat final en attente. |
