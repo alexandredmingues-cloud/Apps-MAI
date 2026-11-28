@@ -80,7 +80,7 @@ BEGIN
 
   v_parts := string_to_array(v_token, '.');
   IF array_length(v_parts, 1) <> 3 OR EXISTS (
-    SELECT 1 FROM unnest(v_parts) AS part WHERE part = ''
+    SELECT 1 FROM unnest(v_parts) AS u(part) WHERE u.part = ''
   ) THEN
     RETURN NULL;
   END IF;
