@@ -229,6 +229,10 @@ BEGIN
   FOREACH v_role IN ARRAY ARRAY['monty_app', 'mon_agent_app'] LOOP
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_role) THEN
       EXECUTE format(
+        'REVOKE ALL ON FUNCTION public.monty_set_rls_context_secret(text), public.monty_verified_rls_payload() FROM %I',
+        v_role
+      );
+      EXECUTE format(
         'GRANT EXECUTE ON FUNCTION public.monty_current_agency_id(), public.monty_current_user_id(), public.monty_current_role(), public.monty_is_super_admin(), public.monty_has_scope(text), public.monty_is_current_rnic_pass(text) TO %I',
         v_role
       );
