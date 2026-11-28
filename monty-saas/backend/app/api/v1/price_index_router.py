@@ -6,8 +6,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, require_permission
-from app.core.rbac import MontyRole, Permission, TenantContext
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_optional_tenant,
+    require_permission,
+)
+from app.core.rbac import Permission, TenantContext
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
 from app.domain.ademe_dpe_service import ademe_dpe_service
 from app.domain.country_packs import CountryCode
@@ -72,6 +77,7 @@ async def lookup_ademe_dpe_diagnostics(
 @price_index_router.post("/price-index/evaluate")
 async def evaluate_monty_price_index(
     body: PriceIndexEvaluateRequest,
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     comps = [
@@ -88,12 +94,15 @@ async def evaluate_monty_price_index(
     ]
     cfg_override = None
     pg_ctx: TenantContext | None = None
-    if _use_pg_agency(sf, body.agency_id):
-        pg_ctx = TenantContext(user_id="price-index-eval", agency_id=body.agency_id, role=MontyRole.BUYER)
+    # The agency id in the request body is untrusted. Database access (config
+    # and history) is allowed only for an authenticated, revalidated tenant.
+    effective_agency_id = ctx.agency_id if ctx is not None else body.agency_id
+    if ctx is not None and _use_pg_agency(sf, ctx.agency_id):
+        pg_ctx = ctx
         cfg_override = await PostgresV3OrchestratorRepository(sf).get_price_index_config(pg_ctx)
     try:
         res = monty_price_engine.evaluate_property(
-            agency_id=body.agency_id,
+            agency_id=effective_agency_id,
             target_ref=body.target_ref,
             title=body.title,
             country_code=body.country_code,
@@ -120,7 +129,7 @@ async def evaluate_monty_price_index(
             pg_ctx,
             PriceIndexHistoryRecord(
                 id=str(res["history_record_id"]),
-                agency_id=body.agency_id,
+                agency_id=pg_ctx.agency_id,
                 target_ref=body.target_ref,
                 title=body.title,
                 country_code=body.country_code.value,

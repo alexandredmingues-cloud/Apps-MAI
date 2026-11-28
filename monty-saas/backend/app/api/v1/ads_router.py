@@ -15,6 +15,7 @@ from app.api.v1.deps import _rate_limiter, get_db_session_factory, get_settings,
 from app.core.config import Settings
 from app.core.turnstile import verify_turnstile
 from app.core.rbac import Permission, TenantContext
+from app.db.session import set_rls_context
 
 ads_router = APIRouter(prefix="/ads", tags=["Publicité de marques"])
 
@@ -158,7 +159,14 @@ async def list_ad_requests(
     factory = await _session(sf)
     async with factory() as session:
         async with session.begin():
-            await session.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            # Migration 0021 only accepts the HMAC-signed role claim. The legacy
+            # app.current_role GUC no longer grants brand_ads_super_admin_all.
+            await set_rls_context(
+                session,
+                user_id=ctx.user_id,
+                agency_id=ctx.agency_id,
+                role=ctx.role.value,
+            )
             result = await session.execute(text("""SELECT id, advertiser_name, brand_name, contact_email,
                 website_url, creative_image_url, target_url, placement, country_code, city, headline,
                 description, campaign_budget_euro, status, starts_at, ends_at, impressions, clicks, created_at
@@ -178,7 +186,12 @@ async def review_ad_request(
     factory = await _session(sf)
     async with factory() as session:
         async with session.begin():
-            await session.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            await set_rls_context(
+                session,
+                user_id=ctx.user_id,
+                agency_id=ctx.agency_id,
+                role=ctx.role.value,
+            )
             result = await session.execute(text("""UPDATE brand_ad_campaigns SET status = :status,
                 starts_at = COALESCE(:starts_at, starts_at), ends_at = COALESCE(:ends_at, ends_at),
                 reviewed_at = now(), updated_at = now() WHERE id = :id RETURNING id, status"""),

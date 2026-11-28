@@ -6,15 +6,15 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool, text
 
+from app.db.session import normalize_sync_pg_url
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.environ.get("DATABASE_URL_SYNC") or os.environ.get("DATABASE_URL", "")
-if database_url.startswith("postgresql+asyncpg://"):
-    database_url = database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
-elif database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+database_url = normalize_sync_pg_url(
+    os.environ.get("DATABASE_URL_SYNC") or os.environ.get("DATABASE_URL", "")
+)
 
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url)

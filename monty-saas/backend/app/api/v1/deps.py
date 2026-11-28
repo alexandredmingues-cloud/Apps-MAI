@@ -166,6 +166,23 @@ def check_ai_rate_limit(ctx: TenantContext) -> None:
         )
 
 
+async def get_optional_tenant(
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
+    session_factory=Depends(get_db_session_factory),
+) -> TenantContext | None:
+    """Authenticate when a bearer token is supplied, otherwise return None.
+
+    Public calculators stay usable anonymously, but any supplied token is
+    validated with the same revocation and membership checks as a protected
+    route. A public endpoint must never trust a client-provided agency id for
+    database access.
+    """
+    if not authorization:
+        return None
+    return await get_current_tenant(authorization, settings, session_factory)
+
+
 def require_permission(permission: Permission):
     def _dep(ctx: TenantContext = Depends(get_current_tenant)) -> TenantContext:
         try:

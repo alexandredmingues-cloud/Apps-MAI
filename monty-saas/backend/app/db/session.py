@@ -22,6 +22,22 @@ def normalize_async_pg_url(raw_url: str) -> str:
     return raw_url
 
 
+def normalize_sync_pg_url(raw_url: str) -> str:
+    """Normalize a PostgreSQL URL for Alembic's synchronous psycopg 3 driver.
+
+    Render and Supabase both expose plain ``postgresql://`` URLs. SQLAlchemy
+    would otherwise select psycopg2, which is not a declared dependency, so
+    ``alembic upgrade head`` fails before the service starts.
+    """
+    if raw_url.startswith("postgresql+asyncpg://"):
+        return raw_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+    if raw_url.startswith("postgres://"):
+        return raw_url.replace("postgres://", "postgresql+psycopg://", 1)
+    if raw_url.startswith("postgresql://"):
+        return raw_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return raw_url
+
+
 def get_engine_pool_options() -> dict[str, int | float | bool]:
     """Pool PostgreSQL configurable par instance, avec bornes pour éviter l'épuisement des connexions."""
     def bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:

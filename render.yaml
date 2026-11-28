@@ -27,6 +27,11 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      # Must be the same >=32-character secret provisioned in PostgreSQL with
+      # public.monty_set_rls_context_secret(...). Missing it makes every
+      # authenticated request fail closed in production (migration 0021).
+      - key: RLS_CONTEXT_SECRET
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: STRIPE_SECRET_KEY
