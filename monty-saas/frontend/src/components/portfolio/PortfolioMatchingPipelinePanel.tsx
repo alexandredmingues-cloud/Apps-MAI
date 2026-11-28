@@ -171,8 +171,7 @@ export function PortfolioMatchingPipelinePanel({
 
   useEffect(() => {
     refreshPortfolio();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      }, []);
 
   const selectedProp = properties.find((p) => p.id === selectedPropId) ?? properties[0] ?? null;
 
