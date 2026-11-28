@@ -12,9 +12,10 @@ Dernière mise à jour : 2026-11-29.
 | AUD-004 | P1 | Corrigé, PR #12 | `render.yaml` ne déclare pas `RLS_CONTEXT_SECRET`. | `config.py` lève en production. | Variable ajoutée au manifeste. |
 | AUD-005 | P2 | Corrigé, PR #12 | `/price-index/evaluate` faisait confiance à l'`agency_id` du corps et utilisait une identité non-UUID. | Insertion d'historique refusée en RLS. | `get_optional_tenant`, base réservée aux tenants revalidés. |
 | AUD-006 | P2 | Corrigé, PR #12 | `list_module_flags()` utilisait `public-reader`, identité non-UUID. | Rejet du payload signé. | Identité UUID système. |
-| AUD-007 | P2 | Ouvert | Pas de limitation de débit sur les endpoints publics de checkout et d'évaluation. | Revue statique des routes sans `get_current_tenant`. | À traiter : limiteur par IP et empreinte de charge utile. |
-| AUD-008 | P3 | Ouvert | `GET /billing/seller-pack/verify` expose statut et `dossier_id` à partir d'un `order_id`. | Revue de `billing_router.py`. | À traiter : jeton de vérification signé. |
+| AUD-007 | P2 | Ouvert | Les chemins anonymes des routes checkout RNIC/Pack Vendeur et Price Index n'attachent pas de limiteur. | Revue de `billing_router.py` (pas de dépendance limiter) et `price_index_router.py`; le limiteur existant est uniquement appelé par `get_current_tenant`/AI, pas par ces chemins anonymes. | À traiter : limiteur partagé distribué, clé IP fiable derrière proxy; ne pas activer avant validation de la source IP de Render. |
+| AUD-008 | P3 | Ouvert | `GET /billing/seller-pack/verify` retourne statut et `dossier_id` sur le seul `order_id`; l'ID peut aussi être fourni au checkout. | Lecture de `billing_router.py:265-280, 372-421` : données retournées avant comparaison de `session_id` ou identité propriétaire. Reproduction d'impact à ajouter. | À traiter : preuve de possession (session Stripe liée ou jeton aléatoire dédié), sans casser le retour checkout. |
 | AUD-009 | P3 | Ouvert | `POST /auth/dev-session` dépend de `ENABLE_DEV_AUTH`, désactivé par défaut et en production. | Revue de `config.py`. | Test de démarrage production à ajouter. |
+| AUD-010 | P2 | En cours de confirmation | Les routes RNIC calculent le niveau gratuit depuis le rôle du JWT via `_resolve_optional_tenant`, sans revalidation de session/adhésion en base. | Revue statique de `notaries_rnic_router.py:27-38, 255-314` et `is_rnic_free_for_role` : `SELLER`/rôles agence obtiennent l'accès gratuit; aucun appel à `monty_auth_validate_session` sur ces routes. Test avec adhésion révoquée non exécuté. | Priorité suivante : utiliser la dépendance tenant revalidée ou un résolveur partagé, puis test de révocation et accès RNIC. |
 
 ## 2. Registre des vulnérabilités
 
@@ -25,6 +26,7 @@ Dernière mise à jour : 2026-11-29.
 | VULN-003 | P1 | Corrigé, PR #12 | Confiance dans l'`agency_id` client sur l'évaluation publique du Price Index. | Risque de lecture/écriture inter-agences si l'identité avait été corrigée naïvement. | Même rapport. |
 | VULN-004 | P2 | Ouvert | Absence de limitation de débit sur plusieurs endpoints publics. | Abus de création de sessions Stripe, scraping, déni de service applicatif. | AUD-007. |
 | VULN-005 | P3 | Ouvert | Vérification publique d'une commande à partir d'un `order_id`. | Fuite limitée de statut et de `dossier_id` si l'identifiant est deviné. | AUD-008. |
+| VULN-006 | P2 | À reproduire | Entitlement RNIC potentiellement fondé sur un rôle JWT périmé plutôt que sur l'adhésion actuellement active. | Accès gratuit aux rôles éligibles jusqu'à expiration du jeton après révocation possible; pas encore prouvé en E2E. | AUD-010, `notaries_rnic_router.py`. |
 
 ## 3. Registre des fonctionnalités
 
@@ -56,4 +58,4 @@ Le statut « opérationnel » exige un parcours API, une persistance et un test.
 | 2026-11-28 | #10 | `audit/p0-guc-capability-spoofing` | Documentation du P0 GUC. | Fusionnée. |
 | 2026-11-28 | #11 | `fix/p0-signed-rls-context` | Contexte RLS signé, migration 0021, tests RLS. | 13 tests RLS réels, CI verte hors Vercel. |
 | 2026-11-29 | #12 | `fix/signed-rls-context-regressions` | Réparation des flux Stripe, publicité, Price Index, Alembic et Render. | 189 tests, migration vierge, validation sous `mon_agent_app`. |
-| 2026-11-29 | #13 | `chore/audit-governance` | Registres, grille qualité, workflow d'audit en lecture seule, dont le contrôle des tables `agency_id` sans policy (ajouté après revue de cohérence). | YAML analysé ; grep GUC local vide ; invariant `agency_id` = 0 sur PostgreSQL 16. Runs CI GitHub déclenchés, résultat final en attente. |
+| 2026-11-29 | #13 | `chore/audit-governance` | Registres, grille qualité, workflow d'audit en lecture seule, dont le contrôle des tables `agency_id` sans policy (ajouté après revue de cohérence). | YAML analysé ; grep GUC local vide ; invariant `agency_id` = 0 sur PostgreSQL 16. Run Monty Audit vert sur `93052eb`; CI tri-plateforme en cours; preview Vercel rejetée pour limite de builds 24 h. |
