@@ -53,6 +53,7 @@ jobs:
         env:
           ENVIRONMENT: development
           ENABLE_DEV_AUTH: "true"
+          RLS_CONTEXT_SECRET: "ci-only-rls-context-secret-not-for-production-2026"
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/monagent_test
         run: |
           python -m compileall -q app tests
@@ -91,6 +92,7 @@ jobs:
           ENVIRONMENT: development
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/monagent_test
           JWT_SECRET: ci-only-secret-not-for-production-000000000000
+          RLS_CONTEXT_SECRET: ci-only-rls-context-secret-not-for-production-2026
         run: |
           set -euo pipefail
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/monagent-api.log 2>&1 &
