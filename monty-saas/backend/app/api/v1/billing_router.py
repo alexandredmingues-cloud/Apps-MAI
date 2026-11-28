@@ -17,6 +17,11 @@ from app.core.stripe_errors import (
     require_checkout_session_payload,
     stripe_transport_guard,
 )
+from app.services.stripe_webhook import (
+    extract_event_core,
+    is_paid_eur_one_time_session,
+    subscription_status_for_event,
+)
 from app.db.postgres_notaries_rnic_repository import PostgresNotariesRnicRepository
 from app.db.postgres_repositories import PostgresBillingRepository
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
@@ -186,6 +191,7 @@ async def create_rnic_particulier_checkout(
                     "metadata[pass_token]": pass_token,
                     "metadata[buyer_email]": clean_email,
                     "metadata[user_id]": ctx.user_id if ctx else "",
+                    "metadata[amount_euro]": str(settings.rnic_particulier_price_euro),
                 },
             )
         if resp.status_code >= 400:
@@ -422,6 +428,14 @@ async def stripe_webhook_handler(
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict:
+    """
+    Endpoint public Stripe (pas de JWT).
+
+    - Vérifie Stripe-Signature (HMAC + fenêtre anti-rejeu).
+    - Idempotence via table `stripe_webhook_events` (Postgres) ou set mémoire (dev).
+    - Route les événements SaaS / Pack vendeur / Pass RNIC.
+    - N'active un paiement unique qu'après confirmation `payment_status=paid`.
+    """
     payload_bytes = await request.body()
     try:
         event = verify_stripe_webhook_signature(
@@ -429,13 +443,22 @@ async def stripe_webhook_handler(
             stripe_signature,
             settings.stripe_webhook_secret,
         )
-        event_id = str(event.get("id", "")).strip()
-        event_type = str(event.get("type", "")).strip()
-        obj = event.get("data", {}).get("object", {})
-        metadata = obj.get("metadata", {}) or {}
+        event_id, event_type, obj, metadata = extract_event_core(event)
 
+        # --- Pack documents vendeur (paiement unique) ---
         if metadata.get("order_type") == "SELLER_PACK":
             order_id = str(metadata.get("order_id") or "").strip()
+            if event_type == "checkout.session.completed":
+                try:
+                    expected = int(metadata.get("amount_euro") or settings.seller_pack_price_euro)
+                except (TypeError, ValueError):
+                    expected = int(settings.seller_pack_price_euro)
+                if not is_paid_eur_one_time_session(obj, expected):
+                    return {
+                        "status": "payment_not_confirmed",
+                        "event_id": event_id,
+                        "event_type": event_type,
+                    }
             if sf is not None:
                 processed = await PostgresBillingRepository(sf).record_webhook_and_update_agency(
                     event_id=event_id,
@@ -448,7 +471,7 @@ async def stripe_webhook_handler(
                 )
                 if not processed:
                     return {"status": "duplicate_ignored", "event_id": event_id, "event_type": event_type}
-                if event_type == "checkout.session.completed":
+                if event_type == "checkout.session.completed" and order_id:
                     await PostgresV3OrchestratorRepository(sf).mark_seller_pack_order_paid(
                         order_id=order_id,
                         stripe_session_id=str(obj.get("id") or event_id),
@@ -459,12 +482,12 @@ async def stripe_webhook_handler(
                     "event_type": event_type,
                     "seller_pack_order_id": order_id,
                 }
-            if event_id in getattr(_billing, "_processed_events", set()):
-                return {"status": "duplicate_ignored", "event_id": event_id, "event_type": event_type}
             if not hasattr(_billing, "_processed_events"):
                 _billing._processed_events = set()
+            if event_id in _billing._processed_events:
+                return {"status": "duplicate_ignored", "event_id": event_id, "event_type": event_type}
             _billing._processed_events.add(event_id)
-            if event_type == "checkout.session.completed":
+            if event_type == "checkout.session.completed" and order_id:
                 existing_order = _seller_pack_orders.get(order_id) or {}
                 existing_order.update(
                     {
@@ -486,7 +509,22 @@ async def stripe_webhook_handler(
                 "seller_pack_order_id": order_id,
             }
 
+        # --- Pass RNIC particulier (paiement unique) ---
         if metadata.get("pass_type") == "RNIC_PARTICULIER":
+            if event_type == "checkout.session.completed":
+                try:
+                    expected = int(metadata.get("amount_euro") or settings.rnic_particulier_price_euro)
+                except (TypeError, ValueError):
+                    expected = int(settings.rnic_particulier_price_euro)
+                paid_ok = is_paid_eur_one_time_session(obj, expected) or (
+                    not metadata.get("amount_euro") and obj.get("payment_status") == "paid"
+                )
+                if not paid_ok:
+                    return {
+                        "status": "payment_not_confirmed",
+                        "event_id": event_id,
+                        "event_type": event_type,
+                    }
             if sf is not None:
                 processed = await PostgresBillingRepository(sf).record_webhook_and_update_agency(
                     event_id=event_id,
@@ -502,7 +540,9 @@ async def stripe_webhook_handler(
                 if event_type == "checkout.session.completed":
                     rec = await PostgresNotariesRnicRepository(sf).issue_active_rnic_pass(
                         user_id=str(metadata.get("user_id") or "") or None,
-                        buyer_email=str(metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"),
+                        buyer_email=str(
+                            metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"
+                        ),
                         stripe_session_id=str(obj.get("id") or event_id),
                         pass_token=str(metadata.get("pass_token") or ""),
                         amount_euro=settings.rnic_particulier_price_euro,
@@ -523,7 +563,9 @@ async def stripe_webhook_handler(
             if event_type == "checkout.session.completed":
                 rec = _rnic_access.issue_active_pass(
                     user_id=str(metadata.get("user_id") or "") or None,
-                    buyer_email=str(metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"),
+                    buyer_email=str(
+                        metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"
+                    ),
                     stripe_session_id=str(obj.get("id") or event_id),
                     pass_token=str(metadata.get("pass_token") or ""),
                     amount_euro=settings.rnic_particulier_price_euro,
@@ -536,18 +578,11 @@ async def stripe_webhook_handler(
                 }
             return {"status": "processed", "event_id": event_id, "event_type": event_type}
 
+        # --- Abonnement SaaS agence ---
         if sf is not None:
             agency_id = str(metadata.get("agency_id", "")).strip()
             plan_code = str(metadata.get("plan_code", "AGENCY")).strip().upper()
-            if event_type in ("checkout.session.completed", "invoice.payment_succeeded"):
-                sub_status = "ACTIVE"
-            elif event_type == "invoice.payment_failed":
-                sub_status = "PAST_DUE"
-            elif event_type == "customer.subscription.deleted":
-                sub_status = "CANCELED"
-            else:
-                sub_status = "ACTIVE"
-
+            sub_status = subscription_status_for_event(event_type, current="ACTIVE")
             repo = PostgresBillingRepository(sf)
             processed = await repo.record_webhook_and_update_agency(
                 event_id=event_id,
@@ -562,6 +597,7 @@ async def stripe_webhook_handler(
                 "status": "processed" if processed else "duplicate_ignored",
                 "event_id": event_id,
                 "event_type": event_type,
+                "agency_id": agency_id,
             }
 
         return _billing.process_stripe_webhook(
@@ -570,4 +606,7 @@ async def stripe_webhook_handler(
             webhook_secret=settings.stripe_webhook_secret,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "stripe_webhook_invalid", "message": str(exc)[:180]},
+        ) from exc
