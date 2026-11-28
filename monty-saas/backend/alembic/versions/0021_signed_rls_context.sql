@@ -337,6 +337,31 @@ CREATE POLICY tenant_isolation_memberships ON public.agency_memberships
     OR agency_id = public.monty_current_agency_id()
   );
 
+-- 0014 also trusted the caller-controlled role GUC for advertiser administration.
+DROP POLICY IF EXISTS brand_ads_super_admin_all ON public.brand_ad_campaigns;
+CREATE POLICY brand_ads_super_admin_all ON public.brand_ad_campaigns
+  FOR ALL
+  USING (public.monty_is_super_admin())
+  WITH CHECK (public.monty_is_super_admin());
+
+CREATE OR REPLACE FUNCTION public.guard_brand_ad_public_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NOT public.monty_is_super_admin() THEN
+    IF (to_jsonb(NEW) - 'impressions' - 'clicks') IS DISTINCT FROM (to_jsonb(OLD) - 'impressions' - 'clicks')
+       OR NEW.impressions < OLD.impressions OR NEW.clicks < OLD.clicks
+       OR NEW.impressions > OLD.impressions + 1 OR NEW.clicks > OLD.clicks + 1
+       OR (NEW.impressions - OLD.impressions) + (NEW.clicks - OLD.clicks) > 1 THEN
+      RAISE EXCEPTION 'Public advertising endpoints may update aggregate metrics only';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 -- Replace every legacy direct read of app.current_agency_id with signed claims.
 DO $$
 DECLARE v_table text; v_policy text;
