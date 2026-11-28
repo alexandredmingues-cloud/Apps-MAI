@@ -41,6 +41,7 @@ from app.core.rgpd import compute_retention_until, redact_direct_pii_for_ai
 from app.core.security import create_access_token
 from app.core.turnstile import verify_turnstile
 from app.db.postgres_repositories import PostgresAuthRepository
+from app.db.session import set_rls_context
 from app.domain.auth_and_billing import AuthService
 from app.domain.country_packs import CountryCode
 from app.domain.real_estate_engines import (
@@ -581,6 +582,14 @@ async def exchange_firebase_session(
     try:
         async with sf() as session:
             async with session.begin():
+                firebase_scopes = ("firebase_auth", "firebase_email_verified") if email_verified else ("firebase_auth",)
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id="00000000-0000-0000-0000-000000000000",
+                    role="SYSTEM",
+                    scopes=firebase_scopes,
+                )
                 row = (
                     await session.execute(
                         text("""
