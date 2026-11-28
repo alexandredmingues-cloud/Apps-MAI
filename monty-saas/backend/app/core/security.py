@@ -60,6 +60,7 @@ def create_access_token(
     ttl_seconds: int = 3600,
     now_fn: Callable[[], int] = lambda: int(time.time()),
     scopes: tuple[str, ...] | list[str] = (),
+    rnic_pass_hash: str | None = None,
 ) -> str:
     now = now_fn()
     header = {"alg": "HS256", "typ": "JWT"}
@@ -72,6 +73,8 @@ def create_access_token(
         "jti": secrets.token_hex(12),
         "scopes": sorted({scope for scope in scopes if scope}),
     }
+    if rnic_pass_hash:
+        payload["rnic_pass_hash"] = rnic_pass_hash
     h_part = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     p_part = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signing_input = f"{h_part}.{p_part}".encode("ascii")
