@@ -291,11 +291,22 @@ CREATE OR REPLACE FUNCTION public.monty_auth_firebase_exchange(
 DECLARE
   v_user_id uuid;
 BEGIN
+  -- The API must prove it verified the Firebase ID token by issuing a signed
+  -- internal context. A raw SQL caller cannot assert Firebase authentication.
+  IF NOT public.monty_has_scope('firebase_auth') THEN
+    RAISE EXCEPTION 'Verified Firebase authentication context required'
+      USING ERRCODE = '42501';
+  END IF;
+
   SELECT u.id INTO v_user_id
   FROM public.users AS u
   WHERE u.firebase_uid = p_firebase_uid;
 
-  IF v_user_id IS NULL AND p_email_verified AND p_email IS NOT NULL THEN
+  -- p_email_verified is retained for signature compatibility only; the
+  -- trusted decision comes exclusively from the signed internal context.
+  IF v_user_id IS NULL
+     AND public.monty_has_scope('firebase_email_verified')
+     AND p_email IS NOT NULL THEN
     UPDATE public.users AS u
        SET firebase_uid = p_firebase_uid, updated_at = now()
      WHERE u.email = p_email AND u.firebase_uid IS NULL
