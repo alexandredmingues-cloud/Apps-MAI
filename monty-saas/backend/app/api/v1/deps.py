@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.core.config import Settings, load_settings
 from app.core.rbac import MontyRole, Permission, TenantContext
 from app.core.security import SlidingWindowRateLimiter, decode_access_token
-from app.db.session import get_session_factory
+from app.db.session import get_session_factory, set_rls_context
 
 _rate_limiter = SlidingWindowRateLimiter(
     redis_url=load_settings().redis_url,
@@ -111,6 +111,12 @@ async def get_current_tenant(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Le rôle PostgreSQL de production doit être non-superutilisateur et sans BYPASSRLS.",
                         )
+                    await set_rls_context(
+                        session,
+                        user_id=user_id,
+                        agency_id=agency_id,
+                        role=role.value,
+                    )
                     row = (
                         await session.execute(
                             text("""
