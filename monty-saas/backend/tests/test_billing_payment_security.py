@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from app.api.v1.billing_router import _is_paid_eur_checkout_session
+from app.services.stripe_webhook import is_paid_eur_one_time_session as _is_paid_eur_checkout_session
 from app.api.v1.deps import _is_rls_safe_database_role, ensure_production_persistence
 
 
@@ -53,7 +53,6 @@ def test_rejects_unpaid_wrong_mode_currency_or_amount(session, expected_amount) 
 )
 def test_production_database_role_must_not_bypass_rls(role_state, expected) -> None:
     assert _is_rls_safe_database_role(role_state) is expected
-
 
 
 def test_production_persistence_guard_rejects_missing_database() -> None:
