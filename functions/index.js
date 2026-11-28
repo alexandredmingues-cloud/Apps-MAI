@@ -1,10 +1,9 @@
 /**
  * MON-AGENT — Cloud Functions (Firebase)
  *
- * Périmètre volontairement minimal :
- * - health HTTP pour vérifier l'émulateur / le déploiement
- * - pas de webhooks Stripe ici (restent sur FastAPI monty-saas/backend)
- * - pas d'accès secrets en clair
+ * - health HTTP
+ * - déclencheurs Firestore (observabilité)
+ * - webhooks Stripe / métier multi-tenant : FastAPI uniquement
  */
 "use strict";
 
@@ -17,10 +16,6 @@ setGlobalOptions({
   maxInstances: 10,
 });
 
-/**
- * GET /health — sonde de disponibilité.
- * Ne expose aucun secret ni donnée métier.
- */
 exports.health = onRequest(
   {
     cors: false,
@@ -40,3 +35,12 @@ exports.health = onRequest(
     });
   }
 );
+
+const firestoreTriggers = require("./triggers_firestore");
+exports.onClientWritten = firestoreTriggers.onClientWritten;
+exports.onPropertyWritten = firestoreTriggers.onPropertyWritten;
+exports.onVisitWritten = firestoreTriggers.onVisitWritten;
+exports.onOfferWritten = firestoreTriggers.onOfferWritten;
+exports.onSellerDossierWritten = firestoreTriggers.onSellerDossierWritten;
+exports.onAgencyContactWritten = firestoreTriggers.onAgencyContactWritten;
+exports.onAgencyAuditLogCreated = firestoreTriggers.onAgencyAuditLogCreated;
