@@ -26,6 +26,14 @@ BEGIN
 END
 $$;
 
+-- GUC helpers are invoked by RLS policies for every table-access role.
+-- They only read session GUCs and must remain executable after REVOKE PUBLIC
+-- on SECURITY DEFINER auth routines.
+GRANT EXECUTE ON FUNCTION monty_current_agency_id() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION monty_current_user_id() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION monty_current_role() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION monty_is_super_admin() TO PUBLIC;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'monty_app') THEN
