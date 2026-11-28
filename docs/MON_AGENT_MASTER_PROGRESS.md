@@ -1,23 +1,31 @@
 # MON-AGENT MASTER PROGRESS
 
 **Document de pilotage centralisé**  
-**Dernière mise à jour** : 2026-11-28 21:10 UTC  
-**Branche de référence analysée** : `main` (commit `341a4816e8fde1bc9e481758b6adf59f0b288ddd`)  
-**Auditeur** : Grok 4.7 (audit autonome)
+**Dernière mise à jour** : 2026-11-28 23:07 CET  
+**Branche de référence analysée** : `main` (commit `341a4816e8fde1bc9e481758b6adf59f0b288ddd`) + branches de fix actives  
+**Auditeur** : Grok 4.7 (audit autonome continu)
 
 > Ce document est maintenu de manière continue. Chaque audit est comparé au précédent.  
 > Aucune fonctionnalité n'est considérée opérationnelle sans preuve de tests et de fonctionnement réel.
+
+## Comparaison avec l'audit précédent (21:10 UTC)
+
+- L'audit initial a correctement identifié le masquage du lint (`|| true`) sur main.
+- Une branche `fix/ci-eslint-strict-2026-11-28` existe déjà avec un workflow CI étendu (PostgreSQL service, migrations, backup/restore smoke, ESLint strict via install à la volée, Firestore tests, Android release build).
+- Nombreuses branches de durcissement (RLS signé, Stripe, Postgres roles, etc.) et PRs draft.
+- PR #4 Flutter reste ouverte, en brouillon, non fusionnée (confirmé).
+- Issue #7 ouverte pour échec CI sur une branche de fix.
 
 ## 1. État réel du projet
 
 MON-AGENT (ex-Monty Immobilier) est une plateforme immobilière multi-pays (France active, Portugal préparé) composée de :
 
 - **Application Android** (`app/`) : Kotlin + Jetpack Compose, Room, Firebase Auth/Firestore/App Check, Google Sign-In, services DVF, urbanisme, IA Firebase, espaces Conseiller / Vendeur / Acquéreur.
-- **Backend SaaS** (`monty-saas/backend/`) : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0012 sur main), Redis, Stripe, stockage objet, AI multi-fournisseurs.
+- **Backend SaaS** (`monty-saas/backend/`) : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0012 sur main ; jusqu'à 0021+ sur branches), Redis, Stripe, stockage objet, AI multi-fournisseurs.
 - **Frontend Web** (`monty-saas/frontend/`) : Next.js 15 + React 19, i18n, espace pro + portail public.
 - **Flutter** : migration préparée sur branche `migration/flutter-multiplatform-2026-11` (PR #4 **brouillon ouvert**, à conserver non fusionnée).
 
-**Statut global** : Prototype avancé / pré-production. Nombreuses PRs ouvertes de durcissement. CI sur `main` masque les erreurs de lint (`|| true`). Isolation multi-agences et persistance CRM partiellement implémentées mais non pleinement vérifiées en conditions réelles.
+**Statut global** : Prototype avancé / pré-production. Durcissement intensif en cours sur branches dédiées. CI sur `main` encore avec lint masqué. Isolation multi-agences renforcée sur branches (RLS signé, FORCE RLS) mais non mergée.
 
 ## 2. Inventaire des fonctionnalités
 
@@ -30,11 +38,11 @@ MON-AGENT (ex-Monty Immobilier) est une plateforme immobilière multi-pays (Fran
 | Immobilier | Estimation DVF, DPE, cadastre, urbanisme | Partiellement fonctionnelle | Services Android + backend (DVF cache, ADEME), Open Data connectés |
 | Immobilier | Mandats, espace vendeur/acquéreur, documents | Partiellement fonctionnelle | UI et modèles présents, paiement Stripe pour Pack Vendeur |
 | IA | Copilote, chatbot, scoring, multi-fournisseurs | Partiellement fonctionnelle | MontyAiService Android + backend AI router, cache, garde-fous documentés |
-| Paiements | Stripe Checkout + Webhooks (abonnements, RNIC, Pack Vendeur) | Partiellement fonctionnelle | Code et tests présents, durcissement en cours (PR #5) |
-| Multi-agences | Isolation RLS PostgreSQL + règles Firestore | Partiellement fonctionnelle | Migrations 0001+, FORCE RLS en branches de fix, non entièrement audité en prod |
+| Paiements | Stripe Checkout + Webhooks (abonnements, RNIC, Pack Vendeur) | Partiellement fonctionnelle | Code et tests présents, durcissement en cours (PR #5 et branches Stripe) |
+| Multi-agences | Isolation RLS PostgreSQL + règles Firestore | Partiellement fonctionnelle | Migrations 0001+, FORCE RLS et contexte signé HMAC sur branches (PR #11), non mergé |
 | Mobile | Parité métier Android (Kotlin) | Partiellement fonctionnelle | Application Compose complète, tests unitaires JVM |
 | Mobile | Flutter Android/iOS/Web | Absente (squelette) | PR #4 brouillon : squelette + CI Flutter, pas de portage métier |
-| Web | Espace pro SaaS + portail public | Partiellement fonctionnelle | Next.js, typecheck/build OK en CI, lint masqué |
+| Web | Espace pro SaaS + portail public | Partiellement fonctionnelle | Next.js, typecheck/build OK en CI, lint strict sur branche fix |
 | Sécurité | App Check, RLS, rate limiting, anti-SSRF | Partiellement fonctionnelle | Documenté, implémenté partiellement, audits en cours |
 
 **Légende** : Fonctionnelle et testée / Partiellement fonctionnelle / Simulée / Absente / Défectueuse / Non vérifiée.
@@ -60,8 +68,7 @@ Toutes les routes sont présentes dans le code. Couverture de tests unitaires pa
 
 ## 4. Modèles de données & Migrations
 
-**PostgreSQL (Alembic)** : 0001 à 0012 sur `main`.  
-Branches de fix contiennent jusqu'à 0018 (unicité versions Android, RLS supplémentaires, etc.).
+**PostgreSQL (Alembic)** : 0001 à 0012 sur `main`. Branches de fix contiennent jusqu'à 0021 (contexte RLS signé, etc.).
 
 **Firestore** : collections `properties`, `seller_dossiers`, etc. Règles dans `firestore.rules` (963 lignes). Tests dans `firestore.test.js`.
 
@@ -69,88 +76,84 @@ Branches de fix contiennent jusqu'à 0018 (unicité versions Android, RLS suppl�
 
 ## 5. Interfaces & Workflows
 
-- **CI** : `.github/workflows/monty-ci.yml` (backend tests, frontend typecheck/build + lint masqué, Android unit tests).  
-  Déclenché uniquement sur `main`/`develop` et PRs vers eux.  
-  **Problème connu** : `npm run lint || true` (interdit par la mission).
-- Nombreux workflows sur branches de fix (CI verte signalée dans descriptions de PR #5).
+- **CI main** : `.github/workflows/monty-ci.yml` (backend tests, frontend typecheck/build + lint masqué `|| true`, Android unit tests). Déclenché uniquement sur main/develop.
+- **CI branches fix** : workflow étendu sur `fix/ci-eslint-strict-2026-11-28` avec Postgres, migrations, backup/restore, ESLint strict, Firestore emulator, Android assembleRelease.
 - Pas de workflow Flutter sur `main` (présent sur branche de migration).
 
 ## 6. Dépendances
 
-- **Backend** : FastAPI 0.115.6, SQLAlchemy 2.0.36, Stripe 11.4.1, etc. (voir `requirements.txt`).
+- **Backend** : FastAPI 0.115.6, SQLAlchemy 2.0.36, Stripe 11.4.1, etc.
 - **Frontend** : Next.js 15.5+, React 19, Tailwind 3.4.
 - **Android** : Jetpack Compose, Firebase, Room.
-- Vulnérabilités : non auditées complètement dans cette passe (à faire avec `npm audit`, Dependabot ou equivalent).
+- Vulnérabilités : non auditiées complètement (recommandé : npm audit, pip-audit, Dependabot).
 
 ## 7. Branches & Pull Requests
 
-**Branches actives** (extrait) :
-- `main`
-- `migration/flutter-multiplatform-2026-11` (PR #4 — **à conserver ouverte, brouillon, non fusionnée**)
-- `fix/step2-production-hardening-2026-11-27` (PR #5 — durcissement sécurité, paiements, stockage)
-- Nombreuses branches `fix/*`, `docs/*`, `audit/*`, `automation/grok-code-audit` (PR #6)
+**PRs ouvertes** (au 28/11/2026 23:00 CET) :
+- #1 Stabiliser CI (non draft)
+- #2 Identité MON-AGENT (non draft)
+- #3 Fix Supabase pooler (draft)
+- #4 Migration Flutter (draft) — **à conserver ouverte et non fusionnée**
+- #5 Durcissement sécurité/paiements (draft)
+- #6 Grok code audit automation (draft)
+- #11 RLS contexte signé HMAC (draft)
 
-**PRs ouvertes** :
-1. Stabiliser CI (non draft)
-2. Identité MON-AGENT + benchmark
-3. Fix Supabase pooler (draft)
-4. Migration Flutter (draft) — **priorité de conservation**
-5. Durcissement sécurité/paiements (draft)
-6. Grok code audit automation (draft)
+Nombreuses branches `fix/*`, `docs/*`, `audit/*`.
 
 ## 8. Tests & Résultats
 
-- Backend : `python -m unittest discover` — présence de nombreux fichiers de tests.
-- Frontend : typecheck + build OK, lint non bloquant.
-- Android : `gradle :app:testDebugUnitTest`.
-- Firestore : `firestore.test.js` avec émulateur.
-- Aucun test E2E, de charge, ou de restauration de sauvegarde documenté comme réussi sur `main`.
-- CI sur branches de fix signalée verte dans les descriptions de PR, mais non re-vérifiée ici.
+- Backend : unittest / pytest sur branches.
+- Frontend : typecheck + build OK, lint strict sur branche dédiée.
+- Android : unit tests + assembleRelease sur CI étendue.
+- Firestore : émulateur.
+- Backup/restore smoke présent sur CI étendue.
+- Aucun test E2E ou de charge documenté comme réussi de manière reproductible sur main.
 
 ## 9. Modules Flutter & Kotlin
 
-- **Kotlin** : conservé intégralement (espaces advisor, buyer, seller, saas, finance, security, data services).
+- **Kotlin** : conservé intégralement.
 - **Flutter** : squelette uniquement sur branche dédiée. Pas de remplacement fonctionnel démontré.
 
 ## 10. Bugs ouverts / Risques prioritaires
 
-1. **CI lint masqué** (`|| true`) — correction prioritaire.
-2. Isolation multi-agences : FORCE RLS et rôles PostgreSQL runtime non pleinement validés en production.
-3. Persistance CRM : mode "Démo locale · non persistée" mentionné ; vérifier la bascule réelle.
-4. Stockage objet et distribution APK : durcissement en cours (PR #5), pas de validation bout-en-bout contre bucket réel.
-5. Secrets et configuration production (DATABASE_URL, Stripe, Firebase, etc.) non présents dans le dépôt (correct), mais setup réel non vérifié.
-6. Package Android source (`com.example`) vs `applicationId` (`com.aistudio.montyimmo.kxmpzq`) — à clarifier.
+1. **CI lint masqué** sur main (`|| true`) — correction déjà préparée sur branche.
+2. Isolation multi-agences : contexte RLS signé prêt (PR #11) mais non mergé ; secret RLS_CONTEXT_SECRET à provisionner.
+3. Persistance CRM : mode démo locale à clarifier vs persistance réelle.
+4. Stockage objet et distribution APK : durcissement en cours, validation bucket réel manquante.
+5. Issue #7 : échec CI sur branche de fix (backend + firestore).
+6. Package Android source (`com.example`) vs applicationId — à clarifier.
 
 ## 11. Correctifs réalisés (historique)
 
-- Sur branches de fix : durcissement sessions, RLS, Stripe webhooks, stockage objet, unicité versions APK, etc. (détaillé dans PR #5).
-- Aucun merge sur `main` depuis les dernières évolutions majeures selon les descriptions.
+- Durcissement sessions, RLS, Stripe webhooks, stockage objet, unicité versions APK, contexte RLS signé, etc. (branches et PR #5/#11).
+- Aucun merge sur main des correctifs majeurs.
 
 ## 12. Résultats CI
 
-- Workflow principal sur `main` : lint non bloquant.
-- Branches de hardening : plusieurs runs signalés réussis (backend, frontend, Firestore, Android), certains jobs Android annulés par commits suivants.
+- Main : lint non bloquant.
+- Branches : CI étendue présente ; certains runs en échec ou annulés (issue #7).
 
 ## 13. Risques de sécurité
 
-- Règles Firestore et RLS PostgreSQL critiques pour l'isolation multi-agences.
-- Webhooks Stripe : vérification de signature et montants à confirmer.
-- Clés Firebase dans APK (naturellement publiques) — restriction recommandée.
-- Pas de secrets exposés dans le dépôt (vérifié sommairement).
+- RLS et règles Firestore critiques pour isolation.
+- Webhooks Stripe : vérification signature et montants à confirmer en recette.
+- Clés Firebase dans APK — restriction recommandée.
+- Pas de secrets exposés dans le dépôt.
 
 ## 14. Prochaines priorités (ordre de la mission)
 
-1. Corriger le lint CI (supprimer `|| true`, rendre ESLint bloquant et reproductible).
-2. Auditer et renforcer l'isolation multi-agences (RLS + tests).
+1. Rendre le lint bloquant sur main (merge sélectif de la branche CI stricte après validation).
+2. Auditer et renforcer l'isolation multi-agences (RLS signé + tests négatifs).
 3. Vérifier la persistance réelle du CRM.
-4. Finaliser et documenter les tests Android Release.
+4. Finaliser tests Android Release.
 5. Auditer dépendances vulnérables.
-6. Créer des tests de non-régression et multi-agences.
+6. Créer tests de non-régression et multi-agences.
 7. Mettre à jour ce document après chaque correction.
 
 ## 15. Historique des notes
 
-- **2026-11-28** : Audit initial complet sur `main`. Création de ce document. Identification du masquage de lint comme priorité #1. Confirmation que PR #4 Flutter doit rester ouverte et brouillon.
+- **2026-11-28 21:10 UTC** : Audit initial complet sur main. Création du document. Priorité lint.
+- **2026-11-28 23:07 CET** : Audit de suivi. Confirmation de l'activité sur branches de fix. Mise à jour comparative. PR #4 toujours ouverte et brouillon. Issue #7 notée.
 
 ---
 
