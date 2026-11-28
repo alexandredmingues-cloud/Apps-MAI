@@ -198,22 +198,22 @@ CREATE OR REPLACE FUNCTION public.monty_has_scope(p_scope text)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
-AS $
+AS $$
   SELECT COALESCE(
     public.monty_verified_rls_payload()->'scopes' ? p_scope,
     false
   );
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.monty_is_current_rnic_pass(p_token text)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
-AS $
+AS $$
   SELECT p_token IS NOT NULL
      AND encode(digest(p_token, 'sha256'), 'hex') =
          public.monty_verified_rls_payload()->>'rnic_pass_hash';
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.monty_current_agency_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.monty_current_user_id() FROM PUBLIC;
