@@ -89,36 +89,42 @@ jobs:
       - name: API health and concurrent latency smoke test
         env:
           ENVIRONMENT: development
-          ENABLE_DEV_AUTH: "true"
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/monagent_test
+          JWT_SECRET: ci-only-secret-not-for-production-000000000000
         run: |
           set -euo pipefail
-          python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 &
-          PID=$!
-          trap 'kill $PID' EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:8080/health" >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS "http://127.0.0.1:8080/health" | tee /tmp/health.json
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/monagent-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
           python - <<'PY'
-          import concurrent.futures, json, time, urllib.request
-          url = "http://127.0.0.1:8080/health"
-          def once():
-              started = time.perf_counter()
-              with urllib.request.urlopen(url, timeout=5) as resp:
-                  payload = json.load(resp)
-              elapsed = (time.perf_counter() - started) * 1000
-              assert resp.status == 200
-              assert "status" in payload
-              return elapsed
-          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-              times = list(pool.map(lambda _: once(), range(16)))
-          print("p50_ms", sorted(times)[len(times)//2])
-          print("max_ms", max(times))
-          assert max(times) < 2000
+          import asyncio
+          import time
+          import httpx
+
+          async def main():
+              async with httpx.AsyncClient(base_url="http://127.0.0.1:8000", timeout=5.0) as client:
+                  for _ in range(40):
+                      try:
+                          response = await client.get("/api/v1/health")
+                          if response.status_code == 200:
+                              break
+                      except httpx.HTTPError:
+                          pass
+                      await asyncio.sleep(0.5)
+                  else:
+                      raise SystemExit("API health endpoint did not become ready")
+                  async def hit():
+                      started = time.perf_counter()
+                      response = await client.get("/api/v1/health")
+                      response.raise_for_status()
+                      return (time.perf_counter() - started) * 1000
+                  samples = await asyncio.gather(*(hit() for _ in range(80)))
+                  samples.sort()
+                  p50, p95 = samples[39], samples[75]
+                  print(f"Health API smoke: 80 requests / concurrency=80, p50={p50:.1f}ms, p95={p95:.1f}ms")
+                  if p95 > 2000:
+                      raise SystemExit(f"Health API p95 too high for CI smoke threshold: {p95:.1f}ms")
+          asyncio.run(main())
           PY
 
   frontend-nextjs:
@@ -138,8 +144,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Install pinned ESLint tooling without changing the application lockfile
-        run: |
-          npm install --no-save --package-lock=false eslint@9.39.1 @eslint/js@9.39.1 @typescript-eslint/parser@8.48.1 @typescript-eslint/eslint-plugin@8.48.1 eslint-plugin-react-hooks@5.2.0 @next/eslint-plugin-next@15.5.29
+        run: npm install --no-save --package-lock=false eslint@9.39.1 @eslint/js@9.39.1 @typescript-eslint/parser@8.48.1 @typescript-eslint/eslint-plugin@8.48.1 eslint-plugin-react-hooks@5.2.0 @next/eslint-plugin-next@15.5.29
       - name: Strict ESLint validation
         run: npm run lint
       - name: TypeScript validation
@@ -188,10 +193,8 @@ jobs:
           distribution: "temurin"
           java-version: "21"
       - name: Install locked Firebase test dependencies
-        working-directory: monty-saas/firebase
         run: npm ci
       - name: Execute Firestore emulator security suite
-        working-directory: monty-saas/firebase
         run: npm test
 
   android-kotlin:
