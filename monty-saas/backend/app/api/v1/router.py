@@ -520,15 +520,29 @@ def _verify_firebase_token_via_google(
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
 
-    exp_raw = claims.get("exp")
-    if exp_raw is not None and int(exp_raw) < int(time.time()):
-        raise ValueError("Jeton Firebase expiré.")
+    # Firebase project binding is mandatory: without it, any Google-issued ID
+    # token could otherwise be considered for account linking.
+    project_id = settings.firebase_project_id.strip()
+    if not project_id:
+        raise ValueError("FIREBASE_PROJECT_ID doit être configuré pour l'échange Firebase.")
 
-    if settings.firebase_project_id:
-        aud = str(claims.get("aud") or "").strip()
-        iss = str(claims.get("iss") or "").strip()
-        if aud != settings.firebase_project_id and settings.firebase_project_id not in iss:
-            raise ValueError("Jeton émis pour un autre projet Firebase.")
+    aud = str(claims.get("aud") or "").strip()
+    iss = str(claims.get("iss") or "").strip()
+    expected_issuer = f"https://securetoken.google.com/{project_id}"
+    if aud != project_id or iss != expected_issuer:
+        raise ValueError("Jeton émis pour un autre projet ou fournisseur d'identité.")
+
+    # Firebase ID tokens must carry a valid, short-lived temporal window.
+    try:
+        exp = int(claims["exp"])
+        iat = int(claims["iat"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Claims temporels Firebase absents ou invalides.") from exc
+
+    now = int(time.time())
+    if exp <= now or iat <= 0 or iat > now + 60 or exp <= iat or exp - iat > 3660:
+        raise ValueError("Jeton Firebase expiré ou fenêtre temporelle invalide.")
+
     return claims
 
 
