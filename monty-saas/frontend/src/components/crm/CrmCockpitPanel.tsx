@@ -42,7 +42,7 @@ interface CrmCockpitPanelProps {
 
 function sanitizeSpreadsheetCell(value: string | number): string {
   const s = String(value);
-  if (/^[=+\-@]/.test(s)) return `'${s}`;
+  if (/^[=+-@]/.test(s)) return `'${s}`;
   return s;
 }
 
