@@ -229,8 +229,7 @@ export function CrmCockpitPanel({
 
   useEffect(() => {
     refreshCrmData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agencyId, role]);
+      }, [agencyId, role]);
 
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
