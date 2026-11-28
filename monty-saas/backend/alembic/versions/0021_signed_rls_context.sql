@@ -197,18 +197,29 @@ CREATE OR REPLACE FUNCTION public.monty_has_scope(p_scope text)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
-AS $$
+AS $
   SELECT COALESCE(
     public.monty_verified_rls_payload()->'scopes' ? p_scope,
     false
   );
-$$;
+$;
+
+CREATE OR REPLACE FUNCTION public.monty_is_current_rnic_pass(p_token text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
+AS $
+  SELECT p_token IS NOT NULL
+     AND encode(digest(p_token, 'sha256'), 'hex') =
+         public.monty_verified_rls_payload()->>'rnic_pass_hash';
+$;
 
 REVOKE ALL ON FUNCTION public.monty_current_agency_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.monty_current_user_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.monty_current_role() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.monty_is_super_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.monty_has_scope(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.monty_is_current_rnic_pass(text) FROM PUBLIC;
 
 -- Grant only to explicitly provisioned API roles. Never restore PUBLIC execute.
 DO $$
@@ -217,7 +228,7 @@ BEGIN
   FOREACH v_role IN ARRAY ARRAY['monty_app', 'mon_agent_app'] LOOP
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_role) THEN
       EXECUTE format(
-        'GRANT EXECUTE ON FUNCTION public.monty_current_agency_id(), public.monty_current_user_id(), public.monty_current_role(), public.monty_is_super_admin(), public.monty_has_scope(text) TO %I',
+        'GRANT EXECUTE ON FUNCTION public.monty_current_agency_id(), public.monty_current_user_id(), public.monty_current_role(), public.monty_is_super_admin(), public.monty_has_scope(text), public.monty_is_current_rnic_pass(text) TO %I',
         v_role
       );
     END IF;
@@ -342,7 +353,27 @@ BEGIN
 END
 $$;
 
--- Replace forgeable processor flags with signed, narrowly scoped capabilities.
+-- Replace forgeable payment/RNIC flags and bearer-token GUCs with signed claims.
+DROP POLICY IF EXISTS payment_processor_only_seller_pack_orders ON public.seller_pack_orders;
+CREATE POLICY payment_processor_only_seller_pack_orders ON public.seller_pack_orders
+  FOR ALL
+  USING (public.monty_has_scope('payment_processor') OR public.monty_is_super_admin())
+  WITH CHECK (public.monty_has_scope('payment_processor') OR public.monty_is_super_admin());
+
+DROP POLICY IF EXISTS rnic_pass_owner_or_payment_processor ON public.rnic_access_passes;
+CREATE POLICY rnic_pass_owner_or_payment_processor ON public.rnic_access_passes
+  FOR ALL
+  USING (
+    public.monty_has_scope('payment_processor')
+    OR public.monty_is_super_admin()
+    OR (user_id IS NOT NULL AND user_id = public.monty_current_user_id())
+    OR public.monty_is_current_rnic_pass(pass_token)
+  )
+  WITH CHECK (
+    public.monty_has_scope('payment_processor')
+    OR public.monty_is_super_admin()
+  );
+
 DROP POLICY IF EXISTS stripe_webhook_payment_processor ON public.stripe_webhook_events;
 CREATE POLICY stripe_webhook_payment_processor ON public.stripe_webhook_events
   FOR ALL
@@ -404,7 +435,8 @@ $$;
 DO $$
 BEGIN
   IF to_regprocedure('public.monty_verified_rls_payload()') IS NULL
-     OR to_regprocedure('public.monty_has_scope(text)') IS NULL THEN
+     OR to_regprocedure('public.monty_has_scope(text)') IS NULL
+     OR to_regprocedure('public.monty_is_current_rnic_pass(text)') IS NULL THEN
     RAISE EXCEPTION '0021 integrity: signed RLS context helpers are missing';
   END IF;
 END
