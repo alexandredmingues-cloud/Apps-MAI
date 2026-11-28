@@ -1,0 +1,261 @@
+name: Monty Audit — RLS, garde-fous et dépendances
+
+# Bounded, read-only audit. It never commits, comments, merges or deploys.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main, develop, "fix/**", "chore/**"]
+    paths:
+      - "monty-saas/backend/**"
+      - "monty-saas/frontend/**"
+      - ".github/workflows/monty-audit.yml"
+      - "render.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monty-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rls-invariants:
+    name: RLS invariants on PostgreSQL 16
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: monty_audit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d monty_audit"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: monty-saas/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: monty-saas/backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Apply migrations on a clean database
+        env:
+          DATABASE_URL_SYNC: postgresql+psycopg://postgres:postgres@localhost:5432/monty_audit
+        run: alembic upgrade head
+      - name: Provision the CI-only signed-context secret
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d monty_audit -v ON_ERROR_STOP=1 \
+            -c "SELECT public.monty_set_rls_context_secret('audit-only-rls-context-secret-0123456789abcdef')"
+      - name: Create the non-privileged runtime role
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d monty_audit -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mon_agent_app') THEN
+              CREATE ROLE mon_agent_app LOGIN PASSWORD 'audit-app'
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE monty_audit TO mon_agent_app;
+          GRANT USAGE ON SCHEMA public TO mon_agent_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mon_agent_app;
+          GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO mon_agent_app;
+          GRANT EXECUTE ON FUNCTION
+            public.monty_auth_validate_session(uuid, uuid, varchar),
+            public.monty_auth_firebase_exchange(varchar, citext, boolean, uuid),
+            public.monty_current_agency_id(),
+            public.monty_current_user_id(),
+            public.monty_current_role(),
+            public.monty_is_super_admin(),
+            public.monty_has_scope(text),
+            public.monty_is_current_rnic_pass(text)
+          TO mon_agent_app;
+          SQL
+      - name: Check signed-context invariants
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          REPORT="$GITHUB_WORKSPACE/monty-saas/backend/audit-rls-summary.md"
+          {
+            echo "## RLS invariants"
+            echo ""
+            echo "| Check | Result |"
+            echo "|---|---|"
+          } > "$REPORT"
+
+          GUC_POLICIES=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT count(*) FROM pg_policies WHERE qual LIKE '%current_setting%' OR with_check LIKE '%current_setting%'")
+          echo "| Policies reading a raw GUC | $GUC_POLICIES |" >> "$REPORT"
+          test "$GUC_POLICIES" = "0"
+
+          RLS_GAPS=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname <> 'alembic_version' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)")
+          echo "| Application tables without ENABLE+FORCE RLS | $RLS_GAPS |" >> "$REPORT"
+          test "$RLS_GAPS" = "0"
+
+          PERMISSIVE=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT count(*) FROM pg_policies WHERE qual='true' OR with_check='true'")
+          echo "| Policies USING/CHECK (true) | $PERMISSIVE |" >> "$REPORT"
+          test "$PERMISSIVE" = "0"
+
+          PRIVATE_SCHEMA=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT has_schema_privilege('mon_agent_app','monty_private','USAGE')")
+          echo "| Runtime role can use monty_private | $PRIVATE_SCHEMA |" >> "$REPORT"
+          test "$PRIVATE_SCHEMA" = "f"
+
+          SECRET_FN=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT has_function_privilege('mon_agent_app','public.monty_set_rls_context_secret(text)','EXECUTE')")
+          echo "| Runtime role can set the RLS secret | $SECRET_FN |" >> "$REPORT"
+          test "$SECRET_FN" = "f"
+
+          VERIFIER_FN=$(psql -h localhost -U postgres -d monty_audit -Atc \
+            "SELECT has_function_privilege('mon_agent_app','public.monty_verified_rls_payload()','EXECUTE')")
+          echo "| Runtime role can read the signed payload verifier | $VERIFIER_FN |" >> "$REPORT"
+          test "$VERIFIER_FN" = "f"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run real RLS integration tests
+        env:
+          ENVIRONMENT: development
+          ENABLE_DEV_AUTH: "true"
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/monty_audit
+          RLS_CONTEXT_SECRET: audit-only-rls-context-secret-0123456789abcdef
+        run: |
+          python -m pytest -q \
+            tests/test_rls_cross_agency_bypass.py \
+            tests/test_rls_tenant_isolation.py \
+            tests/test_auth_session_revalidation.py
+      - name: Upload RLS audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rls-audit
+          path: ${{ github.workspace }}/monty-saas/backend/audit-rls-summary.md
+          retention-days: 30
+          if-no-files-found: ignore
+
+  static-guards:
+    name: Static guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: monty-saas/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python sources
+        run: python -m compileall -q app tests
+      - name: Reject legacy authorization GUC writes
+        run: |
+          set -euo pipefail
+          MATCHES=$(grep -rnE "set_config\([[:space:]]*'app\.(current_agency_id|current_user_id|current_role|auth_validation|payment_processor|messaging_processor|rnic_pass_token)'" app || true)
+          if [ -n "$MATCHES" ]; then
+            echo "$MATCHES"
+            echo "::error::Legacy authorization GUC found. Migration 0021 ignores it; use set_rls_context()."
+            exit 1
+          fi
+      - name: Check deployment invariants
+        run: |
+          set -euo pipefail
+          test -f "$GITHUB_WORKSPACE/render.yaml"
+          grep -q "RLS_CONTEXT_SECRET" "$GITHUB_WORKSPACE/render.yaml"
+          grep -q "normalize_sync_pg_url" alembic/env.py
+          echo "Deployment invariants present." >> "$GITHUB_STEP_SUMMARY"
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Audit Python dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r monty-saas/backend/requirements.txt \
+            --format json --output pip-audit.json || true
+          test -f pip-audit.json
+      - name: Audit Node dependencies
+        working-directory: monty-saas/frontend
+        run: |
+          set -euo pipefail
+          npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+          test -f "$GITHUB_WORKSPACE/npm-audit.json"
+      - name: Summarize dependency findings
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          print("## Dependency audit")
+          print("")
+          print("| Ecosystem | Vulnerabilities |")
+          print("|---|---|")
+          pip_data = json.loads(Path("pip-audit.json").read_text())
+          pip_count = sum(len(d.get("vulns", [])) for d in pip_data.get("dependencies", []))
+          print(f"| Python (pip-audit) | {pip_count} |")
+          npm_path = Path("npm-audit.json")
+          npm_count = 0
+          try:
+              npm = json.loads(npm_path.read_text())
+              npm_count = int(npm.get("metadata", {}).get("vulnerabilities", {}).get("total", 0))
+          except Exception:
+              pass
+          print(f"| Node (npm audit) | {npm_count} |")
+          print("")
+          print("Findings are reported for triage. They do not auto-merge or auto-upgrade dependencies.")
+          PY
+      - name: Upload dependency audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: |
+            pip-audit.json
+            npm-audit.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  report:
+    name: Consolidated report
+    runs-on: ubuntu-latest
+    needs: [rls-invariants, static-guards, dependency-audit]
+    if: always()
+    steps:
+      - name: Summarize job results
+        run: |
+          {
+            echo "## Monty audit run"
+            echo ""
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| RLS invariants | ${{ needs.rls-invariants.result }} |"
+            echo "| Static guards | ${{ needs.static-guards.result }} |"
+            echo "| Dependency audit | ${{ needs.dependency-audit.result }} |"
+            echo ""
+            echo "Read-only audit: no commit, no comment, no merge, no deployment."
+          } >> "$GITHUB_STEP_SUMMARY"
