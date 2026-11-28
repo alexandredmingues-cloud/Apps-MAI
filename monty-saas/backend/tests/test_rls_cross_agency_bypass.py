@@ -383,3 +383,34 @@ async def test_security_definer_not_executable_by_ephemeral_role() -> None:
                 )
         finally:
             await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_firebase_exchange_rejects_raw_email_verified_flag_without_signed_scope() -> None:
+    """A SQL caller cannot impersonate Firebase verification with a boolean argument."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    try:
+        async with engine.connect() as conn:
+            async with conn.begin():
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                """
+                                SELECT *
+                                FROM monty_auth_firebase_exchange(
+                                    CAST(:firebase_uid AS varchar(128)),
+                                    CAST(:email AS citext),
+                                    true,
+                                    CAST(NULL AS uuid)
+                                )
+                                """
+                            ),
+                            {
+                                "firebase_uid": f"unverified-{uuid.uuid4().hex}",
+                                "email": "victim@example.test",
+                            },
+                        )
+    finally:
+        await engine.dispose()
