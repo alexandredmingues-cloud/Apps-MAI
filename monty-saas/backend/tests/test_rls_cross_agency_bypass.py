@@ -32,6 +32,7 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
     agency_a, agency_b = uuid.uuid4(), uuid.uuid4()
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     contact_a, contact_b = uuid.uuid4(), uuid.uuid4()
+    brand_ad_id = uuid.uuid4()
     secret = load_settings().effective_rls_context_secret
     token = create_access_token(
         subject_user_id=str(user_a),
@@ -49,6 +50,9 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
             )
             await conn.execute(
                 text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"')
+            )
+            await conn.execute(
+                text(f'GRANT SELECT, UPDATE ON brand_ad_campaigns TO "{role_name}"')
             )
             await conn.execute(text(f'GRANT SELECT ON agency_memberships TO "{role_name}"'))
             await conn.execute(text(
@@ -109,6 +113,18 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
                     "ub": user_b,
                 },
             )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO brand_ad_campaigns
+                      (id, advertiser_name, brand_name, contact_email, target_url, headline, description, status)
+                    VALUES
+                      (:id, 'Test advertiser', 'Test brand', 'ads@example.test',
+                       'https://example.test', 'Approved headline', 'Approved campaign', 'APPROVED')
+                    """
+                ),
+                {"id": brand_ad_id},
+            )
 
         async with engine.begin() as conn:
             await conn.execute(text(f'SET LOCAL ROLE "{role_name}"'))
@@ -134,6 +150,15 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
                 )
             ).one()
             assert identity == (agency_a, user_a, "AGENT", False)
+
+            # The old 0014 trigger/policy trusted app.current_role. A forged
+            # SUPER_ADMIN GUC must not permit editing an approved campaign.
+            with pytest.raises(DBAPIError):
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text("UPDATE brand_ad_campaigns SET headline = 'Forged admin edit' WHERE id = :id"),
+                        {"id": brand_ad_id},
+                    )
 
             visible = (
                 await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
@@ -172,6 +197,7 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
     finally:
         try:
             async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM brand_ad_campaigns WHERE id = :id"), {"id": brand_ad_id})
                 await conn.execute(
                     text(
                         f"""
