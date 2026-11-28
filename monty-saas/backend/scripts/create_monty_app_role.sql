@@ -1,10 +1,9 @@
--- MON-AGENT — rôle applicatif PostgreSQL pour le runtime FastAPI
+-- MON-AGENT — rôle applicatif PostgreSQL pour le runtime FastAPI (sous-ensemble)
+-- Pour la configuration complète (app + readonly + migrator) :
+--   psql -f scripts/configure_postgres_roles.sql
+--
 -- Exécuter une fois par environnement avec un rôle privilégié (DBA / owner).
 -- Ne définit PAS de mot de passe : secret hors dépôt uniquement.
---
--- Couche 1 (Python) : MontyRole + Permission dans app/core/rbac.py
--- Couche 2 (Postgres) : GUCs app.current_* + policies RLS (migrations 0001+)
--- Ce script gère le RÔLE DE CONNEXION runtime, pas les rôles métier.
 
 DO $$
 BEGIN
@@ -19,6 +18,7 @@ BEGIN
       NOBYPASSRLS;
   ELSE
     ALTER ROLE monty_app WITH
+      LOGIN
       NOSUPERUSER
       NOCREATEDB
       NOCREATEROLE
@@ -27,8 +27,11 @@ BEGIN
 END
 $$;
 
--- CONNECT : adapter le nom de base si besoin.
--- Exemple : GRANT CONNECT ON DATABASE monty TO monty_app;
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO monty_app', current_database());
+END
+$$;
 
 GRANT USAGE ON SCHEMA public TO monty_app;
 

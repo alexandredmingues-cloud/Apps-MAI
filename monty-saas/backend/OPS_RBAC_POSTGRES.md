@@ -4,32 +4,49 @@
 
 | Couche | Où | Rôle |
 |---|---|---|
-| **Métier** | `app/core/rbac.py` (`MontyRole`, `Permission`) | Qui peut appeler quel endpoint (`require_permission`) |
-| **Isolation données** | GUCs `app.current_*` + policies RLS | Quelle agence / quel utilisateur voit quelles lignes |
-| **Connexion DB** | Rôle Postgres `monty_app` | Compte technique du pool FastAPI |
+| **Métier** | `app/core/rbac.py` (`MontyRole`, `Permission`) | Qui peut appeler quel endpoint |
+| **Isolation données** | GUCs `app.current_*` + policies RLS | Quelles lignes sont visibles |
+| **Rôles OS Postgres** | scripts ci-dessous | Avec quel compte la base est ouverte |
 
-Les rôles métier (`DIRECTOR`, `AGENT`, …) **ne sont pas** des rôles Postgres. Ils sont poussés en session via `set_config` dans `tenant_db_session` (`app/db/session.py`).
+## Rôles de connexion
 
-## Contrat du rôle de connexion
+| Rôle | Usage | Attributs clés |
+|---|---|---|
+| **monty_app** | Runtime FastAPI (`DATABASE_URL`) | `LOGIN NOSUPERUSER NOBYPASSRLS` — DML |
+| **monty_readonly** | Reporting / support lecture | `LOGIN NOSUPERUSER NOBYPASSRLS` — SELECT |
+| **monty_migrator** | Alembic (`alembic upgrade`) | `LOGIN NOSUPERUSER NOBYPASSRLS` + `CREATE` sur `public` |
 
-En production, `DATABASE_URL` doit utiliser un rôle :
+Aucun de ces rôles ne doit avoir `BYPASSRLS` ni `SUPERUSER`.
 
-- `NOSUPERUSER`
-- `NOBYPASSRLS` (sinon RLS inactive pour ce rôle)
-- sans `CREATEDB` / `CREATEROLE`
-
-Le backend refuse la connexion en production si `rolsuper` ou `rolbypassrls` est vrai (`deps.py`).
-
-## Provisionnement
+## Configuration
 
 ```bash
-psql "$ADMIN_DATABASE_URL" -f monty-saas/backend/scripts/create_monty_app_role.sql
+# Complet (recommandé)
+psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f monty-saas/backend/scripts/configure_postgres_roles.sql
+
+# Minimal (monty_app seul)
+psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f monty-saas/backend/scripts/create_monty_app_role.sql
+
+# Vérification
 psql "$ADMIN_DATABASE_URL" -f monty-saas/backend/scripts/verify_monty_app_role.sql
-# GRANT CONNECT ON DATABASE <nom_base> TO monty_app;
-# Définir le mot de passe hors git, mettre à jour DATABASE_URL.
 ```
 
-## Tests automatisés
+Définir les mots de passe **hors dépôt** :
 
-- `tests/test_production_acceptance_rbac.py` — matrice permissions Python
-- `tests/test_rls_tenant_isolation.py` — isolation réelle sous rôle `NOBYPASSRLS`
+```bash
+psql -c "ALTER ROLE monty_app PASSWORD '...';"
+psql -c "ALTER ROLE monty_readonly PASSWORD '...';"
+psql -c "ALTER ROLE monty_migrator PASSWORD '...';"
+```
+
+`DATABASE_URL` de l’API doit utiliser **monty_app**, pas un superuser.
+
+## Lien avec les migrations
+
+- Les policies RLS et helpers `monty_*` sont dans Alembic (`0001` … `0020`).
+- La migration **0020** révoque `EXECUTE` PUBLIC sur les fonctions SECURITY DEFINER et accorde `monty_app` si présent.
+- Créer les rôles **avant** ou **après** les migrations : le script de rôles est idempotent.
+
+## CI
+
+Le job backend CI se connecte souvent en `postgres` (owner du service éphémère) pour appliquer les migrations et les tests RLS (`SET LOCAL ROLE` vers un rôle de test `NOBYPASSRLS`). En production, préférer `monty_migrator` / `monty_app`.
