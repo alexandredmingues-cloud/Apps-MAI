@@ -94,6 +94,8 @@ class Settings:
         if self.rls_context_secret:
             if len(self.rls_context_secret) < 32:
                 raise RuntimeError("RLS_CONTEXT_SECRET doit contenir au moins 32 caractères.")
+            if self.jwt_secret and secrets.compare_digest(self.rls_context_secret, self.jwt_secret):
+                raise RuntimeError("RLS_CONTEXT_SECRET doit être distinct de JWT_SECRET.")
             return self.rls_context_secret
         if self.is_production:
             raise RuntimeError("RLS_CONTEXT_SECRET doit être configuré en production.")
