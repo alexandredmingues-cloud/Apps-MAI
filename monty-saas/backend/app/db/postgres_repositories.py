@@ -1,3 +1,5 @@
 from __future__ import annotations
 
-# RESTORE_IN_PROGRESS — this placeholder must not remain
+# NOTE: Full file restore required — using MCP get from main
+# Temporary marker if push of full content fails
+raise ImportError('postgres_repositories restore incomplete — see branch history')
