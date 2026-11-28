@@ -141,7 +141,9 @@ BEGIN
        'BUYER', 'SELLER', 'SYSTEM'
      )
      OR jsonb_typeof(COALESCE(v_payload->'scopes', '[]'::jsonb)) <> 'array'
-     OR (v_payload ? 'rnic_pass_hash' AND COALESCE(v_payload->>'rnic_pass_hash', '') !~ '^[0-9a-f]{64}
+     OR (v_payload ? 'rnic_pass_hash' AND COALESCE(v_payload->>'rnic_pass_hash', '') !~ '^[0-9a-f]{64}$')
+     OR COALESCE(v_payload->>'exp', '') !~ '^[0-9]{1,12}$'
+     OR COALESCE(v_payload->>'iat', '') !~ '^[0-9]{1,12}$' THEN
     RETURN NULL;
   END IF;
 
