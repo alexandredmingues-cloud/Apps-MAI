@@ -444,3 +444,67 @@ async def test_auth_session_lookup_rejects_unbound_identity_arguments() -> None:
                         )
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_firebase_email_link_requires_signed_verified_email_scope() -> None:
+    """The legacy SQL boolean cannot link an account without the signed verified-email scope."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    secret = load_settings().effective_rls_context_secret
+    user_id = uuid.uuid4()
+    firebase_uid = f"firebase-{uuid.uuid4().hex}"
+    email = f"firebase-link-{uuid.uuid4().hex}@example.test"
+    zero_uuid = "00000000-0000-0000-0000-000000000000"
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT public.monty_set_rls_context_secret(:secret)"),
+                {"secret": secret},
+            )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO users (id, email, password_hash, display_name)
+                    VALUES (:id, :email, 'test-hash', 'Firebase Link Test')
+                    """
+                ),
+                {"id": user_id, "email": email},
+            )
+            token = create_access_token(
+                subject_user_id=zero_uuid,
+                agency_id=zero_uuid,
+                role="SYSTEM",
+                secret=secret,
+                ttl_seconds=300,
+                scopes=("firebase_auth",),
+            )
+            await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": token},
+            )
+            result = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM monty_auth_firebase_exchange(
+                            CAST(:firebase_uid AS varchar(128)),
+                            CAST(:email AS citext),
+                            true,
+                            CAST(NULL AS uuid)
+                        )
+                        """
+                    ),
+                    {"firebase_uid": firebase_uid, "email": email},
+                )
+            ).mappings().first()
+            assert result is None
+
+            stored_uid = await conn.execute(
+                text("SELECT firebase_uid FROM users WHERE id = :id"),
+                {"id": user_id},
+            )
+            assert stored_uid.scalar_one() is None
+    finally:
+        await engine.dispose()
