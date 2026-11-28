@@ -7,6 +7,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.core.config import load_settings
+from app.core.security import create_access_token
 from app.db.session import normalize_async_pg_url
 
 
@@ -18,8 +20,13 @@ async def test_auth_session_validation_reflects_live_membership_state() -> None:
 
     engine = create_async_engine(normalize_async_pg_url(database_url))
     agency_a, agency_b, user_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    secret = load_settings().effective_rls_context_secret
     try:
         async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT public.monty_set_rls_context_secret(:secret)"),
+                {"secret": secret},
+            )
             await conn.execute(
                 text("INSERT INTO agencies (id, name, slug, city) VALUES (:id, 'Auth test A', :slug, 'Test')"),
                 {"id": agency_a, "slug": f"auth-test-{agency_a.hex}"},
@@ -44,6 +51,17 @@ async def test_auth_session_validation_reflects_live_membership_state() -> None:
             )
 
             async def validate(agency):
+                signed_context = create_access_token(
+                    subject_user_id=str(user_id),
+                    agency_id=str(agency),
+                    role="AGENT",
+                    secret=secret,
+                    ttl_seconds=300,
+                )
+                await conn.execute(
+                    text("SELECT set_config('app.rls_context_token', :token, true)"),
+                    {"token": signed_context},
+                )
                 return (
                     await conn.execute(
                         text("""
