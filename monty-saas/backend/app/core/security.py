@@ -59,6 +59,7 @@ def create_access_token(
     secret: str,
     ttl_seconds: int = 3600,
     now_fn: Callable[[], int] = lambda: int(time.time()),
+    scopes: tuple[str, ...] | list[str] = (),
 ) -> str:
     now = now_fn()
     header = {"alg": "HS256", "typ": "JWT"}
@@ -69,6 +70,7 @@ def create_access_token(
         "iat": now,
         "exp": now + ttl_seconds,
         "jti": secrets.token_hex(12),
+        "scopes": sorted({scope for scope in scopes if scope}),
     }
     h_part = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     p_part = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
