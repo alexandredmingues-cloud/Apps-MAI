@@ -262,6 +262,15 @@ CREATE OR REPLACE FUNCTION public.monty_auth_validate_session(
   membership_status varchar(20)
 ) AS $$
 BEGIN
+  -- This SECURITY DEFINER lookup is callable only for the identity already
+  -- established by the API from a valid bearer token.
+  IF public.monty_current_user_id() IS DISTINCT FROM p_user_id
+     OR public.monty_current_agency_id() IS DISTINCT FROM p_agency_id
+     OR public.monty_current_role() IS DISTINCT FROM p_role THEN
+    RAISE EXCEPTION 'Signed session context does not match requested identity'
+      USING ERRCODE = '42501';
+  END IF;
+
   RETURN QUERY
   SELECT u.is_active, u.is_super_admin, m.role, m.status
   FROM public.users AS u
