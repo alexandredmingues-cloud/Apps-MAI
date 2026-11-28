@@ -13,11 +13,11 @@ test("functions entrypoint exports health handler", () => {
   assert.doesNotMatch(source, /STRIPE_SECRET|sk_live|webhook_secret\s*=\s*['\"]whsec_/);
 });
 
-test("package engines pin Node 20", () => {
+test("package engines pin Node 20 and exact firebase deps", () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")
   );
   assert.equal(pkg.engines.node, "20");
-  assert.ok(pkg.dependencies["firebase-functions"]);
-  assert.ok(pkg.dependencies["firebase-admin"]);
+  assert.equal(pkg.dependencies["firebase-functions"], "6.3.0");
+  assert.equal(pkg.dependencies["firebase-admin"], "13.0.2");
 });

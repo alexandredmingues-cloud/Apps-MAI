@@ -1,9 +1,8 @@
 /**
  * MON-AGENT — Cloud Functions (Firebase)
- *
  * - health HTTP
- * - déclencheurs Firestore (observabilité)
- * - webhooks Stripe / métier multi-tenant : FastAPI uniquement
+ * - déclencheurs Firestore multi-bases (default + Android)
+ * - métier Stripe / multi-tenant : FastAPI uniquement
  */
 "use strict";
 
@@ -36,11 +35,4 @@ exports.health = onRequest(
   }
 );
 
-const firestoreTriggers = require("./triggers_firestore");
-exports.onClientWritten = firestoreTriggers.onClientWritten;
-exports.onPropertyWritten = firestoreTriggers.onPropertyWritten;
-exports.onVisitWritten = firestoreTriggers.onVisitWritten;
-exports.onOfferWritten = firestoreTriggers.onOfferWritten;
-exports.onSellerDossierWritten = firestoreTriggers.onSellerDossierWritten;
-exports.onAgencyContactWritten = firestoreTriggers.onAgencyContactWritten;
-exports.onAgencyAuditLogCreated = firestoreTriggers.onAgencyAuditLogCreated;
+Object.assign(exports, require("./triggers_firestore"));

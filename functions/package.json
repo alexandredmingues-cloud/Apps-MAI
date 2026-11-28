@@ -1,7 +1,7 @@
 {
   "name": "mon-agent-cloud-functions",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Cloud Functions Firebase pour MON-AGENT (complément, pas remplacement du backend FastAPI)",
   "main": "index.js",
   "engines": {
@@ -9,11 +9,11 @@
   },
   "scripts": {
     "serve": "firebase emulators:start --only functions,firestore --project demo-no-project",
-    "lint": "node --check index.js && node --check triggers_firestore.js",
-    "test": "node --test test/health.test.js test/triggers.test.js"
+    "lint": "node --check index.js && node --check triggers_firestore.js && node --check firestore_databases.js",
+    "test": "node --test test/health.test.js test/triggers.test.js test/databases.test.js"
   },
   "dependencies": {
-    "firebase-admin": "^13.0.2",
-    "firebase-functions": "^6.3.0"
+    "firebase-admin": "13.0.2",
+    "firebase-functions": "6.3.0"
   }
 }

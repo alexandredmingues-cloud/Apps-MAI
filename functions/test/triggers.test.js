@@ -26,17 +26,7 @@ test("firestore triggers module declares expected document paths", () => {
   assert.doesNotMatch(source, /STRIPE_SECRET|sk_live/);
 });
 
-test("index re-exports firestore triggers", () => {
+test("index assigns firestore triggers module", () => {
   const source = fs.readFileSync(path.join(ROOT, "index.js"), "utf8");
-  for (const name of [
-    "onClientWritten",
-    "onPropertyWritten",
-    "onVisitWritten",
-    "onOfferWritten",
-    "onSellerDossierWritten",
-    "onAgencyContactWritten",
-    "onAgencyAuditLogCreated",
-  ]) {
-    assert.match(source, new RegExp(`exports\\.${name}\\s*=`));
-  }
+  assert.match(source, /Object\.assign\(exports,\s*require\("\.\/triggers_firestore"\)\)/);
 });
