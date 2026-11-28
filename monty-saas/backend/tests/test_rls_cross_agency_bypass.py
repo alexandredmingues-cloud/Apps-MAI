@@ -4,6 +4,9 @@ from __future__ import annotations
 import os
 import uuid
 
+from app.core.config import load_settings
+from app.core.security import create_access_token
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -21,7 +24,7 @@ def _require_db() -> str:
 
 @pytest.mark.asyncio
 async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> None:
-    """Un rôle non privilégié qui forge app.current_agency_id ne doit pas lire l'autre agence."""
+    """Un rôle SQL non privilégié ne peut pas forger agence, rôle ou validation."""
     database_url = _require_db()
     engine = create_async_engine(normalize_async_pg_url(database_url))
     suffix = uuid.uuid4().hex
@@ -29,17 +32,30 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
     agency_a, agency_b = uuid.uuid4(), uuid.uuid4()
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     contact_a, contact_b = uuid.uuid4(), uuid.uuid4()
+    secret = load_settings().effective_rls_context_secret
+    token = create_access_token(
+        subject_user_id=str(user_a),
+        agency_id=str(agency_a),
+        role="AGENT",
+        secret=secret,
+        ttl_seconds=300,
+    )
 
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("SELECT monty_set_rls_context_secret(:secret)"), {"secret": secret})
             await conn.execute(
                 text(f'CREATE ROLE "{role_name}" NOLOGIN NOSUPERUSER NOBYPASSRLS')
             )
             await conn.execute(
-                text(
-                    f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"'
-                )
+                text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"')
             )
+            await conn.execute(text(f'GRANT SELECT ON agency_memberships TO "{role_name}"'))
+            await conn.execute(text(
+                f'GRANT EXECUTE ON FUNCTION monty_current_agency_id(), monty_current_user_id(), '
+                f'monty_current_role(), monty_is_super_admin(), monty_has_scope(text), '
+                f'monty_is_current_rnic_pass(text) TO "{role_name}"'
+            ))
             await conn.execute(
                 text(
                     "INSERT INTO agencies (id, name, slug) VALUES (:a, 'Bypass A', :sa), (:b, 'Bypass B', :sb)"
@@ -68,6 +84,15 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
             await conn.execute(
                 text(
                     """
+                    INSERT INTO agency_memberships (agency_id, user_id, role, status)
+                    VALUES (:a, :ua, 'AGENT', 'ACTIVE'), (:b, :ub, 'AGENT', 'ACTIVE')
+                    """
+                ),
+                {"a": agency_a, "b": agency_b, "ua": user_a, "ub": user_b},
+            )
+            await conn.execute(
+                text(
+                    """
                     INSERT INTO crm_contacts
                       (id, agency_id, created_by_user_id, assigned_to_user_id, full_name, contact_type)
                     VALUES
@@ -88,31 +113,54 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
         async with engine.begin() as conn:
             await conn.execute(text(f'SET LOCAL ROLE "{role_name}"'))
             await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": token},
+            )
+            # All legacy GUCs are attacker-controlled and must be ignored.
+            await conn.execute(
                 text("SELECT set_config('app.current_agency_id', :agency, true)"),
                 {"agency": str(agency_b)},
             )
             await conn.execute(
                 text("SELECT set_config('app.current_user_id', :user, true)"),
-                {"user": str(user_a)},
+                {"user": str(user_b)},
             )
-            await conn.execute(text("SELECT set_config('app.current_role', 'AGENT', true)"))
+            await conn.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            await conn.execute(text("SELECT set_config('app.auth_validation', 'on', true)"))
+
+            identity = (
+                await conn.execute(
+                    text("SELECT monty_current_agency_id(), monty_current_user_id(), monty_current_role(), monty_is_super_admin()")
+                )
+            ).one()
+            assert identity == (agency_a, user_a, "AGENT", False)
 
             visible = (
                 await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
             ).scalars().all()
-            assert visible == [contact_b]
+            assert visible == [contact_a], "Forged agency GUC must not expose agency B"
 
-            await conn.execute(
-                text("SELECT set_config('app.current_agency_id', :agency, true)"),
-                {"agency": str(agency_a)},
-            )
+            hidden_memberships = (
+                await conn.execute(
+                    text("SELECT agency_id FROM agency_memberships WHERE agency_id = :agency"),
+                    {"agency": agency_b},
+                )
+            ).scalars().all()
+            assert hidden_memberships == [], "app.auth_validation='on' must not bypass membership RLS"
+
             hidden = await conn.execute(
                 text("UPDATE crm_contacts SET full_name = 'hacked' WHERE id = :id"),
                 {"id": contact_b},
             )
             assert hidden.rowcount == 0
 
-            await conn.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            # With no valid signed token, legacy GUC values still grant nothing.
+            await conn.execute(text("SELECT set_config('app.rls_context_token', 'forged.token.value', true)"))
+            forged_only = (
+                await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
+            ).scalars().all()
+            assert forged_only == []
+
             role_flags = (
                 await conn.execute(
                     text(
