@@ -392,8 +392,7 @@ export function MarketplaceAndPublishView({
   useEffect(() => {
     runSearch();
     loadPendingModeration();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countryCode, publisherFilter, searchMode, transportMode, maxMinutes, maxRadiusKm, onlyWithinPerimeter, localCatalog, originCoords, priceIndexFilter, sortBy]);
+      }, [countryCode, publisherFilter, searchMode, transportMode, maxMinutes, maxRadiusKm, onlyWithinPerimeter, localCatalog, originCoords, priceIndexFilter, sortBy]);
 
   useEffect(() => {
     const q = originAddress.trim();
