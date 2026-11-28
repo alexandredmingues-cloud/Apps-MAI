@@ -86,6 +86,32 @@ class PostgresV3OrchestratorRepository:
             async with session.begin():
                 yield session
 
+    @asynccontextmanager
+    async def _open_system_session(
+        self,
+        *,
+        scope: str,
+        agency_id: str = "00000000-0000-0000-0000-000000000000",
+    ):
+        """Open a transaction with a signed SYSTEM context carrying one narrow scope.
+
+        Migration 0021 no longer trusts the legacy ``app.payment_processor`` GUC.
+        Privileged background flows must therefore present an HMAC-signed scope,
+        exactly like ``PostgresV2OpsRepository._open_system_session``.
+        """
+        from app.db.session import set_rls_context
+
+        async with self._sf() as session:
+            async with session.begin():
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id=agency_id,
+                    role="SYSTEM",
+                    scopes=(scope,),
+                )
+                yield session
+
     # ==========================================================================
     # 1. MONTY AI CORE (ENGINES, MEMORIES, CONVERSATIONS, ACTIONS, METRICS)
     # ==========================================================================
@@ -749,7 +775,14 @@ class PostgresV3OrchestratorRepository:
         }
         if not is_valid_uuid(agency_id):
             return list(defaults.values())
-        read_ctx = ctx or TenantContext(user_id="public-reader", agency_id=agency_id, role=MontyRole.BUYER)
+        # Signed RLS contexts only accept UUID identities. A non-UUID marker
+        # (previously "public-reader") makes monty_verified_rls_payload() fail
+        # closed, so public module flags would silently fall back to defaults.
+        read_ctx = ctx or TenantContext(
+            user_id="00000000-0000-0000-0000-000000000000",
+            agency_id=agency_id,
+            role=MontyRole.BUYER,
+        )
         async with self._open_tenant_session(read_ctx) as session:
             rows = (
                 await session.execute(
@@ -1083,8 +1116,7 @@ class PostgresV3OrchestratorRepository:
         amount_euro: int,
         stripe_session_id: str = "",
     ) -> dict[str, Any]:
-        async with self._open_global_session() as session:
-            await session.execute(self._text("SELECT set_config('app.payment_processor', 'on', true)"))
+        async with self._open_system_session(scope="payment_processor") as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1117,8 +1149,7 @@ class PostgresV3OrchestratorRepository:
         order_id: str,
         stripe_session_id: str = "",
     ) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
-            await session.execute(self._text("SELECT set_config('app.payment_processor', 'on', true)"))
+        async with self._open_system_session(scope="payment_processor") as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1139,8 +1170,7 @@ class PostgresV3OrchestratorRepository:
             return dict(row) if row else None
 
     async def get_seller_pack_order(self, order_id: str) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
-            await session.execute(self._text("SELECT set_config('app.payment_processor', 'on', true)"))
+        async with self._open_system_session(scope="payment_processor") as session:
             row = (
                 await session.execute(
                     self._text("SELECT * FROM seller_pack_orders WHERE order_id = :oid"),
