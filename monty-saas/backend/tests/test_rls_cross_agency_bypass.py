@@ -414,3 +414,33 @@ async def test_firebase_exchange_rejects_raw_email_verified_flag_without_signed_
                         )
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_auth_session_lookup_rejects_unbound_identity_arguments() -> None:
+    """SECURITY DEFINER session lookup cannot be used to enumerate arbitrary users."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    try:
+        async with engine.connect() as conn:
+            async with conn.begin():
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                """
+                                SELECT *
+                                FROM monty_auth_validate_session(
+                                    CAST(:user_id AS uuid),
+                                    CAST(:agency_id AS uuid),
+                                    CAST('AGENT' AS varchar(30))
+                                )
+                                """
+                            ),
+                            {
+                                "user_id": str(uuid.uuid4()),
+                                "agency_id": str(uuid.uuid4()),
+                            },
+                        )
+    finally:
+        await engine.dispose()
