@@ -1,17 +1,26 @@
 {
   "firestore": [
     {
+      "database": "(default)",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    },
+    {
       "database": "ai-studio-android-montyimm-cd75241a-b5fc-44ff-a2a6-4ccc33fec8d3",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "emulators": {
+    "singleProjectMode": true,
     "firestore": {
       "host": "127.0.0.1",
       "port": 8085
     },
     "ui": {
-      "enabled": false
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 4000
     }
   }
 }
