@@ -228,6 +228,11 @@ DECLARE v_role text;
 BEGIN
   FOREACH v_role IN ARRAY ARRAY['monty_app', 'mon_agent_app'] LOOP
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_role) THEN
+      EXECUTE format('REVOKE ALL ON SCHEMA monty_private FROM %I', v_role);
+      EXECUTE format(
+        'REVOKE ALL ON TABLE monty_private.rls_context_secrets FROM %I',
+        v_role
+      );
       EXECUTE format(
         'REVOKE ALL ON FUNCTION public.monty_set_rls_context_secret(text), public.monty_verified_rls_payload() FROM %I',
         v_role
