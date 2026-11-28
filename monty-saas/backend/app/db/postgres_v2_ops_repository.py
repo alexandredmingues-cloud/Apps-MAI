@@ -81,7 +81,6 @@ class PostgresV2OpsRepository:
 
     @asynccontextmanager
     async def _open_system_session(self, *, scope: str, agency_id: str = "00000000-0000-0000-0000-000000000000"):
-        from app.core.config import load_settings
         from app.db.session import set_rls_context
 
         async with self._sf() as session:
