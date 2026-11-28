@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hashlib
 from functools import lru_cache
 import os
 from typing import AsyncIterator
@@ -79,6 +80,7 @@ async def set_rls_context(
     agency_id: str,
     role: str,
     scopes: tuple[str, ...] | list[str] = (),
+    rnic_pass_token: str | None = None,
     ttl_seconds: int = 300,
 ) -> None:
     """Injecte un contexte RLS signé, vérifiable par PostgreSQL et non falsifiable par un GUC brut."""
@@ -90,6 +92,7 @@ async def set_rls_context(
         secret=settings.effective_rls_context_secret,
         ttl_seconds=ttl_seconds,
         scopes=scopes,
+        rnic_pass_hash=(hashlib.sha256(rnic_pass_token.strip().encode("utf-8")).hexdigest() if rnic_pass_token and rnic_pass_token.strip() else None),
     )
     await session.execute(
         text("SELECT set_config('app.rls_context_token', :token, true)"),
