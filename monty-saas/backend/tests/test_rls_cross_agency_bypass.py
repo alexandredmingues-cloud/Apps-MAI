@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from dataclasses import replace
 
 from app.core.config import load_settings
 from app.core.security import create_access_token
@@ -508,3 +509,35 @@ async def test_firebase_email_link_requires_signed_verified_email_scope() -> Non
             assert stored_uid.scalar_one() is None
     finally:
         await engine.dispose()
+
+
+def test_rls_context_secret_must_be_separate_from_jwt_secret() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="a" * 64,
+    )
+    with pytest.raises(RuntimeError, match="distinct de JWT_SECRET"):
+        _ = settings.effective_rls_context_secret
+
+
+def test_rls_context_secret_accepts_a_distinct_production_secret() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="b" * 64,
+    )
+    assert settings.effective_rls_context_secret == "b" * 64
+
+
+def test_rls_context_secret_is_required_in_production() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="",
+    )
+    with pytest.raises(RuntimeError, match="RLS_CONTEXT_SECRET"):
+        _ = settings.effective_rls_context_secret
