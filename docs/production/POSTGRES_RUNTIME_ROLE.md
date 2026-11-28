@@ -39,9 +39,23 @@ GRANT USAGE, SELECT, UPDATE
   ON ALL SEQUENCES IN SCHEMA public
   TO mon_agent_app;
 
--- Required for calling application functions, including narrowly-scoped
--- SECURITY DEFINER functions installed by reviewed migrations.
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO mon_agent_app;
+-- Do not grant EXECUTE on every public function. Grant only the reviewed
+-- authentication and signed-RLS entry points after migrations 0020–0021.
+GRANT EXECUTE ON FUNCTION
+  public.monty_auth_validate_session(uuid, uuid, varchar),
+  public.monty_auth_firebase_exchange(varchar, citext, boolean, uuid),
+  public.monty_current_agency_id(),
+  public.monty_current_user_id(),
+  public.monty_current_role(),
+  public.monty_is_super_admin(),
+  public.monty_has_scope(text),
+  public.monty_is_current_rnic_pass(text)
+TO mon_agent_app;
+
+-- Explicitly do NOT grant:
+--   monty_verified_rls_payload()
+--   monty_set_rls_context_secret(text)
+--   access to schema monty_private or its secret table.
 ```
 
 **Important:** this is a compatibility baseline, not a final per-table least-privilege grant set. It grants DML on all current public-schema tables; RLS remains responsible for row isolation. A subsequent privilege inventory should narrow grants to the tables and functions actually used by the API. Do not grant table ownership, schema CREATE, role membership, SUPERUSER, or BYPASSRLS.
