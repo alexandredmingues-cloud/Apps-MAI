@@ -511,6 +511,12 @@ def _verify_firebase_token_via_google(
         except urllib.error.HTTPError as err:
             return int(err.code), {}
 
+    # Fail before sending the bearer token to Google's tokeninfo endpoint if
+    # this service has not been bound to one exact Firebase project.
+    project_id = settings.firebase_project_id.strip()
+    if not project_id:
+        raise ValueError("FIREBASE_PROJECT_ID doit être configuré pour l'échange Firebase.")
+
     getter = transport or _default_get
     qs = urllib.parse.urlencode({"id_token": id_token.strip()})
     code, claims = getter(f"https://oauth2.googleapis.com/tokeninfo?{qs}", 6.0)
@@ -520,12 +526,6 @@ def _verify_firebase_token_via_google(
     sub = str(claims.get("sub") or claims.get("user_id") or "").strip()
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
-
-    # Firebase project binding is mandatory: without it, any Google-issued ID
-    # token could otherwise be considered for account linking.
-    project_id = settings.firebase_project_id.strip()
-    if not project_id:
-        raise ValueError("FIREBASE_PROJECT_ID doit être configuré pour l'échange Firebase.")
 
     aud = str(claims.get("aud") or "").strip()
     iss = str(claims.get("iss") or "").strip()
