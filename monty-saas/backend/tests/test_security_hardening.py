@@ -72,6 +72,7 @@ class InvitePrivilegeEscalationTests(unittest.TestCase):
         admin = auth.claim_invite(
             invite_code=admin_invite.invite_code,
             password="AdminPassword2026!",
+            email="admin@escalade.fr",
             display_name="Admin Escalade",
             settings=settings,
         )
@@ -146,6 +147,7 @@ class InviteAccountTakeoverTests(unittest.TestCase):
         auth.claim_invite(
             invite_code=first.invite_code,
             password="VictimeMotDePasse2026!",
+            email="victime@monty.fr",
             display_name="Victime",
             settings=settings,
         )
@@ -162,6 +164,7 @@ class InviteAccountTakeoverTests(unittest.TestCase):
             auth.claim_invite(
                 invite_code=second.invite_code,
                 password="MotDePasseAttaquant2026!",
+                email="victime@monty.fr",
                 display_name="Attaquant",
                 settings=settings,
             )
@@ -501,16 +504,18 @@ class RlsContextInjectionTests(unittest.TestCase):
         asyncio.run(run())
         return sink
 
-    def test_unprivileged_role_context_is_injected_verbatim(self) -> None:
+    def test_unprivileged_role_context_is_injected_as_signed_token(self) -> None:
         for role in (MontyRole.BUYER, MontyRole.SELLER, MontyRole.ASSISTANT):
             sink = self._capture(TenantContext("user-A", "agency-A", role))
-            sql = "\n".join(statement for statement, _ in sink)
-            params = {}
-            for _, statement_params in sink:
-                params.update(statement_params)
             with self.subTest(role=role.value):
-                self.assertEqual(len(sink), 3)
-                self.assertIn("app.current_agency_id", sql)
-                self.assertIn("app.current_user_id", sql)
-                self.assertIn("app.current_role", sql)
-                self.assertEqual(params, {"aid": "agency-A", "uid": "user-A", "role": role.value})
+                self.assertEqual(len(sink), 1)
+                statement, params = sink[0]
+                self.assertIn("app.rls_context_token", statement)
+                token = params["token"]
+                self.assertTrue(token)
+                payload = json.loads(
+                    base64.urlsafe_b64decode(token.split(".")[1] + "==")
+                )
+                self.assertEqual(payload["sub"], "user-A")
+                self.assertEqual(payload["aid"], "agency-A")
+                self.assertEqual(payload["role"], role.value)
