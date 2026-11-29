@@ -69,6 +69,7 @@ class Settings:
     platform_admin_user_ids: tuple[str, ...] = ()
     local_llm_allow_private_hosts: bool = False
     service_database_url: str = ""
+    rls_context_secret: str = ""
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -86,6 +87,19 @@ class Settings:
         if self.is_production:
             raise RuntimeError("JWT_SECRET must be configured in production.")
         return _PROCESS_EPHEMERAL_DEV_SECRET
+
+    @property
+    def effective_rls_context_secret(self) -> str:
+        """Secret HMAC du contexte RLS signé (doit être identique à celui provisionné en base)."""
+        if self.rls_context_secret:
+            if len(self.rls_context_secret) < 32:
+                raise RuntimeError("RLS_CONTEXT_SECRET doit contenir au moins 32 caractères.")
+            if self.jwt_secret and secrets.compare_digest(self.rls_context_secret, self.jwt_secret):
+                raise RuntimeError("RLS_CONTEXT_SECRET doit être distinct de JWT_SECRET.")
+            return self.rls_context_secret
+        if self.is_production:
+            raise RuntimeError("RLS_CONTEXT_SECRET doit être configuré en production.")
+        return self.effective_jwt_secret
 
     @property
     def is_production(self) -> bool:
@@ -113,6 +127,7 @@ def load_settings() -> Settings:
         service_database_url=os.environ.get("SERVICE_DATABASE_URL", "").strip(),
         redis_url=os.environ.get("REDIS_URL", "").strip(),
         jwt_secret=os.environ.get("JWT_SECRET", "").strip(),
+        rls_context_secret=os.environ.get("RLS_CONTEXT_SECRET", "").strip(),
         jwt_ttl_minutes=int(os.environ.get("JWT_TTL_MINUTES", "60")),
         allowed_origins=origins,
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),

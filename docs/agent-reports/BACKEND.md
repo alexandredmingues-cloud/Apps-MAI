@@ -690,3 +690,96 @@ Nouveaux tests : `InviteCodeConfidentialityTests` (9), `RoleRankSpoofingTests` (
   gagner de rang** (le rang est lu dans `agency_memberships`). La correction complète (contexte
   signé HMAC) est portée par la lignée `fix/p0-signed-rls-context-2026-11-28` ; décision
   d'intégration toujours en attente (§11.7).
+
+---
+
+## 13. Correctifs SECURITY §16 (P0-1, P0-2, P0-3, P1-4, P1-5) — 2026-11-29
+
+Audit de référence : `docs/agent-reports/SECURITY.md` §16 (re-audit de `e4f4127`, verdict **FAIL**).
+Contrainte respectée : **réutilisation** du contexte RLS signé existant
+(`fix/signed-rls-context-regressions-2026-11-29` → `0021_signed_rls_context.sql`,
+`app/db/session.py`) ; **aucun** nouveau mécanisme inventé.
+
+### 13.1 Livraison
+
+- Migration `alembic/versions/0023_signed_rls_context_port.{sql,py}` (head `0023_signed_rls_context_port`).
+- `app/db/session.py` : `set_rls_context()` signe un jeton HMAC court (TTL 300 s, `exp-iat <= 600`)
+  et le pose dans `app.rls_context_token` ; `tenant_db_session` ne pose plus aucun GUC d'identité.
+- `app/core/config.py` : `RLS_CONTEXT_SECRET` + `effective_rls_context_secret` (>= 32 caractères,
+  distinct de `JWT_SECRET`, obligatoire en production).
+- `app/core/security.py` : `create_access_token(..., scopes, rnic_pass_hash)` (claims additifs).
+- `app/db/postgres_repositories.py` : les 2 sites qui posaient les GUC à la main passent par
+  `set_rls_context` (inscription agence ; fallback dev du webhook Stripe).
+- `app/db/runtime_guard.py` : refus de démarrer en production si le secret signé est absent.
+- `scripts/preflight_db_roles.sql` : vérifie secret provisionné et absence de privilège `monty_app`
+  sur `monty_private`.
+
+### 13.2 P0-1 — Prise de contrôle de compte via `claim_invite`
+
+Avant : `p_email` optionnel ; si `target_email` correspondait à un compte existant, le RPC créait
+l'appartenance et le repository émettait un JWT **pour ce compte** → takeover inter-agences.
+
+Après (SQL `monty_auth_claim_invite` + repository + domaine + API) :
+- `p_email` **obligatoire** (RPC : pas de valeur par défaut ; API : `Field(min_length=5)` → 422).
+- Un compte existant n'est réclamable que par une session **signée** dont `monty_current_user_id()`
+  vaut son `id` ; sinon `RAISE EXCEPTION '… authentifiez-vous …'` avant toute écriture.
+- L'ancienne signature 4-args avec `DEFAULT NULL` est supprimée (`DROP FUNCTION` explicite) pour
+  éviter qu'un appel 3-args retombe dessus.
+
+### 13.3 P0-2 / P0-3 — Fini les GUC falsifiables
+
+`monty_current_user_id()`, `monty_current_agency_id()`, `monty_current_role()`,
+`monty_is_super_admin()`, `monty_has_scope()`, `monty_is_current_rnic_pass()` et
+`monty_role_rank_for_policy()` lisent désormais `monty_verified_rls_payload()` :
+- HMAC-SHA256 sur l'en-tête+payload, secret dans `monty_private.rls_context_secrets` (propriétaire
+  `monty_auth`, `REVOKE ALL FROM PUBLIC` + `REVOKE` explicite sur `monty_app`/`monty_service`) ;
+- claims validés (`sub`/`aid` UUID, rôle connu, `scopes` tableau, `exp > now`, `iat` non futur,
+  `exp - iat <= 600`) ; toute anomalie → `NULL` (échec fermé) ;
+- rang = appartenance persistée (plafonnée) ; un jeton **signé** `SUPER_ADMIN` vaut 100 (jobs
+  système / plateforme), un `SET app.current_role='SUPER_ADMIN'` vaut 0.
+- Provisionnement : `SELECT monty_set_rls_context_secret('<32+ car.>')` en superuser uniquement.
+
+### 13.4 P1-4 — Downgrade 0022
+
+Le downgrade de `0022` lisait `i.invite_code` (colonne effacée par l'upgrade) : les invitations
+ouvertes devenaient non réclamables. Il calcule maintenant `sha256(code)` et lit
+`invite_code_hash`. Test statique ajouté.
+
+### 13.5 P1-5 — Écritures réservées (rappel 0022 + complément 0023)
+
+`agency_invites` DELETE exige désormais un rang **strictement supérieur** au rôle de l'invitation :
+un ADMIN ne peut plus supprimer une invitation DIRECTOR (DoS de la gouvernance).
+
+### 13.6 Preuves (PostgreSQL 17.12, `monty_test`, rôle réel `monty_app`)
+
+```
+1. SET app.current_user_id=<DIRECTOR> + token AGENT
+   SELECT monty_current_role(), monty_role_rank_for_policy()  -> ('AGENT', 0)
+   INSERT invitation ADMIN                                    -> InsufficientPrivilege (RLS)
+2. Jeton forgé (mauvais secret) -> (NULL, 'ANONYMOUS', 0), 0 ligne lisible
+3. Jeton signé DIRECTOR        -> rang 40
+4. claim sans e-mail           -> UndefinedFunction (fonction 3-args supprimée)
+5. ADMIN DELETE invitation DIRECTOR -> 0 ligne
+6. Flux complet monty_app : register_agency_director -> create_invite -> claim(email) -> login -> OK
+7. Workers : _discover_agency_ids -> 2 agences ; _first_active_actor -> (uuid, DIRECTOR)
+```
+
+Tests : `python -m compileall -q app tests && python -m unittest discover -s tests -v`
+→ **Ran 268 tests, OK (skipped=2)** (baseline §12 : 245).
+
+Migrations : `upgrade head` / `downgrade 0022` / `upgrade head` / `downgrade base` / `upgrade head`
+→ exit 0 à chaque étape.
+
+Nouveaux tests : `AccountTakeoverTests` (3), `ClaimEmailRequiredTests` (4),
+`RoleRankSpoofingTests` (9, réécrits), `RlsContextSecretGuardTests` (1),
+`RlsSignedContextMigrationTests` (9), + assertions GUC brut dans les tests de policies.
+
+### 13.7 Risques / limites
+
+- `RLS_CONTEXT_SECRET` doit être identique côté API et côté base ; en production l'API refuse de
+  démarrer sans lui (garde de démarrage). **Action ops hors dépôt** : provisionner le secret dans
+  l'environnement de déploiement (Render/Vercel) — non édité ici (fichiers hors périmètre).
+- Un jeton est valable 300 s : une rétrogradation de rôle prend effet au plus tard à l'expiration.
+- Les tables hors 0020/0022 restent protégées par les helpers (donc signées) mais leur granularité
+  de rôle n'a pas été revue dans ce lot.
+- Le downgrade 0023→0022 réintroduit les GUC falsifiables (état antérieur assumé).

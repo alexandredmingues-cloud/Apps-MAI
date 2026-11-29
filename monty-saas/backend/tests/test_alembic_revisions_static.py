@@ -350,6 +350,76 @@ class RlsResidualFixesMigrationTests(unittest.TestCase):
         self.assertIn("monty_role_rank(monty_current_role())", downgrade)
         self.assertIn("DROP FUNCTION IF EXISTS monty_role_rank_for_policy()", downgrade)
         self.assertNotIn("DROP ROLE", downgrade)
+        # P1 §16-4 : le downgrade doit continuer à lire le hash, pas le code effacé.
+        self.assertIn("i.invite_code_hash = v_code_hash", downgrade)
+        self.assertNotIn("WHERE i.invite_code = p_invite_code", downgrade)
+
+
+class RlsSignedContextMigrationTests(unittest.TestCase):
+    """0023 : contexte RLS signé (HMAC) — plus aucun GUC brut d'autorisation."""
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0023_signed_rls_context_port.py")
+        self.sql = (VERSIONS_DIR / "0023_signed_rls_context_port.sql").read_text(encoding="utf-8")
+        self.source = (VERSIONS_DIR / "0023_signed_rls_context_port.py").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_0022(self) -> None:
+        self.assertEqual(self.module.revision, "0023_signed_rls_context_port")
+        self.assertEqual(self.module.down_revision, "0022_rls_residual_fixes")
+
+    def test_secret_is_private_and_superuser_only(self) -> None:
+        self.assertIn("CREATE SCHEMA IF NOT EXISTS monty_private", self.sql)
+        self.assertIn("REVOKE ALL ON SCHEMA monty_private FROM PUBLIC", self.sql)
+        self.assertIn("monty_private.rls_context_secrets", self.sql)
+        self.assertIn("Only a PostgreSQL superuser may provision the RLS context secret", self.sql)
+
+    def test_payload_verification_is_hmac_and_fails_closed(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_verified_rls_payload()") :]
+        body = body[: body.index("REVOKE ALL ON FUNCTION public.monty_verified_rls_payload()")]
+        self.assertIn("hmac(", body)
+        self.assertIn("app.rls_context_token", body)
+        self.assertIn("EXCEPTION WHEN OTHERS THEN", body)
+        self.assertIn("RETURN NULL;", body)
+        self.assertIn("v_exp - v_iat > 600", body)
+
+    def test_identity_helpers_read_only_the_verified_payload(self) -> None:
+        for name in ("monty_current_agency_id", "monty_current_user_id", "monty_current_role"):
+            start = self.sql.index(f"FUNCTION public.{name}()")
+            body = self.sql[start : start + 600]
+            self.assertIn("monty_verified_rls_payload()", body, name)
+            self.assertNotIn("current_setting('app.current_", body, name)
+            self.assertIn("SECURITY DEFINER", body, name)
+
+    def test_rank_helper_has_no_raw_guc(self) -> None:
+        start = self.sql.index("FUNCTION monty_current_role_rank()")
+        body = self.sql[start : start + 500]
+        self.assertNotIn("current_setting('app.current_", body)
+        self.assertIn("FROM agency_memberships", body)
+
+    def test_claim_invite_email_is_required(self) -> None:
+        start = self.sql.index("FUNCTION monty_auth_claim_invite(")
+        body = self.sql[start : start + 400]
+        self.assertIn("p_email citext\n)", body)
+        self.assertNotIn("p_email citext DEFAULT", body)
+        self.assertIn("Adresse e-mail du destinataire obligatoire", self.sql)
+
+    def test_claim_invite_refuses_account_takeover(self) -> None:
+        start = self.sql.index("FUNCTION monty_auth_claim_invite(")
+        body = self.sql[start:]
+        body = body[: body.index("$$ LANGUAGE plpgsql SECURITY DEFINER")]
+        self.assertIn("v_authenticated IS DISTINCT FROM v_user_id", body)
+        self.assertIn("authentifiez-vous", body)
+
+    def test_invite_delete_requires_a_strictly_higher_rank(self) -> None:
+        block = self.sql[self.sql.index("CREATE POLICY tenant_delete_agency_invites") :]
+        block = block[: block.index(";")]
+        self.assertIn("monty_role_rank_for_policy() > monty_role_rank(role)", block)
+
+    def test_downgrade_restores_guc_and_drops_the_secret(self) -> None:
+        downgrade = self.source[self.source.index("_DOWNGRADE_SQL") :]
+        self.assertIn("current_setting('app.current_agency_id'", downgrade)
+        self.assertIn("DROP SCHEMA IF EXISTS monty_private CASCADE", downgrade)
+        self.assertIn("i.invite_code_hash = v_code_hash", downgrade)
 
 
 class MigrationParentResolutionTests(unittest.TestCase):

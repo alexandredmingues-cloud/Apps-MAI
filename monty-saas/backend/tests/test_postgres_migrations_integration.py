@@ -40,7 +40,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0022_rls_residual_fixes"
+HEAD_REVISION = "0023_signed_rls_context_port"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -50,6 +50,10 @@ USER_ADMIN = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 USER_AGENT = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0"
 USER_BUYER = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
 USER_BUYER2 = "b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2"
+
+TEST_RLS_SECRET = "monty-test-rls-context-secret-0123456789abcdef"
+os.environ.setdefault("RLS_CONTEXT_SECRET", TEST_RLS_SECRET)
+os.environ.setdefault("JWT_SECRET", "monty-test-jwt-secret-0123456789abcdefghij")
 
 INVITE_B_CODE = "INV-B-1-plaintext-code"
 INVITE_DIRECTOR_CODE = "INV-DIR-A-1-plaintext-code"
@@ -141,7 +145,19 @@ class PostgresIntegrationBase(unittest.TestCase):
         )
         if result.returncode != 0:
             self.fail(f"alembic {' '.join(args)} a échoué:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}")
+        if args and args[0] == "upgrade":
+            self._provision_rls_secret()
         return result
+
+    def _provision_rls_secret(self) -> None:
+        """Provisionne le secret HMAC comme le ferait un opérateur (superuser, hors ligne)."""
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+                if cur.fetchone()[0] is None:
+                    return
+                cur.execute("SELECT monty_set_rls_context_secret(%s)", (TEST_RLS_SECRET,))
+            conn.commit()
 
     def _fetchall(self, sql: str, params: dict | None = None, *, as_super_admin: bool = False):
         with psycopg.connect(_psycopg_dsn()) as conn:
@@ -563,21 +579,29 @@ class RlsHarness(PostgresIntegrationBase):
         agency: str = "",
         user: str = "",
         role: str = "",
+        token: str | None = None,
+        raw_gucs: dict | None = None,
         commit: bool = False,
     ):
         """Exécute sous `as_role` (session_user réel) et retourne (rows, rowcount).
 
         `SET SESSION AUTHORIZATION` rend le contrôle de `SET ROLE` identique à une vraie
         connexion : un rôle non membre ne peut pas usurper `monty_service`.
+
+        Le contexte d'autorisation est un jeton HMAC (`app.rls_context_token`) signé avec
+        le même secret que celui provisionné en base. `raw_gucs` permet de simuler une
+        injection SQL sur les anciens GUC (`app.current_user_id`, ...).
         """
         assert as_role in (APP_ROLE, SERVICE_ROLE), as_role
         with psycopg.connect(_psycopg_dsn()) as conn:
             try:
                 with conn.cursor() as cur:
                     cur.execute(f"SET SESSION AUTHORIZATION {as_role}")
-                    cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (agency,))
-                    cur.execute("SELECT set_config('app.current_user_id', %s, true)", (user,))
-                    cur.execute("SELECT set_config('app.current_role', %s, true)", (role,))
+                    if token is None and user and agency and role:
+                        token = self._sign_context(user_id=user, agency_id=agency, role=role)
+                    cur.execute("SELECT set_config('app.rls_context_token', %s, true)", (token or "",))
+                    for key, value in (raw_gucs or {}).items():
+                        cur.execute("SELECT set_config(%s, %s, true)", (key, value))
                     if params:
                         cur.execute(sql, params)
                     else:
@@ -592,6 +616,18 @@ class RlsHarness(PostgresIntegrationBase):
             finally:
                 conn.close()
 
+    @staticmethod
+    def _sign_context(user_id: str, agency_id: str, role: str, ttl_seconds: int = 300) -> str:
+        from app.core.security import create_access_token
+
+        return create_access_token(
+            subject_user_id=user_id,
+            agency_id=agency_id,
+            role=role,
+            secret=TEST_RLS_SECRET,
+            ttl_seconds=ttl_seconds,
+        )
+
     def _count_as(
         self,
         table: str,
@@ -601,9 +637,10 @@ class RlsHarness(PostgresIntegrationBase):
         user: str = "",
         where: str = "",
         params: dict | None = None,
+        token: str | None = None,
     ) -> int:
         sql = f"SELECT count(*) FROM {table}" + (f" WHERE {where}" if where else "")
-        rows, _ = self._run_as(APP_ROLE, sql, params, agency=agency, role=role, user=user)
+        rows, _ = self._run_as(APP_ROLE, sql, params, agency=agency, role=role, user=user, token=token)
         return int(rows[0][0])
 
     def _denied_as(self, sql: str, params: dict, **kwargs) -> None:
@@ -644,6 +681,7 @@ class RlsReadIsolationTests(RlsHarness):
         for table, policy, expression in rows:
             self.assertNotIn("monty_is_super_admin", expression, f"{table}/{policy}")
             self.assertNotIn("monty_current_role()", expression, f"{table}/{policy}")
+            self.assertNotIn("app.current_", expression, f"{table}/{policy}")
             self.assertNotIn("USING (true)", expression, f"{table}/{policy}")
 
     def test_tenant_a_does_not_see_tenant_b_rows(self) -> None:
@@ -750,7 +788,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
                 {"c": INVITE_SELF_CODE, "p": "hash", "n": "Agent A", "e": "agent.a@test.fr"},
             )
-        self.assertIn("déjà membre actif", str(ctx.exception))
+        self.assertIn("authentifiez-vous", str(ctx.exception))
         role = self._fetchall(
             "SELECT role FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
             {"u": USER_AGENT, "a": AGENCY_A},
@@ -802,16 +840,16 @@ class InviteCodeConfidentialityTests(RlsHarness):
         with self.assertRaises(psycopg.errors.RaiseException):
             self._run_as(
                 APP_ROLE,
-                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
-                {"c": "INV-EXPIRE", "p": "hash", "n": "X"},
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": "INV-EXPIRE", "p": "hash", "n": "X", "e": "expire@test.fr"},
             )
 
     def test_claim_rejects_the_hash_as_a_code(self) -> None:
         with self.assertRaises(psycopg.errors.RaiseException):
             self._run_as(
                 APP_ROLE,
-                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
-                {"c": _code_hash(INVITE_DIRECTOR_CODE), "p": "hash", "n": "X"},
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": _code_hash(INVITE_DIRECTOR_CODE), "p": "hash", "n": "X", "e": "nouveau.dir@test.fr"},
             )
 
     def test_repository_stores_only_the_hash_and_returns_the_plaintext_once(self) -> None:
@@ -845,45 +883,97 @@ class InviteCodeConfidentialityTests(RlsHarness):
 
 
 class RoleRankSpoofingTests(RlsHarness):
-    """[P0-2] Le rang vient de l'appartenance persistée, plus du GUC app.current_role."""
+    """[P0-2/P0-3] Le rang vient du contexte signé + appartenance persistée, jamais d'un GUC."""
 
-    def test_super_admin_guc_does_not_grant_a_director_invite(self) -> None:
+    def test_raw_identity_guc_does_not_grant_a_director_rank(self) -> None:
+        # Injection SQL : l'attaquant AGENT se déclare DIRECTOR via les GUC bruts.
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_current_role(), monty_role_rank_for_policy()",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            raw_gucs={"app.current_user_id": USER_A, "app.current_role": "DIRECTOR"},
+        )
+        self.assertEqual(str(rows[0][0]), USER_AGENT)
+        self.assertEqual(rows[0][1], "AGENT")
+        self.assertEqual(rows[0][2], 20)
+
+    def test_raw_identity_guc_cannot_insert_an_admin_invite(self) -> None:
         self._denied_as(
             """
             INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
-            VALUES (%(a)s, 'x', 'esc@test.fr', 'Esc', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            VALUES (%(a)s, 'guc-spoof', 'spoof@test.fr', 'Spoof', 'ADMIN', %(u)s, now() + interval '7 days')
             """,
-            {"a": AGENCY_A, "u": USER_AGENT},
+            {"a": AGENCY_A, "u": USER_A},
             agency=AGENCY_A,
             user=USER_AGENT,
-            role="SUPER_ADMIN",
+            role="AGENT",
+            raw_gucs={"app.current_user_id": USER_A, "app.current_role": "DIRECTOR"},
         )
 
-    def test_super_admin_guc_does_not_grant_a_director_membership(self) -> None:
-        self._denied_as(
-            """
-            INSERT INTO agency_memberships (agency_id, user_id, role, status)
-            VALUES (%(a)s, %(u)s, 'DIRECTOR', 'ACTIVE')
-            """,
-            {"a": AGENCY_A, "u": USER_BUYER},
-            agency=AGENCY_A,
-            user=USER_AGENT,
-            role="SUPER_ADMIN",
-        )
+    def test_forged_token_yields_no_identity(self) -> None:
+        from app.core.security import create_access_token
 
-    def test_director_guc_does_not_grant_admin_on_a_buyer(self) -> None:
-        self._denied_as(
-            """
-            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
-            VALUES (%(a)s, 'y', 'esc2@test.fr', 'Esc2', 'ADMIN', %(u)s, now() + interval '7 days')
-            """,
-            {"a": AGENCY_A, "u": USER_BUYER},
+        forged = create_access_token(
+            subject_user_id=USER_A,
+            agency_id=AGENCY_A,
+            role="DIRECTOR",
+            secret="not-the-provisioned-secret-0123456789abcdef",
+            ttl_seconds=300,
+        )
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_current_role(), monty_role_rank_for_policy()",
+            token=forged,
+        )
+        self.assertIsNone(rows[0][0])
+        self.assertEqual(rows[0][1], "ANONYMOUS")
+        self.assertEqual(rows[0][2], 0)
+        self.assertEqual(self._count_as("agency_invites", token=forged), 0)
+
+    def test_expired_token_yields_no_identity(self) -> None:
+        expired = self._sign_context(USER_A, AGENCY_A, "DIRECTOR", ttl_seconds=-120)
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_role_rank_for_policy()",
+            token=expired,
+        )
+        self.assertIsNone(rows[0][0])
+        self.assertEqual(rows[0][1], 0)
+
+    def test_tampered_payload_is_rejected(self) -> None:
+        valid = self._sign_context(USER_AGENT, AGENCY_A, "AGENT")
+        head, payload, sig = valid.split(".")
+        forged_payload = self._b64url(
+            b'{"sub":"' + USER_A.encode() + b'","aid":"' + AGENCY_A.encode() + b'","role":"DIRECTOR","iat":1,"exp":9999999999,"scopes":[]}'
+        )
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_role_rank_for_policy()",
+            token=f"{head}.{forged_payload}.{sig}",
+        )
+        self.assertIsNone(rows[0][0])
+        self.assertEqual(rows[0][1], 0)
+
+    @staticmethod
+    def _b64url(raw: bytes) -> str:
+        import base64
+
+        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+    def test_signed_director_token_yields_rank_40(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_role_rank_for_policy()",
             agency=AGENCY_A,
-            user=USER_BUYER,
+            user=USER_A,
             role="DIRECTOR",
         )
+        self.assertEqual(rows[0][0], 40)
 
-    def test_policy_rank_is_derived_from_the_membership_table(self) -> None:
+    def test_signed_super_admin_token_has_platform_rank(self) -> None:
+        # Jeton émis par l'API pour un administrateur plateforme : rang 100.
         rows, _ = self._run_as(
             APP_ROLE,
             "SELECT monty_role_rank_for_policy()",
@@ -891,25 +981,63 @@ class RoleRankSpoofingTests(RlsHarness):
             user=USER_AGENT,
             role="SUPER_ADMIN",
         )
+        self.assertEqual(rows[0][0], 100)
+
+    def test_unsigned_super_admin_role_never_grants_platform_rank(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_role_rank_for_policy(), monty_is_super_admin()",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            raw_gucs={"app.current_role": "SUPER_ADMIN"},
+        )
         self.assertEqual(rows[0][0], 20)
-        rows, _ = self._run_as(APP_ROLE, "SELECT monty_role_rank_for_policy()", agency=AGENCY_A, user=USER_ADMIN)
-        self.assertEqual(rows[0][0], 30)
-        rows, _ = self._run_as(APP_ROLE, "SELECT monty_role_rank_for_policy()", agency=AGENCY_A, user="")
-        self.assertEqual(rows[0][0], 0)
+        self.assertFalse(rows[0][1])
+
+    def test_secret_is_not_readable_by_the_app_role(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(APP_ROLE, "SELECT secret FROM monty_private.rls_context_secrets")
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(APP_ROLE, "SELECT monty_set_rls_context_secret(%s)", ("x" * 40,))
 
 
 class RlsWriteHardeningTests(RlsHarness):
     """Preuves négatives SECURITY §14/§15 : toutes les écritures doivent être refusées."""
 
     def test_guc_service_does_not_open_anything(self) -> None:
-        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SERVICE", user=USER_BUYER), 0)
-        self.assertEqual(
-            self._count_as("stripe_webhook_events", agency=AGENCY_A, role="SERVICE", user=USER_BUYER), 0
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM agency_invites",
+            raw_gucs={"app.current_role": "SERVICE", "app.current_agency_id": AGENCY_A},
         )
+        self.assertEqual(int(rows[0][0]), 0)
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM stripe_webhook_events",
+            raw_gucs={"app.current_role": "SERVICE", "app.current_agency_id": AGENCY_A},
+        )
+        self.assertEqual(int(rows[0][0]), 0)
 
     def test_guc_super_admin_does_not_open_anything(self) -> None:
-        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SUPER_ADMIN"), 0)
-        self.assertEqual(self._count_as("agency_memberships", agency="", role="SUPER_ADMIN"), 0)
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM agency_invites",
+            raw_gucs={"app.current_role": "SUPER_ADMIN", "app.current_agency_id": AGENCY_A},
+        )
+        self.assertEqual(int(rows[0][0]), 0)
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_role(), monty_role_rank_for_policy(), monty_current_user_id()",
+            raw_gucs={
+                "app.current_role": "SUPER_ADMIN",
+                "app.current_user_id": USER_A,
+                "app.current_agency_id": AGENCY_A,
+            },
+        )
+        self.assertEqual(rows[0][0], "ANONYMOUS")
+        self.assertEqual(rows[0][1], 0)
+        self.assertIsNone(rows[0][2])
 
     def test_a_buyer_cannot_insert_a_paid_seller_pack_order(self) -> None:
         self._denied_as(
@@ -1041,6 +1169,32 @@ class RlsWriteHardeningTests(RlsHarness):
         )
         self.assertEqual(updated, 1)
 
+    def test_admin_cannot_delete_a_director_invite(self) -> None:
+        _, deleted = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_invites WHERE role = 'DIRECTOR'",
+            agency=AGENCY_A,
+            user=USER_ADMIN,
+            role="ADMIN",
+        )
+        self.assertEqual(deleted, 0, "un ADMIN ne doit pas pouvoir supprimer une invitation DIRECTOR")
+        self._execute(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, %(h)s, 'supprimable@test.fr', 'Supprimable', 'AGENT', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "h": _code_hash("INV-DEL-AGENT"), "u": USER_A},
+            as_super_admin=True,
+        )
+        _, deleted_agent = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_invites WHERE target_email = 'supprimable@test.fr'",
+            agency=AGENCY_A,
+            user=USER_ADMIN,
+            role="ADMIN",
+        )
+        self.assertEqual(deleted_agent, 1)
+
     def test_tenant_cannot_delete_a_seller_pack_order(self) -> None:
         _, rowcount = self._run_as(
             APP_ROLE,
@@ -1071,6 +1225,128 @@ class RlsWriteHardeningTests(RlsHarness):
             commit=True,
         )
         self.assertEqual(rowcount, 1)
+
+
+class AccountTakeoverTests(RlsHarness):
+    """[P0-1] Un claim public ne doit jamais ouvrir une session pour un compte existant."""
+
+    def _seed_invite_for_existing_account(self) -> None:
+        self._execute(
+            """
+            INSERT INTO agency_invites (
+                agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES (%(a)s, %(h)s, 'agent.b@test.fr', 'Agent B', 'ADMIN', %(ua)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "h": _code_hash("INV-TAKEOVER"), "ua": USER_A},
+            as_super_admin=True,
+        )
+
+    def test_public_claim_on_an_existing_account_is_refused(self) -> None:
+        self._seed_invite_for_existing_account()
+        with self.assertRaises(psycopg.errors.RaiseException) as ctx:
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": "INV-TAKEOVER", "p": "hash", "n": "Agent B", "e": "agent.b@test.fr"},
+            )
+        self.assertIn("authentifiez-vous", str(ctx.exception))
+        memberships = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_B, "a": AGENCY_A},
+        )
+        self.assertEqual(memberships[0][0], 0, "aucune appartenance ne doit être créée")
+
+    def test_public_claim_does_not_issue_a_session_for_the_victim(self) -> None:
+        from app.core.config import load_settings
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        self._seed_invite_for_existing_account()
+
+        async def scenario():
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.claim_invite(
+                invite_code="INV-TAKEOVER",
+                password="MotDePasse2026!",
+                display_name="Agent B",
+                email="agent.b@test.fr",
+                settings=load_settings(),
+            )
+
+        with self.assertRaises(Exception) as ctx:
+            _run_async(scenario())
+        self.assertIn("authentifiez-vous", str(ctx.exception))
+        memberships = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_B, "a": AGENCY_A},
+        )
+        self.assertEqual(memberships[0][0], 0)
+
+    def test_authenticated_owner_can_claim_its_own_invitation(self) -> None:
+        self._seed_invite_for_existing_account()
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id, agency_id, role FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+            {"c": "INV-TAKEOVER", "p": "hash", "n": "Agent B", "e": "agent.b@test.fr"},
+            agency=AGENCY_B,
+            user=USER_B,
+            role="AGENT",
+        )
+        self.assertEqual(str(rows[0][0]), USER_B)
+        self.assertEqual(str(rows[0][1]), AGENCY_A)
+        self.assertEqual(rows[0][2], "ADMIN")
+
+
+class ClaimEmailRequiredTests(RlsHarness):
+    """[P0-2] `p_email` est obligatoire de bout en bout."""
+
+    def test_rpc_without_email_is_not_callable(self) -> None:
+        with self.assertRaises(psycopg.errors.UndefinedFunction):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
+                {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "X"},
+            )
+
+    def test_api_model_requires_the_email(self) -> None:
+        from pydantic import ValidationError
+
+        from app.api.v1.router import ClaimInviteRequest
+
+        with self.assertRaises(ValidationError):
+            ClaimInviteRequest(invite_code="a" * 10, password="b" * 10)
+        with self.assertRaises(ValidationError):
+            ClaimInviteRequest(invite_code="a" * 10, password="b" * 10, email="")
+        model = ClaimInviteRequest(invite_code="a" * 10, password="b" * 10, email="dest@test.fr")
+        self.assertEqual(model.email, "dest@test.fr")
+
+    def test_repository_rejects_an_empty_email(self) -> None:
+        from app.core.config import load_settings
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+        with self.assertRaises(ValueError):
+            _run_async(
+                repo.claim_invite(
+                    invite_code="x" * 10,
+                    password="y" * 10,
+                    email="",
+                    settings=load_settings(),
+                )
+            )
+
+    def test_domain_service_rejects_an_empty_email(self) -> None:
+        from app.api.v1.router import _auth_service
+        from app.core.config import load_settings
+
+        with self.assertRaises(ValueError):
+            _auth_service.claim_invite(
+                invite_code="x" * 10,
+                password="y" * 10,
+                email="",
+                settings=load_settings(),
+            )
 
 
 class CreateInviteHierarchyTests(RlsHarness):
@@ -1177,13 +1453,13 @@ class AuthFunctionsOwnershipTests(RlsHarness):
     def test_claim_invite_works_for_the_app_role(self) -> None:
         rows, _ = self._run_as(
             APP_ROLE,
-            "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
-            {"c": INVITE_B_CODE, "p": "hash", "n": "Invité B"},
+            "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+            {"c": INVITE_B_CODE, "p": "hash", "n": "Invité B", "e": "invite.b@test.fr"},
         )
         self.assertEqual(len(rows), 1)
         self.assertEqual(str(rows[0][1]), AGENCY_B)
 
-    def test_reowning_to_the_app_role_fails_closed_even_with_super_admin_guc(self) -> None:
+    def test_reowning_to_the_app_role_fails_closed(self) -> None:
         self._execute(
             f"ALTER FUNCTION monty_auth_lookup_login(citext) OWNER TO {APP_ROLE}",
             as_super_admin=True,
@@ -1193,7 +1469,9 @@ class AuthFunctionsOwnershipTests(RlsHarness):
                 APP_ROLE,
                 "SELECT * FROM monty_auth_lookup_login(%(e)s)",
                 {"e": "directeur.a@test.fr"},
-                role="SUPER_ADMIN",
+                agency=AGENCY_A,
+                user=USER_AGENT,
+                role="AGENT",
             )
         except psycopg.Error:
             return
@@ -1306,6 +1584,35 @@ class UpgradeFunctionBodyTests(PostgresIntegrationBase):
         self.assertEqual(rows[0][1], _code_hash("LEGACY-CODE"))
 
 
+class RlsContextSecretGuardTests(PostgresIntegrationBase):
+    """[§16 P0-3] Sans secret HMAC, le démarrage production est refusé."""
+
+    def test_production_without_rls_secret_fails_fast(self) -> None:
+        from app.core.config import Settings
+        from app.db.runtime_guard import UnsafeRuntimeRoleError, verify_runtime_role
+
+        settings = Settings(
+            environment="production",
+            database_url=_async_dsn(),
+            redis_url="",
+            jwt_secret="x" * 40,
+            jwt_ttl_minutes=60,
+            allowed_origins=[],
+            openai_api_key="",
+            openai_model_fast="",
+            openai_model_complex="",
+            stripe_secret_key="",
+            stripe_webhook_secret="",
+            s3_endpoint="",
+            s3_bucket="",
+            s3_access_key="",
+            s3_secret_key="",
+            service_database_url=_async_dsn(),
+        )
+        with self.assertRaises(UnsafeRuntimeRoleError):
+            asyncio.run(verify_runtime_role(settings))
+
+
 class RuntimeRoleGuardTests(PostgresIntegrationBase):
     """[P0-1] Garde de démarrage : refus d'un rôle runtime qui contourne la RLS."""
 
@@ -1322,6 +1629,7 @@ class RuntimeRoleGuardTests(PostgresIntegrationBase):
             database_url=_async_dsn(),
             redis_url="",
             jwt_secret="x" * 40,
+            rls_context_secret=TEST_RLS_SECRET,
             jwt_ttl_minutes=60,
             allowed_origins=[],
             openai_api_key="",

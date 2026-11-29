@@ -67,9 +67,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON TABLES TO monty_service, monty_auth;
 
--- Les RPC d'authentification appartiennent à monty_auth (BYPASSRLS) : le rôle de
--- migration doit pouvoir changer leur propriétaire (superuser, ou GRANT monty_auth
--- TO <role_de_migration> exécuté par un administrateur).
+-- Les RPC d'authentification et le schéma privé du contexte RLS (monty_private,
+-- migration 0023) appartiennent à monty_auth (BYPASSRLS) : le rôle de migration doit
+-- pouvoir changer leur propriétaire (superuser, ou GRANT monty_auth TO
+-- <role_de_migration> exécuté par un administrateur).
 DO $$
 DECLARE
   v_sig regprocedure;

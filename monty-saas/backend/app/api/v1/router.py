@@ -389,8 +389,8 @@ class ClaimInviteRequest(BaseModel):
     invite_code: str = Field(min_length=8, max_length=128)
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(default="", max_length=120)
-    # Identité du destinataire : si fournie, elle doit correspondre à l'invitation.
-    email: str = Field(default="", max_length=160)
+    # Identité du destinataire : obligatoire, doit correspondre à l'invitation.
+    email: str = Field(min_length=5, max_length=160)
 
 
 @router.post("/team/invites/claim", response_model=SessionResponse, tags=["Équipe & Invitations"])
@@ -405,7 +405,7 @@ async def claim_team_invite(
                 invite_code=body.invite_code,
                 password=body.password,
                 display_name=body.display_name,
-                email=body.email or None,
+                email=body.email,
                 settings=settings,
             )
         else:
@@ -413,7 +413,7 @@ async def claim_team_invite(
                 invite_code=body.invite_code,
                 password=body.password,
                 display_name=body.display_name,
-                email=body.email or None,
+                email=body.email,
                 settings=settings,
             )
     except Exception as exc:

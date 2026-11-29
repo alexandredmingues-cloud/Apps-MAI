@@ -36,6 +36,15 @@ async def verify_runtime_role(settings: Settings) -> dict[str, Any]:
     if not url:
         return {"checked": False, "reason": "DATABASE_URL absent"}
 
+    # Sans secret HMAC, aucun contexte RLS signé ne peut être émis : en production,
+    # toutes les lectures tenant échoueraient fermées (0 ligne) sans explication.
+    try:
+        settings.effective_rls_context_secret
+    except RuntimeError as exc:
+        if settings.is_production:
+            raise UnsafeRuntimeRoleError(f"Contexte RLS signé non configuré : {exc}") from exc
+        logger.warning("Contexte RLS signé non configuré : %s", exc)
+
     engine = create_async_engine(url)
     try:
         async with engine.connect() as conn:

@@ -25,7 +25,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.session import get_service_session_factory, tenant_db_session
+from app.db.session import get_service_session_factory, set_rls_context, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
 from app.domain.country_packs import CountryCode, get_country_pack
 from app.domain.crm_service import (
@@ -92,6 +92,9 @@ async def write_audit_log(
             "detail": InputSanitizer.sanitize_text(detail, 500),
         },
     )
+
+
+_SYSTEM_RLS_USER_ID = "00000000-0000-0000-0000-000000000000"
 
 
 class PostgresAuthRepository:
@@ -181,16 +184,11 @@ class PostgresAuthRepository:
                     )
                 ).mappings().one()
 
-                await session.execute(
-                    text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                    {"aid": row["agency_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_user_id', :uid, true)"),
-                    {"uid": row["user_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_role', 'DIRECTOR', true)"),
+                await set_rls_context(
+                    session,
+                    user_id=row["user_id"],
+                    agency_id=row["agency_id"],
+                    role="DIRECTOR",
                 )
                 await write_audit_log(
                     session,
@@ -418,10 +416,12 @@ class PostgresAuthRepository:
         *,
         invite_code: str,
         password: str,
+        email: str,
         display_name: str = "",
-        email: str | None = None,
         settings: Settings,
     ) -> AuthSessionResult:
+        if not email or len(email.strip()) < 5:
+            raise ValueError("Adresse e-mail du destinataire obligatoire pour réclamer une invitation.")
         pw_hash = hash_password(password)
         clean_name = InputSanitizer.sanitize_text(display_name, 120)
         async with self._sf() as session:
@@ -438,7 +438,7 @@ class PostgresAuthRepository:
                             "code": invite_code.strip(),
                             "pw_hash": pw_hash,
                             "display_name": clean_name,
-                            "email": (email or "").strip().lower() or None,
+                            "email": email.strip().lower(),
                         },
                     )
                 ).mappings().one()
@@ -1469,12 +1469,11 @@ class PostgresBillingRepository:
                     return False
 
                 if agency_id:
-                    await session.execute(
-                        text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                        {"aid": agency_id},
-                    )
-                    await session.execute(
-                        text("SELECT set_config('app.current_role', 'DIRECTOR', true)")
+                    await set_rls_context(
+                        session,
+                        user_id=_SYSTEM_RLS_USER_ID,
+                        agency_id=agency_id,
+                        role="SYSTEM",
                     )
                     await session.execute(
                         text(

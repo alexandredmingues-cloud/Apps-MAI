@@ -52,5 +52,17 @@ BEGIN
       'Le rôle monty_app n''a pas de mot de passe : exécuter scripts/init_db_roles.sql (MONTY_APP_PASSWORD).';
   END IF;
 
+  -- Contexte RLS signé (migration 0023) : schéma privé + secret provisionné.
+  IF to_regclass('monty_private.rls_context_secrets') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM monty_private.rls_context_secrets WHERE singleton) THEN
+      RAISE EXCEPTION
+        'Secret du contexte RLS absent : exécuter SELECT monty_set_rls_context_secret(''<32+ caractères>'') en superuser.';
+    END IF;
+    IF has_schema_privilege('monty_app', 'monty_private', 'USAGE')
+       OR has_table_privilege('monty_app', 'monty_private.rls_context_secrets', 'SELECT') THEN
+      RAISE EXCEPTION 'monty_app ne doit pas pouvoir lire monty_private (secret HMAC).';
+    END IF;
+  END IF;
+
   RAISE NOTICE 'Rôles runtime conformes : monty_app, monty_service, monty_auth.';
 END $$;

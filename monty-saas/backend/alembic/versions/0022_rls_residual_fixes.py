@@ -125,7 +125,9 @@ CREATE POLICY tenant_select_seller_pack_orders ON seller_pack_orders
     OR (buyer_user_id IS NOT NULL AND buyer_user_id = monty_current_user_id()::text)
   );
 
--- RPC : retour à la signature 3 arguments (lecture du code en clair)
+-- RPC : retour à la signature 3 arguments, mais la lecture reste basée sur le hash
+-- (le code en clair a été effacé par l'upgrade : le relire rendrait les invitations
+-- ouvertes non réclamables).
 DROP FUNCTION IF EXISTS monty_auth_claim_invite(varchar, text, varchar, citext);
 
 CREATE OR REPLACE FUNCTION monty_auth_claim_invite(
@@ -136,10 +138,13 @@ CREATE OR REPLACE FUNCTION monty_auth_claim_invite(
 DECLARE
   v_inv agency_invites%ROWTYPE;
   v_user_id uuid;
+  v_code_hash text;
 BEGIN
+  v_code_hash := encode(digest(btrim(p_invite_code), 'sha256'), 'hex');
+
   SELECT i.* INTO v_inv
   FROM agency_invites i
-  WHERE i.invite_code = p_invite_code
+  WHERE i.invite_code_hash = v_code_hash
     AND i.used_at IS NULL
     AND i.expires_at > now()
   FOR UPDATE;
