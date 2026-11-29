@@ -10,6 +10,7 @@ Ces tests couvrent des failles reproduites AVANT correction :
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -24,7 +25,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import load_settings  # noqa: E402
-from app.core.rbac import MontyRole, TenantContext  # noqa: E402
+from app.core.rbac import MontyRole, Permission, TenantContext  # noqa: E402
+from app.db.session import tenant_db_session  # noqa: E402
 from app.core.security import (  # noqa: E402
     InputSanitizer,
     create_access_token,
@@ -337,3 +339,178 @@ class JwtStrictnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnprivilegedTenantRlsTests(unittest.TestCase):
+    """Un rôle non privilégié ne doit jamais obtenir de capacité back-office."""
+
+    def _ctx(self, role: MontyRole) -> TenantContext:
+        return TenantContext(user_id="u-1", agency_id="agency-A", role=role)
+
+    def test_client_roles_have_no_backoffice_permission(self) -> None:
+        forbidden = [
+            Permission.CRM_READ,
+            Permission.CRM_WRITE,
+            Permission.CRM_DELETE_RGPD,
+            Permission.PRIVATE_NOTES_READ,
+            Permission.PRIVATE_NOTES_WRITE,
+            Permission.PROPERTY_READ,
+            Permission.PROPERTY_WRITE,
+            Permission.PROPERTY_MODERATE,
+            Permission.MATCHING_RUN,
+            Permission.ESTIMATION_RUN,
+            Permission.AI_ASSISTANT_PRO,
+            Permission.NEWS_PRO_READ,
+            Permission.NEWS_ADMIN,
+            Permission.TEAM_MANAGE,
+            Permission.AUDIT_LOGS_READ,
+            Permission.BILLING_MANAGE,
+            Permission.AGENCY_MANAGE,
+            Permission.PLATFORM_ADMIN,
+        ]
+        for role in (MontyRole.BUYER, MontyRole.SELLER):
+            ctx = self._ctx(role)
+            for permission in forbidden:
+                with self.subTest(role=role.value, permission=permission.value):
+                    self.assertFalse(ctx.has_permission(permission))
+                    with self.assertRaises(PermissionError):
+                        ctx.require_permission(permission)
+
+    def test_assistant_cannot_access_private_notes_or_admin_capabilities(self) -> None:
+        ctx = self._ctx(MontyRole.ASSISTANT)
+        for permission in (
+            Permission.PRIVATE_NOTES_READ,
+            Permission.PRIVATE_NOTES_WRITE,
+            Permission.AUDIT_LOGS_READ,
+            Permission.TEAM_MANAGE,
+            Permission.BILLING_MANAGE,
+            Permission.AGENCY_MANAGE,
+            Permission.CRM_DELETE_RGPD,
+            Permission.PROPERTY_MODERATE,
+            Permission.PLATFORM_ADMIN,
+        ):
+            with self.subTest(permission=permission.value):
+                self.assertFalse(ctx.has_permission(permission))
+        for permission in (
+            Permission.CRM_READ,
+            Permission.CRM_WRITE,
+            Permission.PROPERTY_READ,
+            Permission.PROPERTY_WRITE,
+        ):
+            self.assertTrue(ctx.has_permission(permission))
+
+    def test_agent_admin_director_ceiling(self) -> None:
+        expectations = {
+            MontyRole.AGENT: {
+                "forbidden": [
+                    Permission.TEAM_MANAGE,
+                    Permission.BILLING_MANAGE,
+                    Permission.AGENCY_MANAGE,
+                    Permission.AUDIT_LOGS_READ,
+                    Permission.CRM_DELETE_RGPD,
+                ],
+                "allowed": [Permission.CRM_READ, Permission.CRM_WRITE, Permission.PRIVATE_NOTES_READ],
+            },
+            MontyRole.ADMIN: {
+                "forbidden": [Permission.BILLING_MANAGE, Permission.AGENCY_MANAGE, Permission.PLATFORM_ADMIN],
+                "allowed": [Permission.TEAM_MANAGE, Permission.AUDIT_LOGS_READ],
+            },
+            MontyRole.DIRECTOR: {
+                "forbidden": [Permission.PLATFORM_ADMIN],
+                "allowed": [
+                    Permission.BILLING_MANAGE,
+                    Permission.AGENCY_MANAGE,
+                    Permission.TEAM_MANAGE,
+                    Permission.AUDIT_LOGS_READ,
+                ],
+            },
+        }
+        for role, spec in expectations.items():
+            ctx = self._ctx(role)
+            for permission in spec["forbidden"]:
+                with self.subTest(role=role.value, permission=permission.value):
+                    self.assertFalse(ctx.has_permission(permission))
+            for permission in spec["allowed"]:
+                self.assertTrue(ctx.has_permission(permission))
+
+    def test_super_admin_has_every_permission(self) -> None:
+        ctx = self._ctx(MontyRole.SUPER_ADMIN)
+        for permission in Permission:
+            self.assertTrue(ctx.has_permission(permission))
+
+    def test_cross_agency_context_is_rejected_for_unprivileged_roles(self) -> None:
+        for role in (
+            MontyRole.BUYER,
+            MontyRole.SELLER,
+            MontyRole.ASSISTANT,
+            MontyRole.AGENT,
+            MontyRole.ADMIN,
+            MontyRole.DIRECTOR,
+        ):
+            ctx = self._ctx(role)
+            ctx.assert_same_agency("agency-A")
+            with self.assertRaises(PermissionError):
+                ctx.assert_same_agency("agency-B")
+            with self.assertRaises(PermissionError):
+                TenantContext("u-2", "", role).assert_same_agency("")
+
+    def test_private_notes_are_scoped_by_agency_and_role(self) -> None:
+        self.assertFalse(self._ctx(MontyRole.BUYER).can_read_private_note("u-1", "agency-A"))
+        self.assertFalse(self._ctx(MontyRole.ASSISTANT).can_read_private_note("u-1", "agency-A"))
+        self.assertTrue(self._ctx(MontyRole.AGENT).can_read_private_note("u-1", "agency-A"))
+        self.assertFalse(self._ctx(MontyRole.AGENT).can_read_private_note("u-2", "agency-A"))
+        self.assertFalse(self._ctx(MontyRole.AGENT).can_read_private_note("u-1", "agency-B"))
+        self.assertTrue(self._ctx(MontyRole.DIRECTOR).can_read_private_note("u-2", "agency-A"))
+        self.assertTrue(self._ctx(MontyRole.SUPER_ADMIN).can_read_private_note("u-2", "agency-B"))
+
+
+class _FakeRlsSession:
+    def __init__(self, sink):
+        self._sink = sink
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def begin(self):
+        outer = self
+
+        class _Tx:
+            async def __aenter__(self):
+                return outer
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Tx()
+
+    async def execute(self, statement, params=None):
+        self._sink.append((str(statement), dict(params or {})))
+
+
+class RlsContextInjectionTests(unittest.TestCase):
+    def _capture(self, ctx: TenantContext):
+        sink = []
+
+        async def run():
+            async with tenant_db_session(lambda: _FakeRlsSession(sink), ctx):
+                pass
+
+        asyncio.run(run())
+        return sink
+
+    def test_unprivileged_role_context_is_injected_verbatim(self) -> None:
+        for role in (MontyRole.BUYER, MontyRole.SELLER, MontyRole.ASSISTANT):
+            sink = self._capture(TenantContext("user-A", "agency-A", role))
+            sql = "\n".join(statement for statement, _ in sink)
+            params = {}
+            for _, statement_params in sink:
+                params.update(statement_params)
+            with self.subTest(role=role.value):
+                self.assertEqual(len(sink), 3)
+                self.assertIn("app.current_agency_id", sql)
+                self.assertIn("app.current_user_id", sql)
+                self.assertIn("app.current_role", sql)
+                self.assertEqual(params, {"aid": "agency-A", "uid": "user-A", "role": role.value})

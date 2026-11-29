@@ -85,7 +85,7 @@ raised »), puis corrigée, puis rejouée.
 | F5 | Moyenne | `app/domain/auth_and_billing.py` (`BillingService.get_agency_billing`) | Aucun contrôle RBAC : un `BUYER`/`SELLER`/`AGENT`/`ADMIN` pouvait lire l'état de facturation (dont `stripe_customer_id`, `stripe_subscription_id`). Défense en profondeur (route déjà protégée). | Test « billing_state_requires… » → `AssertionError: PermissionError not raised` |
 | F6 | Moyenne | `app/core/security.py` (`InputSanitizer.sanitize_public_http_url`) | Anti-SSRF contournable par formes IP ambiguës (`2130706433`, `0x7f.0.0.1`, `017700000001`, `127.1`), suffixe point, domaines internes. | Test « ambiguous_and_internal_hosts… » → `AssertionError: 'http://2130706433/' != ''` |
 | F7 | Faible/Moyenne | `app/core/security.py` (`decode_access_token`) | Absence de validation `sub`/`aid`, exp manquante acceptée (`int(0)`), pas de borne de taille. | Test « missing_identity_claims… » → `AssertionError: ValueError not raised` |
-| F8 | **Élevée** (hors périmètre, voir §11) | `app/api/v1/router.py` (échange Firebase) | (a) `MontyRole.ADMIN_STAFF` **n'existe pas** → `AttributeError` (endpoint cassé pour staff/advisor). (b) logique inline : un claim `advisor` pouvait demander `DIRECTOR` (aurait accordé `BILLING_MANAGE`). | Analyse statique + test existant `_resolve_firebase_role` skipé. **Non corrigé** : `router.py` hors périmètre. Brique corrigée fournie (`resolve_firebase_role`). |
+| F8 | **Élevée** (hors périmètre, voir §11) | `app/api/v1/router.py` (échange Firebase) | (a) `MontyRole.ADMIN_STAFF` **n'existe pas** → `AttributeError` (endpoint cassé pour staff/advisor). (b) logique inline : un claim `advisor` pouvait demander `DIRECTOR` (aurait accordé `BILLING_MANAGE`). (c) `agency_id` client non vérifié (spoofing d'agence). | Analyse statique + test existant `_resolve_firebase_role` skipé. **P1 `e736179` corrige (a) mais pas (b)/(c) → verdict FAIL (§11)**. Brique corrigée fournie (`resolve_firebase_role`). |
 
 Commande de reproduction Firestore (avant correctif) et extrait de sortie :
 
@@ -117,17 +117,18 @@ Ran 13 tests — FAILED (failures=6, errors=1)
 
 ## 4. Modifications
 
-`git diff --stat origin/main...HEAD -- firestore.rules firestore.test.js monty-saas/backend`
-(code + tests ; le rapport et les docs de charte sont comptés à part) :
+`git diff --stat origin/main...HEAD -- firestore.rules firestore.test.js monty-saas/backend docs/security`
+(code + tests + propositions RLS ; le rapport et les docs de charte sont comptés à part) :
 
 ```
+ docs/security/RLS_PROPOSALS.sql                     | 198 +++++++++++++
  firestore.rules                                     |  37 +++--
- firestore.test.js                                   | 184 +++++++++++++++
+ firestore.test.js                                   | 338 +++++++++++++++++++++++
  monty-saas/backend/app/core/rbac.py                 |  42 +++++
  monty-saas/backend/app/core/security.py             | 153 +++++++++----
  monty-saas/backend/app/domain/auth_and_billing.py   |  19 +-
- monty-saas/backend/tests/test_security_hardening.py | 339 +++++++++++++++++++++++
- 6 files changed, 755 insertions(+), 19 deletions(-)
+ monty-saas/backend/tests/test_security_hardening.py | 516 +++++++++++++++++++++++
+ 7 files changed, 1284 insertions(+), 19 deletions(-)
 ```
 
 Le diff complet inclut aussi `docs/agent-reports/SECURITY.md` (ce rapport), ainsi que
@@ -138,7 +139,8 @@ session.
 Fichiers modifiés / ajoutés (tous dans le périmètre autorisé) :
 
 - `firestore.rules` — isolation stricte, révocation effective, anti-énumération des invitations.
-- `firestore.test.js` — 2 tests de non-régression Firestore (isolation/ révocation, invitations).
+- `firestore.test.js` — 3 tests de non-régression Firestore (isolation/révocation, invitations,
+  isolation négative A↔B sur contacts/tasks/audit/invitations).
 - `monty-saas/backend/app/core/rbac.py` — `ROLE_RANK`, `INVIABLE_STAFF_ROLES`, `can_assign_role()`.
 - `monty-saas/backend/app/core/security.py` —
   `decode_access_token` strict (sub/aid/exp/taille), `resolve_firebase_role()` fail-closed,
@@ -147,7 +149,11 @@ Fichiers modifiés / ajoutés (tous dans le périmètre autorisé) :
 - `monty-saas/backend/app/domain/auth_and_billing.py` —
   `create_invite` refuse l'escalade, `claim_invite` exige le mot de passe du compte existant,
   `get_agency_billing` exige `BILLING_MANAGE`.
-- `monty-saas/backend/tests/test_security_hardening.py` — 19 tests de non-régression sécurité.
+- `monty-saas/backend/tests/test_security_hardening.py` — 26 tests de non-régression sécurité
+  (dont matrice RBAC rôles non privilégiés et injection du contexte RLS).
+- `docs/security/RLS_PROPOSALS.sql` — propositions RLS idempotentes pour BACKEND
+  (`seller_pack_orders`, `agency_memberships`, `agency_invites`, `rnic_access_passes`,
+  `stripe_webhook_events`), sans modification d'`alembic/`.
 - `docs/agent-reports/SECURITY.md` — ce rapport.
 
 ### Détails des correctifs Firestore
@@ -183,7 +189,7 @@ Fichiers modifiés / ajoutés (tous dans le périmètre autorisé) :
 
 ## 5. Preuves de correction (commandes + sorties)
 
-### 5.1 Firestore — après correctif (12/12)
+### 5.1 Firestore — après correctif (13/13)
 
 ```
 npm test
@@ -199,11 +205,12 @@ npm test
 ✔ Kotlin PropertyItem.toCreateMap() full 56-field payload and update pass cleanly
 ✔ Cross-agency isolation: revoked membership cannot be re-established and residual member docs grant no access
 ✔ Invite metadata is not disclosed to unrelated signed-in users of another agency
-ℹ tests 12   ℹ pass 12   ℹ fail 0
+✔ Negative isolation: agency A member cannot read or write agency B contacts, tasks, audit logs or invites
+ℹ tests 13   ℹ pass 13   ℹ fail 0
 Script exited successfully (code 0)
 ```
 
-### 5.2 Python — tests sécurité dédiés (19/19)
+### 5.2 Python — tests sécurité dédiés (26/26)
 
 ```
 python -m unittest tests.test_security_hardening -v
@@ -226,8 +233,32 @@ test_missing_identity_claims_are_rejected ... ok
 test_oversized_token_is_rejected ... ok
 test_tenant_context_rejects_cross_agency_access ... ok
 test_only_super_admin_reads_other_agency_private_notes ... ok
-Ran 19 tests — OK
+test_client_roles_have_no_backoffice_permission ... ok
+test_assistant_cannot_access_private_notes_or_admin_capabilities ... ok
+test_agent_admin_director_ceiling ... ok
+test_super_admin_has_every_permission ... ok
+test_cross_agency_context_is_rejected_for_unprivileged_roles ... ok
+test_private_notes_are_scoped_by_agency_and_role ... ok
+test_unprivileged_role_context_is_injected_verbatim ... ok
+Ran 26 tests — OK
 ```
+
+### 5.3 Reproduction du test négatif Firestore sur les règles d'origine
+
+Le même test `Negative isolation…` exécuté contre `origin/main:firestore.rules` (règles
+d'avant correctif) **échoue**, ce qui prouve qu'il détecte bien la régression :
+
+```
+npx firebase emulators:exec --only firestore --project demo-no-project \
+  "node --test --test-name-pattern='Negative isolation' firestore.test.js"
+✖ Negative isolation: agency A member cannot read or write agency B contacts, tasks, audit logs or invites
+  Error: Expected request to fail, but it succeeded.
+ℹ tests 1   ℹ pass 0   ℹ fail 1
+Script exited unsuccessfully (code 1)
+```
+
+Les règles durcies ont été restaurées immédiatement après (`git checkout -- firestore.rules`),
+puis la suite complète a été rejouée à 13/13.
 
 ---
 
@@ -236,9 +267,9 @@ Ran 19 tests — OK
 | Commande | Résultat | Nombre OK/KO |
 |---|---|---|
 | `cd monty-saas/backend && python -m compileall -q app tests` | OK | compilation OK |
-| `python -m unittest discover -s tests -v` | **113 tests — 109 OK / 2 KO préexistants / 1 skip** | 109 OK, 2 KO = `test_mobile_releases_and_apk` (APK absent, préexistant), 1 skip = `_resolve_firebase_role` (router hors périmètre) |
-| `python -m unittest tests.test_security_hardening -v` | OK | 19/19 |
-| `npm test` (émulateur Firestore) | OK | 12/12 |
+| `python -m unittest discover -s tests -v` | **120 tests — 116 OK / 2 KO préexistants / 1 skip** | 116 OK, 2 KO = `test_mobile_releases_and_apk` (APK absent, préexistant), 1 skip = `_resolve_firebase_role` (router hors périmètre) |
+| `python -m unittest tests.test_security_hardening -v` | OK | 26/26 |
+| `npm test` (émulateur Firestore) | OK | 13/13 |
 
 Aucune régression : les 2 échecs et le skip sont **identiques à la baseline** et sans lien
 avec les fichiers modifiés.
@@ -262,12 +293,19 @@ Constat (tables sans RLS ou sans `FORCE ROW LEVEL SECURITY`) :
 | `0011_monty_price_index.sql` | — | `monty_price_index_configs`, `monty_price_index_history` |
 | `0012_v3_orchestrator_and_seller_orders.sql` | `seller_pack_orders` | — |
 
+**Livrable** : `docs/security/RLS_PROPOSALS.sql` — script idempotent et transactionnel
+proposant les politiques pour les 5 tables demandées (`seller_pack_orders`,
+`agency_memberships`, `agency_invites`, `rnic_access_passes`, `stripe_webhook_events`).
+Il inclut un helper `monty_is_service_role()` (basé sur `app.current_role='SERVICE'`),
+des requêtes de vérification post-migration et une procédure de rollback d'urgence.
+**Aucune migration Alembic n'a été modifiée** (propriété BACKEND).
+
 Priorité BACKEND recommandée :
 1. `agency_memberships`, `agency_invites` : **`FORCE ROW LEVEL SECURITY`** (tables d'autorisation).
-2. `seller_pack_orders` (tenant : `dossier_id`/`buyer_user_id`) et `rnic_access_passes` :
-   `ENABLE` + `FORCE` + politique `agency_id = monty_current_agency_id()` (ajouter la colonne
-   `agency_id` si absente).
-3. `stripe_webhook_events` : accès réservé au rôle service ; RLS + politique super-admin.
+2. `seller_pack_orders` : ajouter `agency_id`, backfiller depuis `seller_dossiers`
+   (`sd.id::text = spo.dossier_id`), puis `ENABLE` + `FORCE` + politique agence/acheteur/service.
+   `rnic_access_passes` : `ENABLE` + `FORCE` + politique `user_id = monty_current_user_id()`.
+3. `stripe_webhook_events` : accès réservé au rôle service ; RLS + politique super-admin/service.
 4. `users` : RLS par `id = monty_current_user_id()` (le propriétaire de table ne doit pas
    pouvoir lire tous les comptes depuis une session tenant).
 5. Migrations 0010/0011 : ajouter `FORCE ROW LEVEL SECURITY`.
@@ -340,15 +378,17 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
 - Brique `resolve_firebase_role` fail-closed (échange Firebase) + limite payload webhook Stripe.
 
 ## Preuves
-- `npm test` : 12/12 OK (dont 2 nouveaux tests de non-régression).
-- `python -m unittest tests.test_security_hardening` : 19/19 OK.
-- Suite backend complète : 109 OK / 2 KO **préexistants** (APK) / 1 skip.
+- `npm test` : 13/13 OK (dont 3 nouveaux tests de non-régression).
+- `python -m unittest tests.test_security_hardening` : 26/26 OK.
+- Suite backend complète : 116 OK / 2 KO **préexistants** (APK) / 1 skip.
+- Revue P1 `e736179` : **FAIL** (escalade `advisor`→`DIRECTOR`, spoofing d'`agency_id`).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
-- `app/api/v1/router.py` : `MontyRole.ADMIN_STAFF` inexistant + escalade `advisor`→`DIRECTOR`.
+- `app/api/v1/router.py` : escalade `advisor`→`DIRECTOR`, `agency_id` non vérifié,
+  fail-open si `firebase_project_id` vide (voir §11).
 - `PostgresAuthRepository.create_invite/claim_invite`.
-- Migrations RLS manquantes (`seller_pack_orders`, `agency_memberships` sans FORCE, etc.).
+- Migrations RLS : appliquer `docs/security/RLS_PROPOSALS.sql`.
 
 ## Contraintes
 Aucune modification de `main`, de PR #4, aucune fusion, aucun déploiement.
@@ -359,23 +399,84 @@ Aucune modification de `main`, de PR #4, aucune fusion, aucun déploiement.
 
 ---
 
-## 11. BLOCAGES POUR MANUS
+## 11. Revue P1 — échange Firebase (`origin/agent/backend-api-storage`, `e736179`)
+
+**Contexte** : le commit `e736179` (`fix(backend): supprimer le 500 Firebase et linéariser
+la chaîne Alembic`) est apparu sur `origin/agent/backend-api-storage` pendant la fenêtre de
+polling de 10 min. Revue réalisée dans un **worktree temporaire détaché** (`/tmp/p1-review`),
+sans modifier ni pousser sur la branche BACKEND.
+
+**Verdict : ❌ FAIL (correctif partiel — le 500 est corrigé, l'escalade et le spoofing
+d'agence subsistent).**
+
+### Ce qui est corrigé
+
+- `MontyRole.ADMIN_STAFF` (inexistant) → `MontyRole.ADMIN` : le `AttributeError`/HTTP 500
+  disparaît. Les 8 tests `tests/test_firebase_exchange_role_escalation.py` passent (8/8).
+- `SUPER_ADMIN` et `ASSISTANT` retombent bien sur `BUYER`.
+
+### Failles encore présentes (prouvées)
+
+| # | Sévérité | Constat | Preuve |
+|---|---|---|---|
+| P1-1 | **Élevée** | Un claim `advisor` peut demander `DIRECTOR`/`ADMIN` : le JWT porte `DIRECTOR` avec `billing:manage` + `agency:manage`. Contredit le plafond `AGENT` attendu par le test existant `test_v3_orchestrator_ademe_storage_redis`. | `[advisor->DIRECTOR] effective=DIRECTOR billing=True agency=True` |
+| P1-2 | **Élevée** | `agency_id` est fourni par le client et **aucune appartenance n'est vérifiée** : n'importe quel utilisateur Firebase obtient un JWT avec `aid=victim-agency-777`. Combiné à P1-1 : `DIRECTOR` sur n'importe quelle agence. | `[no-claim->BUYER, chosen agency] aid=victim-agency-777` |
+| P1-3 | Moyenne | `firebase_project_id` vide ⇒ `aud`/`iss` non vérifiés (fail-open). | `[empty firebase_project_id] ACCEPTED foreign aud='attacker-project'` |
+| P1-4 | Moyenne | Le test ajouté `test_advisor_claim_can_take_director_role` **verrouille l'escalade** comme comportement attendu. | `tests/test_firebase_exchange_role_escalation.py` |
+| P1-5 | Faible | L'ancien test `AuthFirebaseExchangeAndBillingTests` reste **skippé** (`_resolve_firebase_role` absent de `router.py`). | `OK (skipped=1)` |
+
+Sortie du probe (worktree P1, code du commit `e736179`) :
+
+```
+[advisor->DIRECTOR] status=200 effective=DIRECTOR aid=victim-agency-777 billing=True agency=True
+[advisor->ADMIN] status=200 effective=ADMIN aid=victim-agency-777 billing=False agency=False
+[advisor->AGENT] status=200 effective=AGENT aid=victim-agency-777 billing=False agency=False
+[advisor->SUPER_ADMIN] status=200 effective=BUYER aid=victim-agency-777 billing=False agency=False
+[staff->DIRECTOR] status=200 effective=DIRECTOR aid=victim-agency-777 billing=True agency=True
+[no-claim->BUYER, chosen agency] status=200 effective=BUYER aid=victim-agency-777
+[empty firebase_project_id] ACCEPTED foreign aud='attacker-project'
+[project set] foreign aud rejected: Jeton émis pour un autre projet Firebase.
+```
+
+### Correctifs requis (BACKEND)
+
+1. Remplacer la logique inline par `resolve_firebase_role(claims, body.preferred_role)`
+   (déjà testé sur la branche SECURITY : `advisor`→`AGENT`, `staff`→`DIRECTOR` max, jamais
+   `SUPER_ADMIN`).
+2. **Ne jamais faire confiance à `body.agency_id`** : résoudre l'agence depuis une
+   appartenance persistée `ACTIVE` (`agency_memberships`) pour `fb:{uid}` ; refuser (403) si
+   l'agence demandée n'est pas une appartenance active.
+3. Refuser la requête (503) si `settings.firebase_project_id` est vide (fail-closed).
+4. Comparer `iss` exactement (`https://securetoken.google.com/{project}`), pas par sous-chaîne.
+5. Supprimer ou inverser `test_advisor_claim_can_take_director_role` (il consacre l'escalade)
+   et réactiver l'ancien test `AuthFirebaseExchangeAndBillingTests`.
+
+> Note : ces correctifs touchent `router.py`, **hors périmètre SECURITY**. La brique
+> `resolve_firebase_role` est fournie et testée sur `agent/security-rls-auth` ; le reste doit
+> être appliqué par BACKEND.
+
+---
+
+## 12. BLOCAGES POUR MANUS
 
 - [ ] Aucun blocage pour les correctifs **dans le périmètre**.
 - [x] **Blocage/périmètre — `app/api/v1/router.py` (échange Firebase)** :
-  - `MontyRole.ADMIN_STAFF` **n'existe pas** dans `app/core/rbac.py` (l.512 du router) :
-    l'endpoint `/auth/firebase-exchange` lève `AttributeError` (HTTP 500) dès qu'un claim
-    `staff`/`advisor` est présent.
-  - La logique inline accorde `body.preferred_role` tel quel à un claim `advisor`, donc
-    `DIRECTOR` (aurait donné `BILLING_MANAGE`). `router.py` étant **hors périmètre**, je ne
-    l'ai pas modifié. Brique corrigée et testée fournie : `app.core.security.resolve_firebase_role`.
+  - Le commit P1 `e736179` (branche `agent/backend-api-storage`) corrige le 500
+    (`ADMIN_STAFF` → `ADMIN`) mais **laisse l'escalade `advisor`→`DIRECTOR`/`ADMIN`**
+    (`billing:manage`, `agency:manage`), le **spoofing d'`agency_id`** et le fail-open si
+    `firebase_project_id` est vide. **Verdict détaillé : §11 (FAIL)**.
+  - `router.py` étant **hors périmètre SECURITY**, je ne l'ai pas modifié. Brique corrigée
+    et testée fournie : `app.core.security.resolve_firebase_role`.
   - **Patch attendu (BACKEND/Manus)** :
     ```python
     from app.core.security import resolve_firebase_role
     ...
     eff_role = resolve_firebase_role(claims, body.preferred_role)
+    # + vérifier body.agency_id contre une appartenance ACTIVE persistée
+    # + refuser si settings.firebase_project_id est vide
     ```
-    (supprime la référence `MontyRole.ADMIN_STAFF` et la comparaison inline).
+  - Le test `test_advisor_claim_can_take_director_role` doit être retiré/inversé : il
+    consacre l'escalade.
 - [x] **Blocage/périmètre — `PostgresAuthRepository`** (`app/db/postgres_repositories.py`) :
   - `create_invite` doit appeler `can_assign_role(ctx.role, role)` (même règle que F3).
   - `claim_invite` / RPC `monty_auth_claim_invite` doit exiger le mot de passe du compte
