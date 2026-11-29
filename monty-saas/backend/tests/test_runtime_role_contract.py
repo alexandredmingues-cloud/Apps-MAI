@@ -58,20 +58,51 @@ async def test_runtime_connection_is_nonprivileged_and_ignores_legacy_gucs() -> 
                 "Caller-controlled legacy GUCs must not establish an authenticated identity"
             )
 
+            # Resolve catalog objects by OID. Resolving a qualified object name
+            # through regclass/regprocedure can itself raise 42501 when the
+            # runtime role correctly lacks USAGE on monty_private.
             secret_access = (
                 await conn.execute(
                     text(
                         """
                         SELECT
-                          has_table_privilege(current_user, 'monty_private.rls_context_secrets', 'SELECT'),
-                          has_function_privilege(current_user, 'public.monty_set_rls_context_secret(text)', 'EXECUTE'),
-                          has_function_privilege(current_user, 'public.monty_verified_rls_payload()', 'EXECUTE')
+                          has_schema_privilege(current_user, 'monty_private', 'USAGE'),
+                          COALESCE((
+                            SELECT bool_or(
+                              has_table_privilege(current_user, c.oid, 'SELECT')
+                            )
+                            FROM pg_catalog.pg_class AS c
+                            JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                            WHERE n.nspname = 'monty_private'
+                              AND c.relname = 'rls_context_secrets'
+                          ), false),
+                          COALESCE((
+                            SELECT bool_or(
+                              has_function_privilege(current_user, p.oid, 'EXECUTE')
+                            )
+                            FROM pg_catalog.pg_proc AS p
+                            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                            WHERE n.nspname = 'public'
+                              AND p.proname = 'monty_set_rls_context_secret'
+                              AND pg_catalog.pg_get_function_identity_arguments(p.oid) = 'text'
+                          ), false),
+                          COALESCE((
+                            SELECT bool_or(
+                              has_function_privilege(current_user, p.oid, 'EXECUTE')
+                            )
+                            FROM pg_catalog.pg_proc AS p
+                            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                            WHERE n.nspname = 'public'
+                              AND p.proname = 'monty_verified_rls_payload'
+                              AND pg_catalog.pg_get_function_identity_arguments(p.oid) = ''
+                          ), false)
                         """
                     )
                 )
             ).one()
-            assert secret_access == (False, False, False), (
-                "Runtime role must not read or rotate the signing secret or invoke its verifier"
+            assert secret_access == (False, False, False, False), (
+                "Runtime role must not use monty_private, read or rotate the signing secret, "
+                "or invoke its verifier"
             )
 
             with pytest.raises(DBAPIError):
