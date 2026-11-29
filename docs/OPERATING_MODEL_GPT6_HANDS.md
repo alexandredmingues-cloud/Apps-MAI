@@ -108,3 +108,30 @@ A work item is complete only when:
 - Security and migration implications are reviewed.
 - No production or `main` changes occurred without approval.
 - GPT-6's independent review records a clear accept/reject recommendation with evidence.
+
+
+## 9. Token-efficient execution protocol (mandatory)
+
+**Goal:** minimize prompt, context and report tokens without reducing verification.
+
+- Treat this document and existing PR history as persistent context. Do not restate them in every task; reference section numbers/PRs.
+- One compact task per dependency group. Batch compatible file changes and tests; keep security fixes isolated from unrelated refactors.
+- Before acting, inspect only changed files, their direct dependencies, current base/head SHAs and relevant exact-HEAD CI. Do not re-audit unchanged areas without a trigger.
+- Do not send progress narration. Report only completed changes, evidence, blockers and next action.
+- Required handoff format (target <= 12 lines): `TASK / PR+HEAD SHA / CHANGED / TESTS+RESULTS / EXACT-HEAD CI / SECURITY+MIGRATION IMPACT / BLOCKER / NEXT`. Link logs; do not paste logs unless a short excerpt is essential.
+- Avoid duplicate prompts, repeated summaries, speculative analysis, and copying source code into comments. Cite file paths, line ranges, commit SHAs and workflow URLs.
+- Run the smallest relevant regression tests first; run the full required CI before marking the PR ready. Never skip, weaken, mock away, or bypass a failing check to save tokens.
+- If blocked, state the single missing permission/decision and stop that workstream. Do not repeatedly retry the same denied action.
+- GPT-6 reviews diffs and exact-SHA evidence; Hands does not need to reproduce the full audit in its response.
+- Token-saving never overrides security, tests, auditability, data preservation, or owner approval.
+
+### Compact task command
+
+```text
+TASK: <single objective>
+SCOPE: <PR/paths>
+DO: inspect current SHA; implement minimal safe fix; add regression tests; run targeted tests + required exact-HEAD CI.
+DO NOT: merge, push main, deploy, touch production DB/secrets, alter PR #4 draft status, weaken/skip checks.
+REPORT: PR + HEAD SHA | changed files | tests/results | exact-HEAD CI links | security/migration impact | blocker | next action. No progress narration.
+STOP: missing access, ambiguous security decision, production impact, or unsafe migration.
+```
