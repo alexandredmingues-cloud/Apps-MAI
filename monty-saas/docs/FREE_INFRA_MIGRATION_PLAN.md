@@ -113,3 +113,17 @@ Requires explicit owner authorization. Freeze writes or use a proven replication
 The repository-only inventory is now partially complete. The actual live provider behind `DATABASE_URL` and `REDIS_URL`, Render service plans/IDs, Supabase plan/region/usage, storage object counts, and production data volume remain unknown because dashboard credentials/state are not available in GitHub source.
 
 **New high-risk finding:** storage fallback to local disk on remote upload failure. Do not start a production migration or claim data durability until this behavior and the real mounted volume are verified and corrected.
+
+
+## Storage fail-closed patch (branch only)
+
+A targeted patch was added to `app/core/storage.py`:
+
+- Configured Supabase/S3 upload failures now raise `StorageBackendError` instead of silently writing to local disk.
+- Object keys reject empty, dot, dot-dot, and backslash path segments before local or remote use.
+- Local disk remains available only when no remote storage backend is configured (development/test mode).
+- A regression test simulates a Supabase network failure and asserts that no local file is created; it also checks traversal rejection.
+
+**Validation status:** source and test changes were re-fetched from GitHub and inspected. No GitHub Actions workflow run is associated with the latest commit yet; tests are therefore **not verified as executed**. A draft PR is opened solely to trigger CI and enable review. No merge or deployment is authorized.
+
+**Known scope limitation:** this patch covers the adapter's byte-upload path. It does not yet prove that every document/APK route handles storage errors consistently, nor does it repair the separate mobile-release persistence/download flow. Those require route-level tests and a distinct review.
