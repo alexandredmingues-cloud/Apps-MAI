@@ -48,14 +48,18 @@ service cloud.firestore {
       return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= maxVal);
     }
 
+    // L'appartenance est doublement vérifiée : UID présent dans le tableau
+    // autoritatif `agencies/{agencyId}.memberUids` ET document membre ACTIF.
+    // Retirer un UID de `memberUids` révoque donc immédiatement l'accès, même
+    // si un document membre obsolète subsiste.
     function isAgencyMember(agencyId) {
       return isSignedIn() &&
+             request.auth.uid in get(/databases/$(database)/documents/agencies/$(agencyId)).data.memberUids &&
              get(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
     }
 
     function isAgencyDirector(agencyId) {
-      return isSignedIn() &&
-             get(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.status == 'ACTIVE' &&
+      return isAgencyMember(agencyId) &&
              get(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.role in ['DIRECTOR', 'ADMIN'];
     }
 
@@ -614,7 +618,26 @@ service cloud.firestore {
 
     match /agency_invites/{inviteCode} {
       allow list: if false;
-      allow get: if isSignedIn() && isValidId(inviteCode);
+      // Anti-énumération : un utilisateur ne peut lire une invitation que s'il
+      // l'a émise (directeur) ou s'il en est le destinataire vérifié. Les
+      // invitations ouvertes (sans targetEmail) restent lisibles par le porteur
+      // du code secret.
+      allow get: if isSignedIn() &&
+                    isValidId(inviteCode) &&
+                    (
+                      existing().directorUid == request.auth.uid ||
+                      (
+                        existing().used == false &&
+                        (
+                          !('targetEmail' in existing()) ||
+                          existing().targetEmail == '' ||
+                          (
+                            request.auth.token.email_verified == true &&
+                            request.auth.token.email.lower() == existing().targetEmail.lower()
+                          )
+                        )
+                      )
+                    );
       allow create: if isSignedIn() &&
                        isValidId(inviteCode) &&
                        incoming().keys().hasAll(['inviteCode', 'agencyId', 'agencyName', 'role', 'directorUid', 'used', 'createdAt', 'updatedAt']) &&
@@ -689,14 +712,18 @@ service cloud.firestore {
                            incoming().memberUids.hasAll(existing().directorUids)
                          ) ||
                          (
-                           // Verified self-join branch: only adds request.auth.uid to memberUids alongside active member doc creation
+                           // Verified self-join branch: only adds request.auth.uid to memberUids alongside the
+                           // creation of a NEW active AGENT member doc. `!exists(...)` prevents a revoked user with
+                           // a stale member document from re-adding herself to memberUids (re-entry / revocation bypass).
                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
                            !(request.auth.uid in existing().memberUids) &&
+                           !exists(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)) &&
                            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
                            incoming().memberUids.hasAll(existing().memberUids) &&
                            incoming().memberUids.hasAll([request.auth.uid]) &&
                            getAfter(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.uid == request.auth.uid &&
-                           getAfter(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+                           getAfter(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.status == 'ACTIVE' &&
+                           getAfter(/databases/$(database)/documents/agencies/$(agencyId)/members/$(request.auth.uid)).data.role == 'AGENT'
                          )
                        );
       allow delete: if isSignedIn() &&

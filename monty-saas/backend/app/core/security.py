@@ -77,11 +77,18 @@ def create_access_token(
     return f"{h_part}.{p_part}.{_b64url_encode(sig)}"
 
 
+MAX_JWT_LENGTH_CHARS = 8192
+
+
 def decode_access_token(
     token: str,
     secret: str,
     now_fn: Callable[[], int] = lambda: int(time.time()),
 ) -> dict:
+    if not secret:
+        raise ValueError("Secret JWT non configuré.")
+    if not isinstance(token, str) or not token or len(token) > MAX_JWT_LENGTH_CHARS:
+        raise ValueError("Jeton JWT invalide.")
     parts = token.split(".")
     if len(parts) != 3:
         raise ValueError("Jeton JWT invalide.")
@@ -92,13 +99,61 @@ def decode_access_token(
     if not hmac.compare_digest(actual_sig, expected_sig):
         raise ValueError("Signature JWT invalide.")
     header = json.loads(_b64url_decode(h_part).decode("utf-8"))
-    if header.get("alg") != "HS256":
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
         raise ValueError("Algorithme JWT non supporté.")
     payload = json.loads(_b64url_decode(p_part).decode("utf-8"))
-    exp = int(payload.get("exp", 0))
-    if now_fn() >= exp:
+    if not isinstance(payload, dict):
+        raise ValueError("Charge utile JWT invalide.")
+    sub = payload.get("sub")
+    aid = payload.get("aid")
+    if not isinstance(sub, str) or not sub.strip():
+        raise ValueError("Jeton JWT sans sujet (sub).")
+    if not isinstance(aid, str) or not aid.strip():
+        raise ValueError("Jeton JWT sans agence (aid).")
+    exp_raw = payload.get("exp")
+    if not isinstance(exp_raw, (int, float)) or int(exp_raw) <= 0:
+        raise ValueError("Jeton JWT sans expiration valide.")
+    if now_fn() >= int(exp_raw):
         raise ValueError("Session expirée.")
     return payload
+
+
+def resolve_firebase_role(claims: dict, preferred_role: object):
+    """Résout le rôle SaaS accordé après vérification d'un jeton Firebase (fail-closed).
+
+    - sans claim serveur ``staff``/``advisor`` : au mieux BUYER/SELLER, jamais un rôle pro ;
+    - claim ``advisor`` : plafonné à AGENT ;
+    - claim ``staff`` : jusqu'à DIRECTOR, jamais SUPER_ADMIN.
+
+    Cette fonction est la brique de référence ; l'endpoint ``/auth/firebase-exchange``
+    doit l'utiliser à la place de sa logique inline (voir rapport SECURITY).
+    """
+    from app.core.rbac import MontyRole
+
+    safe_claims = claims if isinstance(claims, dict) else {}
+    pref = preferred_role if isinstance(preferred_role, MontyRole) else MontyRole.BUYER
+    is_staff = safe_claims.get("staff") is True
+    is_advisor = safe_claims.get("advisor") is True
+
+    client_role = pref if pref in (MontyRole.BUYER, MontyRole.SELLER) else MontyRole.BUYER
+
+    if not (is_staff or is_advisor):
+        return client_role
+    if is_staff:
+        if pref in (
+            MontyRole.DIRECTOR,
+            MontyRole.ADMIN,
+            MontyRole.AGENT,
+            MontyRole.ASSISTANT,
+            MontyRole.BUYER,
+            MontyRole.SELLER,
+        ):
+            return pref
+        return MontyRole.AGENT
+    # advisor : jamais au-delà d'AGENT, quel que soit le rôle demandé.
+    if pref in (MontyRole.BUYER, MontyRole.SELLER):
+        return pref
+    return MontyRole.AGENT
 
 
 class InputSanitizer:
@@ -130,12 +185,87 @@ class InputSanitizer:
             return f"'{cleaned}"
         return cleaned
 
+    # Formes numériques ambiguës d'adresses IPv4 (décimal entier, hexadécimal, octal)
+    # que urlparse/ipaddress ne normalisent pas mais que les résolveurs HTTP acceptent.
+    _NUMERIC_HOST_PART_REGEX = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
+    _BLOCKED_HOST_SUFFIXES = (
+        ".localhost",
+        ".local",
+        ".internal",
+        ".home.arpa",
+        ".lan",
+        ".localdomain",
+    )
+
+    @classmethod
+    def _ip_is_forbidden(cls, ip: ipaddress._BaseAddress) -> bool:  # type: ignore[name-defined]
+        if getattr(ip, "ipv4_mapped", None) is not None:
+            return cls._ip_is_forbidden(ip.ipv4_mapped)  # type: ignore[attr-defined]
+        return bool(
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        )
+
+    @classmethod
+    def _is_safe_public_host(
+        cls,
+        host: str,
+        resolver: Callable[[str], list[str]] | None,
+    ) -> bool:
+        normalized = host.lower().rstrip(".")
+        if not normalized or normalized in ("localhost", "localhost.localdomain"):
+            return False
+        if any(normalized.endswith(suffix) for suffix in cls._BLOCKED_HOST_SUFFIXES):
+            return False
+
+        parts = normalized.split(".")
+        numeric_literal = all(cls._NUMERIC_HOST_PART_REGEX.match(part) for part in parts)
+        if numeric_literal:
+            # Seule une notation pointée canonique à 4 octets est interprétable ;
+            # toute autre forme (2130706433, 0x7f.0.0.1, 127.1, 017700000001) est refusée.
+            if len(parts) != 4:
+                return False
+            try:
+                ip = ipaddress.ip_address(normalized)
+            except ValueError:
+                return False
+            return not cls._ip_is_forbidden(ip)
+
+        try:
+            ip = ipaddress.ip_address(normalized)
+        except ValueError:
+            ip = None
+        if ip is not None:
+            return not cls._ip_is_forbidden(ip)
+
+        # Nom d'hôte : résolution optionnelle pour contrer le DNS rebinding.
+        if resolver is not None:
+            try:
+                resolved = resolver(normalized)
+            except Exception:
+                return False
+            if not resolved:
+                return False
+            for candidate in resolved:
+                try:
+                    resolved_ip = ipaddress.ip_address(str(candidate).strip())
+                except ValueError:
+                    return False
+                if cls._ip_is_forbidden(resolved_ip):
+                    return False
+        return True
+
     @classmethod
     def sanitize_public_http_url(
         cls,
         raw_url: str,
         allowed_hosts: set[str] | None = None,
         max_length: int = 500,
+        resolver: Callable[[str], list[str]] | None = None,
     ) -> str:
         cleaned = cls.CONTROL_CHARS_REGEX.sub("", raw_url).strip()
         if not cleaned or len(cleaned) > max_length:
@@ -143,15 +273,9 @@ class InputSanitizer:
         parsed = urlparse(cleaned)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             return ""
-        host = parsed.hostname.lower()
-        if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+        host = parsed.hostname.lower().rstrip(".")
+        if not cls._is_safe_public_host(host, resolver):
             return ""
-        try:
-            ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                return ""
-        except ValueError:
-            pass
         if allowed_hosts is not None and host not in allowed_hosts:
             return ""
         return cleaned
@@ -258,6 +382,9 @@ class SlidingWindowRateLimiter:
             return RateLimitDecision(allowed=True, remaining=max(0, max_requests - len(bucket)))
 
 
+MAX_STRIPE_WEBHOOK_PAYLOAD_BYTES = 1_000_000
+
+
 def verify_stripe_webhook_signature(
     payload: bytes,
     signature_header: str,
@@ -271,6 +398,10 @@ def verify_stripe_webhook_signature(
         raise ValueError("STRIPE_WEBHOOK_SECRET non configuré.")
     if not signature_header:
         raise ValueError("En-tête Stripe-Signature manquant.")
+    if not isinstance(payload, (bytes, bytearray)) or len(payload) == 0:
+        raise ValueError("Payload webhook Stripe vide.")
+    if len(payload) > MAX_STRIPE_WEBHOOK_PAYLOAD_BYTES:
+        raise ValueError("Payload webhook Stripe trop volumineux.")
 
     timestamp_str = ""
     v1_signatures: list[str] = []
