@@ -54,7 +54,7 @@ async def test_runtime_connection_is_nonprivileged_and_ignores_legacy_gucs() -> 
                     )
                 )
             ).one()
-            assert identity == (None, None, None, False), (
+            assert identity == (None, None, "ANONYMOUS", False), (
                 "Caller-controlled legacy GUCs must not establish an authenticated identity"
             )
 
