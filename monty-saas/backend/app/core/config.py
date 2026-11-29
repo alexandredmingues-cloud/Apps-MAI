@@ -68,6 +68,11 @@ class Settings:
     firebase_project_id: str = ""
     platform_admin_user_ids: tuple[str, ...] = ()
     local_llm_allow_private_hosts: bool = False
+    auth_rate_limit_enabled: bool = True
+    trust_proxy_headers: bool = False
+    max_apk_bytes: int = 96 * 1024 * 1024
+    storage_allow_local_fallback: bool = False
+    allowed_hosts: tuple[str, ...] = ()
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -104,6 +109,8 @@ def load_settings() -> Settings:
         origins = [o for o in origins if o != "*"]
     raw_anthropic_keys = os.environ.get("ANTHROPIC_API_KEYS", "")
     anthropic_keys = tuple(k.strip() for k in raw_anthropic_keys.split(",") if k.strip())
+    raw_allowed_hosts = os.environ.get("ALLOWED_HOSTS", "")
+    allowed_hosts = tuple(h.strip() for h in raw_allowed_hosts.split(",") if h.strip())
     raw_platform_admins = os.environ.get("PLATFORM_ADMIN_USER_IDS", "")
     platform_admins = tuple(u.strip() for u in raw_platform_admins.split(",") if u.strip())
     return Settings(
@@ -113,6 +120,7 @@ def load_settings() -> Settings:
         jwt_secret=os.environ.get("JWT_SECRET", "").strip(),
         jwt_ttl_minutes=int(os.environ.get("JWT_TTL_MINUTES", "60")),
         allowed_origins=origins,
+        allowed_hosts=allowed_hosts,
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
         openai_model_fast=os.environ.get("OPENAI_MODEL_FAST", "gpt-4.1-mini").strip(),
         openai_model_complex=os.environ.get("OPENAI_MODEL_COMPLEX", "gpt-4.1").strip(),
@@ -159,4 +167,10 @@ def load_settings() -> Settings:
         firebase_project_id=os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
         platform_admin_user_ids=platform_admins,
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
+        auth_rate_limit_enabled=_parse_bool(os.environ.get("AUTH_RATE_LIMIT_ENABLED"), default=True),
+        trust_proxy_headers=_parse_bool(os.environ.get("TRUST_PROXY_HEADERS"), default=False),
+        max_apk_bytes=int(os.environ.get("MAX_APK_BYTES", str(96 * 1024 * 1024))),
+        storage_allow_local_fallback=_parse_bool(
+            os.environ.get("STORAGE_ALLOW_LOCAL_FALLBACK"), default=False
+        ),
     )

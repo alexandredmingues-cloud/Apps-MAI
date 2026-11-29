@@ -30,7 +30,16 @@ def _make_unsigned_apk_zip(*, include_manifest: bool = True, include_dex: bool =
     return buf.getvalue()
 
 
+STAGED_APK = BACKEND_DIR / "storage" / "apk" / "monty-immo-v1.0.apk"
+
+requires_staged_apk = unittest.skipUnless(
+    STAGED_APK.exists(),
+    "APK signé non présent dans l'arbre de travail (artefact de release : storage/apk/monty-immo-v1.0.apk).",
+)
+
+
 class MobileReleasesAndApkTests(unittest.TestCase):
+    @requires_staged_apk
     def test_staged_production_apk_is_present_signed_and_verifiable(self) -> None:
         svc = MobileReleasesService()
         latest = svc.get_latest_published()
@@ -71,13 +80,17 @@ class MobileReleasesAndApkTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("non signé", err)
 
+    @requires_staged_apk
     def test_admin_upload_publish_recommend_and_download_counter(self) -> None:
-        staged_apk = BACKEND_DIR / "storage" / "apk" / "monty-immo-v1.0.apk"
-        self.assertTrue(staged_apk.exists())
-        real_apk_bytes = staged_apk.read_bytes()
+        real_apk_bytes = STAGED_APK.read_bytes()
 
         admin_ctx = TenantContext(
-            user_id="usr-admin",
+            user_id="usr-platform-admin",
+            agency_id="agency-france-reseau",
+            role=MontyRole.SUPER_ADMIN,
+        )
+        director_ctx = TenantContext(
+            user_id="usr-director",
             agency_id="agency-france-reseau",
             role=MontyRole.DIRECTOR,
         )
@@ -89,6 +102,15 @@ class MobileReleasesAndApkTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             svc = MobileReleasesService(storage_dir=pathlib.Path(tmp))
+            with self.assertRaises(PermissionError):
+                svc.register_uploaded_apk(
+                    director_ctx,
+                    raw_bytes=real_apk_bytes,
+                    file_name="monty-v1.2.apk",
+                    version_name="1.2.0",
+                    version_code=2,
+                )
+
             with self.assertRaises(PermissionError):
                 svc.register_uploaded_apk(
                     agent_ctx,

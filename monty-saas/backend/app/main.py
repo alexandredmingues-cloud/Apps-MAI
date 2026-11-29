@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import router as v1_router
 from app.core.config import load_settings
+from app.core.http_hardening import SecurityHeadersMiddleware
 from app.core.observability import StructuredObservabilityMiddleware, configure_json_logging, init_sentry
 
 
@@ -18,6 +20,10 @@ def create_app() -> FastAPI:
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None if settings.is_production else "/redoc",
     )
+    app.add_middleware(SecurityHeadersMiddleware,
+        is_production=settings.is_production,
+        trust_proxy_headers=settings.trust_proxy_headers,
+    )
     app.add_middleware(StructuredObservabilityMiddleware, logger=logger)
     app.add_middleware(
         CORSMiddleware,
@@ -26,6 +32,14 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     )
+    if settings.allowed_hosts:
+        # Ajouté en dernier : rejette un `Host` étranger avant tout autre traitement.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    elif settings.is_production:
+        logger.warning(
+            "http.allowed_hosts_absent",
+            extra={"extra_fields": {"impact": "en-tête Host non filtré"}},
+        )
     app.include_router(v1_router)
     return app
 

@@ -82,6 +82,14 @@ class PostgresV3OrchestratorRepository:
             async with session.begin():
                 yield session
 
+    @asynccontextmanager
+    async def _open_service_session(self):
+        """Session serveur (webhooks Stripe) : seule voie autorisée par la RLS de `seller_pack_orders`."""
+        async with self._sf() as session:
+            async with session.begin():
+                await session.execute(self._text("SELECT set_config('app.current_role', 'SERVICE', true)"))
+                yield session
+
     # ==========================================================================
     # 1. MONTY AI CORE (ENGINES, MEMORIES, CONVERSATIONS, ACTIONS, METRICS)
     # ==========================================================================
@@ -626,7 +634,18 @@ class PostgresV3OrchestratorRepository:
             published_by=str(r["published_by"]),
             created_at=_iso(r["created_at"]),
             updated_at=_iso(r["updated_at"]),
+            object_key=str(r.get("object_key") or ""),
         )
+
+    async def get_mobile_release(self, release_id: str) -> MobileAppRelease | None:
+        async with self._open_global_session() as session:
+            row = (
+                await session.execute(
+                    self._text("SELECT * FROM mobile_app_releases WHERE id = :rid"),
+                    {"rid": release_id},
+                )
+            ).mappings().first()
+            return self._row_to_release(row) if row is not None else None
 
     async def upsert_mobile_release(self, rel: MobileAppRelease) -> MobileAppRelease:
         async with self._open_global_session() as session:
@@ -642,11 +661,12 @@ class PostgresV3OrchestratorRepository:
                         INSERT INTO mobile_app_releases (
                             id, version_name, version_code, package_id, min_android_sdk,
                             sha256, file_size_bytes, file_name, storage_path, release_notes,
-                            signature_verified, is_published, is_recommended, download_count, published_by
+                            signature_verified, is_published, is_recommended, download_count, published_by,
+                            object_key
                         )
                         VALUES (
                             :id, :vname, :vcode, :pkg, :sdk, :sha, :fsize, :fname, :spath, :notes,
-                            :sig_ok, :pub, :rec, :dcount, :pub_by
+                            :sig_ok, :pub, :rec, :dcount, :pub_by, :okey
                         )
                         ON CONFLICT (id) DO UPDATE SET
                             version_name = EXCLUDED.version_name,
@@ -655,6 +675,7 @@ class PostgresV3OrchestratorRepository:
                             file_size_bytes = EXCLUDED.file_size_bytes,
                             file_name = EXCLUDED.file_name,
                             storage_path = EXCLUDED.storage_path,
+                            object_key = EXCLUDED.object_key,
                             release_notes = EXCLUDED.release_notes,
                             signature_verified = EXCLUDED.signature_verified,
                             is_published = EXCLUDED.is_published,
@@ -679,6 +700,7 @@ class PostgresV3OrchestratorRepository:
                         "rec": rel.is_recommended,
                         "dcount": rel.download_count,
                         "pub_by": rel.published_by,
+                        "okey": rel.object_key,
                     },
                 )
             ).mappings().one()
@@ -1057,7 +1079,7 @@ class PostgresV3OrchestratorRepository:
         amount_euro: int,
         stripe_session_id: str = "",
     ) -> dict[str, Any]:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1092,7 +1114,7 @@ class PostgresV3OrchestratorRepository:
         order_id: str,
         stripe_session_id: str = "",
     ) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1112,7 +1134,7 @@ class PostgresV3OrchestratorRepository:
             return dict(row) if row else None
 
     async def get_seller_pack_order(self, order_id: str) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text("SELECT * FROM seller_pack_orders WHERE order_id = :oid"),

@@ -22,7 +22,7 @@ from app.core.security import (
     InputSanitizer,
     create_access_token,
     hash_password,
-    verify_password,
+    verify_password_or_dummy,
 )
 from app.db.session import tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
@@ -263,7 +263,10 @@ class PostgresAuthRepository:
                         {"email": clean_email},
                     )
                 ).mappings().first()
-                if row is None or not row["is_active"] or not verify_password(password, row["password_hash"]):
+                if row is None:
+                    verify_password_or_dummy(password, None)
+                    raise ValueError("Identifiants invalides.")
+                if not row["is_active"] or not verify_password_or_dummy(password, row["password_hash"]):
                     raise ValueError("Identifiants invalides.")
 
                 await session.execute(
@@ -300,8 +303,7 @@ class PostgresAuthRepository:
         ttl_hours: int = 72,
     ) -> InviteRecord:
         ctx.require_permission(Permission.TEAM_MANAGE)
-        if role == MontyRole.SUPER_ADMIN:
-            raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        ctx.assert_can_grant_role(role)
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120) or clean_email.split("@")[0]
         if "@" not in clean_email:

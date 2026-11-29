@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, require_permission
+from app.api.v1.deps import get_current_tenant, get_db_session_factory, get_settings, require_permission
+from app.api.v1.notaries_rnic_router import _resolve_optional_tenant
+from app.core.config import Settings
 from app.core.rbac import MontyRole, Permission, TenantContext
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
 from app.domain.ademe_dpe_service import ademe_dpe_service
@@ -72,6 +74,8 @@ async def lookup_ademe_dpe_diagnostics(
 @price_index_router.post("/price-index/evaluate")
 async def evaluate_monty_price_index(
     body: PriceIndexEvaluateRequest,
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     comps = [
@@ -86,11 +90,23 @@ async def evaluate_monty_price_index(
         )
         for c in body.comparables
     ]
+    # Estimation publique autorisée, mais la configuration d'agence et l'écriture d'historique
+    # exigent un jeton dont l'agence correspond à celle demandée et un rôle « pro ».
+    caller = _resolve_optional_tenant(authorization, settings)
+    trusted = bool(
+        caller is not None
+        and caller.agency_id
+        and caller.agency_id == body.agency_id
+        and (
+            caller.has_permission(Permission.PROPERTY_WRITE)
+            or caller.has_permission(Permission.AGENCY_MANAGE)
+        )
+    )
     cfg_override = None
     pg_ctx: TenantContext | None = None
-    if _use_pg_agency(sf, body.agency_id):
-        pg_ctx = TenantContext(user_id="price-index-eval", agency_id=body.agency_id, role=MontyRole.BUYER)
-        cfg_override = await PostgresV3OrchestratorRepository(sf).get_price_index_config(pg_ctx)
+    if trusted and _use_pg_agency(sf, body.agency_id):
+        pg_ctx = caller
+        cfg_override = await PostgresV3OrchestratorRepository(sf).get_price_index_config(caller)
     try:
         res = monty_price_engine.evaluate_property(
             agency_id=body.agency_id,
@@ -108,8 +124,9 @@ async def evaluate_monty_price_index(
             has_exterior=body.has_exterior,
             has_parking=body.has_parking,
             estimated_works_euro=body.estimated_works_euro,
+            user_id=(caller.user_id if caller is not None else "public"),
             explicit_comparables=comps or None,
-            record_history=True,
+            record_history=trusted,
             config_override=cfg_override,
         )
     except ValueError as exc:

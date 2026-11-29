@@ -54,7 +54,9 @@ export default async function PublicArticleDetailPage({ params }: PageProps) {
       <main className="flex-1 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-6">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          // `JSON.stringify` n'échappe pas `<` : un titre contenant `</script>` sortirait
+          // de la balise. Le catalogue est statique aujourd'hui, la parade est ici.
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
         />
 
         <Link

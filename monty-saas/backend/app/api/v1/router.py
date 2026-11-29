@@ -9,13 +9,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
 from app.api.v1.billing_router import billing_router
 from app.api.v1.crm_router import crm_router
 from app.api.v1.deps import (
+    enforce_auth_rate_limit,
     get_current_tenant,
     get_db_session_factory,
     get_settings,
@@ -33,7 +34,7 @@ from app.api.v1.price_index_router import price_index_router
 from app.core.config import Settings
 from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
 from app.core.rgpd import compute_retention_until, redact_direct_pii_for_ai
-from app.core.security import create_access_token
+from app.core.security import InputSanitizer, create_access_token
 from app.db.postgres_repositories import PostgresAuthRepository
 from app.domain.auth_and_billing import AuthService
 from app.domain.country_packs import CountryCode
@@ -217,9 +218,11 @@ class RegisterAgencyRequest(BaseModel):
 @router.post("/auth/register", response_model=SessionResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
 async def register_agency_account(
     body: RegisterAgencyRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "register", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_agency_director(
@@ -271,9 +274,11 @@ class RegisterClientRequest(BaseModel):
 )
 async def register_client_account(
     body: RegisterClientRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "register", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_client_account(
@@ -315,9 +320,11 @@ class LoginRequest(BaseModel):
 @router.post("/auth/login", response_model=SessionResponse, tags=["Auth"])
 async def login_account(
     body: LoginRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "login", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).login(
@@ -394,9 +401,11 @@ class ClaimInviteRequest(BaseModel):
 @router.post("/team/invites/claim", response_model=SessionResponse, tags=["Équipe & Invitations"])
 async def claim_team_invite(
     body: ClaimInviteRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "invite_claim", body.invite_code)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).claim_invite(
@@ -485,7 +494,10 @@ def _verify_firebase_token_via_google(
     if exp_raw is not None and int(exp_raw) < int(time.time()):
         raise ValueError("Jeton Firebase expiré.")
 
-    if settings.firebase_project_id:
+    if not settings.firebase_project_id:
+        if settings.is_production:
+            raise ValueError("FIREBASE_PROJECT_ID non configuré : échange Firebase refusé (fail-closed).")
+    else:
         aud = str(claims.get("aud") or "").strip()
         iss = str(claims.get("iss") or "").strip()
         if aud != settings.firebase_project_id and settings.firebase_project_id not in iss:
@@ -496,9 +508,11 @@ def _verify_firebase_token_via_google(
 @router.post("/auth/firebase-exchange", response_model=SessionResponse, tags=["Auth"])
 async def exchange_firebase_session(
     body: FirebaseExchangeRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
 ) -> SessionResponse:
     """Échange un Firebase ID Token vérifié contre un JWT SaaS Monty (convergence Mobile <-> SaaS)."""
+    enforce_auth_rate_limit(request, settings, "firebase_exchange")
     try:
         claims = _verify_firebase_token_via_google(body.id_token, settings=settings)
     except Exception as exc:
@@ -509,14 +523,29 @@ async def exchange_firebase_session(
     display_name = str(claims.get("name") or email.split("@")[0] or "Utilisateur Mobile")
     has_staff_claim = bool(claims.get("staff") is True or claims.get("advisor") is True)
     # Fail-closed sur l'élévation de rôle : seuls les claims staff/advisor vérifiés peuvent demander un rôle pro
-    if has_staff_claim and body.preferred_role in (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN_STAFF):
+    pro_roles = (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN)
+    if has_staff_claim and body.preferred_role in pro_roles:
+        # L'agence d'un compte pro doit provenir du jeton Firebase signé, jamais du corps de requête.
+        claimed_agency = str(claims.get("agency_id") or claims.get("agencyId") or "").strip()
+        if not claimed_agency:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune agence associée au compte staff/advisor : rôle pro refusé.",
+            )
         eff_role = body.preferred_role
+        safe_agency = claimed_agency
     elif body.preferred_role == MontyRole.SELLER:
         eff_role = MontyRole.SELLER
+        safe_agency = body.agency_id.strip() or "agency-france-reseau"
     else:
         eff_role = MontyRole.BUYER
+        safe_agency = body.agency_id.strip() or "agency-france-reseau"
 
-    safe_agency = body.agency_id.strip() or "agency-france-reseau"
+    if not InputSanitizer.VALID_ID_REGEX.match(safe_agency):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Identifiant d'agence invalide.",
+        )
     token = create_access_token(
         subject_user_id=f"fb:{uid}",
         agency_id=safe_agency,
