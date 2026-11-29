@@ -127,3 +127,22 @@ A targeted patch was added to `app/core/storage.py`:
 **Validation status:** source and test changes were re-fetched from GitHub and inspected. No GitHub Actions workflow run is associated with the latest commit yet; tests are therefore **not verified as executed**. A draft PR is opened solely to trigger CI and enable review. No merge or deployment is authorized.
 
 **Known scope limitation:** this patch covers the adapter's byte-upload path. It does not yet prove that every document/APK route handles storage errors consistently, nor does it repair the separate mobile-release persistence/download flow. Those require route-level tests and a distinct review.
+
+
+## Further blocker: Android APK distribution is not proven durable
+
+Repository inspection of `app/api/v1/mobile_releases_router.py` and `app/domain/mobile_releases_service.py` found:
+
+- APK upload first writes the binary to the service's local `storage/apk` directory, then uploads a copy to remote object storage when configured.
+- The public download endpoint calls `mobile_releases_service.resolve_download_file()`, which only searches the current process's in-memory `_releases` dictionary and local filesystem path.
+- The API's PostgreSQL-backed listing can return release metadata from the database, but the download endpoint does not resolve the corresponding remote object and redirect to its signed URL.
+- Consequently, a release known to PostgreSQL/object storage can still fail download after a process restart, on another instance, or when local disk is ephemeral. This is a functional defect to fix before treating APK distribution as production-ready.
+
+This requires a separate route/repository patch and end-to-end tests for upload -> process restart -> database lookup -> signed remote download -> checksum verification. It is not included in the storage adapter patch.
+
+## CI signal after draft PR creation
+
+- Draft PR #19 was opened to make the changes reviewable and trigger repository checks; it remains open and unmerged.
+- GitHub Actions workflow-runs query returned no run for the PR head commit at the time checked.
+- The combined commit status currently reports a Vercel failure whose target URL indicates a build-rate-limit/plan restriction. This is not a backend test result.
+- Therefore backend tests, frontend build, and the new regression test remain **not verified as executed**.
