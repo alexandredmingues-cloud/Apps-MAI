@@ -102,7 +102,7 @@ monty-saas/
 ## Variables d'environnement
 
 - Copier `backend/.env.example` vers `backend/.env` et renseigner côté serveur uniquement :
-  `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `OPENAI_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `S3_*`,
+  `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `RLS_CONTEXT_SECRET`, `OPENAI_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `S3_*`,
   `RNIC_DATA_GOUV_RESOURCE_ID`, `RNIC_PARTICULIER_PRICE_EURO`, `RESEND_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`.
 - Copier `frontend/.env.example` vers `frontend/.env.local` (`NEXT_PUBLIC_API_BASE_URL`). Aucune clé secrète côté frontend.
 

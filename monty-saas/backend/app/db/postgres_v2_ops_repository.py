@@ -80,9 +80,18 @@ class PostgresV2OpsRepository:
             yield session
 
     @asynccontextmanager
-    async def _open_system_session(self):
+    async def _open_system_session(self, *, scope: str, agency_id: str = "00000000-0000-0000-0000-000000000000"):
+        from app.db.session import set_rls_context
+
         async with self._sf() as session:
             async with session.begin():
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id=agency_id,
+                    role="SYSTEM",
+                    scopes=(scope,),
+                )
                 yield session
 
     # --- Pré-État Daté L. 721-2 ---
@@ -142,7 +151,7 @@ class PostgresV2OpsRepository:
 
     # --- 11 Agents IA : Kill-Switch global, budget quotidien & logs ---
     async def get_kill_switch_state(self) -> tuple[bool, str]:
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="governance_read") as session:
             row = (
                 await session.execute(
                     self._text(
@@ -168,7 +177,7 @@ class PostgresV2OpsRepository:
         if not (ctx.has_permission(Permission.AGENCY_MANAGE) or ctx.has_permission(Permission.NEWS_ADMIN)):
             raise PermissionError("Seul un Directeur ou Administrateur peut activer/désactiver le kill-switch agents.")
         clean_reason = InputSanitizer.sanitize_text(reason, 200) if enabled else ""
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="governance_manage") as session:
             await session.execute(
                 self._text(
                     """
@@ -404,7 +413,7 @@ class PostgresV2OpsRepository:
         action: str,
         keyword_matched: str = "",
     ) -> str:
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="messaging_processor") as session:
             row = (
                 await session.execute(
                     self._text(
@@ -430,7 +439,7 @@ class PostgresV2OpsRepository:
 
     async def is_phone_opted_out(self, phone: str) -> bool:
         ph = _hash_phone(phone)
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="messaging_processor") as session:
             row = (
                 await session.execute(
                     self._text(
@@ -452,7 +461,7 @@ class PostgresV2OpsRepository:
     async def upsert_dvf_comparables(self, sector_code: str, comparables: list[DvfComparable]) -> int:
         if not comparables:
             return 0
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="dvf_sync") as session:
             for comp in comparables:
                 await session.execute(
                     self._text(
@@ -481,7 +490,7 @@ class PostgresV2OpsRepository:
         return len(comparables)
 
     async def list_dvf_cache_status(self) -> dict[str, Any]:
-        async with self._open_system_session() as session:
+        async with self._open_system_session(scope="dvf_read") as session:
             rows = (
                 await session.execute(
                     self._text(

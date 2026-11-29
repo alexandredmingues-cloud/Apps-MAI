@@ -41,6 +41,7 @@ from app.core.rgpd import compute_retention_until, redact_direct_pii_for_ai
 from app.core.security import create_access_token
 from app.core.turnstile import verify_turnstile
 from app.db.postgres_repositories import PostgresAuthRepository
+from app.db.session import set_rls_context
 from app.domain.auth_and_billing import AuthService
 from app.domain.country_packs import CountryCode
 from app.domain.real_estate_engines import (
@@ -510,6 +511,12 @@ def _verify_firebase_token_via_google(
         except urllib.error.HTTPError as err:
             return int(err.code), {}
 
+    # Fail before sending the bearer token to Google's tokeninfo endpoint if
+    # this service has not been bound to one exact Firebase project.
+    project_id = settings.firebase_project_id.strip()
+    if not project_id:
+        raise ValueError("FIREBASE_PROJECT_ID doit être configuré pour l'échange Firebase.")
+
     getter = transport or _default_get
     qs = urllib.parse.urlencode({"id_token": id_token.strip()})
     code, claims = getter(f"https://oauth2.googleapis.com/tokeninfo?{qs}", 6.0)
@@ -520,15 +527,23 @@ def _verify_firebase_token_via_google(
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
 
-    exp_raw = claims.get("exp")
-    if exp_raw is not None and int(exp_raw) < int(time.time()):
-        raise ValueError("Jeton Firebase expiré.")
+    aud = str(claims.get("aud") or "").strip()
+    iss = str(claims.get("iss") or "").strip()
+    expected_issuer = f"https://securetoken.google.com/{project_id}"
+    if aud != project_id or iss != expected_issuer:
+        raise ValueError("Jeton émis pour un autre projet ou fournisseur d'identité.")
 
-    if settings.firebase_project_id:
-        aud = str(claims.get("aud") or "").strip()
-        iss = str(claims.get("iss") or "").strip()
-        if aud != settings.firebase_project_id and settings.firebase_project_id not in iss:
-            raise ValueError("Jeton émis pour un autre projet Firebase.")
+    # Firebase ID tokens must carry a valid, short-lived temporal window.
+    try:
+        exp = int(claims["exp"])
+        iat = int(claims["iat"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Claims temporels Firebase absents ou invalides.") from exc
+
+    now = int(time.time())
+    if exp <= now or iat <= 0 or iat > now + 60 or exp <= iat or exp - iat > 3660:
+        raise ValueError("Jeton Firebase expiré ou fenêtre temporelle invalide.")
+
     return claims
 
 
@@ -567,6 +582,14 @@ async def exchange_firebase_session(
     try:
         async with sf() as session:
             async with session.begin():
+                firebase_scopes = ("firebase_auth", "firebase_email_verified") if email_verified else ("firebase_auth",)
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id="00000000-0000-0000-0000-000000000000",
+                    role="SYSTEM",
+                    scopes=firebase_scopes,
+                )
                 row = (
                     await session.execute(
                         text("""

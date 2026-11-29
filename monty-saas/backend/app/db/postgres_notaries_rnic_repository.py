@@ -367,9 +367,17 @@ class PostgresNotariesRnicRepository:
             except ValueError:
                 uid_val = ""
 
+        from app.db.session import set_rls_context
+
         async with self._sf() as session:
             async with session.begin():
-                await session.execute(self._text("SELECT set_config('app.payment_processor', 'on', true)"))
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id="00000000-0000-0000-0000-000000000000",
+                    role="SYSTEM",
+                    scopes=("payment_processor",),
+                )
                 row = (
                     await session.execute(
                         self._text(
@@ -420,15 +428,16 @@ class PostgresNotariesRnicRepository:
         if not pass_token and not uid_val:
             return False
 
+        from app.db.session import set_rls_context
+
         async with self._sf() as session:
             async with session.begin():
-                await session.execute(
-                    self._text("SELECT set_config('app.current_user_id', :uid, true)"),
-                    {"uid": uid_val},
-                )
-                await session.execute(
-                    self._text("SELECT set_config('app.rnic_pass_token', :tok, true)"),
-                    {"tok": pass_token.strip()},
+                await set_rls_context(
+                    session,
+                    user_id=uid_val or "00000000-0000-0000-0000-000000000000",
+                    agency_id="00000000-0000-0000-0000-000000000000",
+                    role="SYSTEM",
+                    rnic_pass_token=pass_token,
                 )
                 row = (
                     await session.execute(

@@ -39,9 +39,28 @@ GRANT USAGE, SELECT, UPDATE
   ON ALL SEQUENCES IN SCHEMA public
   TO mon_agent_app;
 
--- Required for calling application functions, including narrowly-scoped
--- SECURITY DEFINER functions installed by reviewed migrations.
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO mon_agent_app;
+-- Do not grant EXECUTE on every public function. Grant only the reviewed
+-- authentication and signed-RLS entry points after migrations 0020–0022.
+GRANT EXECUTE ON FUNCTION
+  public.monty_auth_validate_session(uuid, uuid, varchar),
+  public.monty_auth_firebase_exchange(varchar, citext, boolean, uuid),
+  public.monty_auth_register_agency(varchar, varchar, varchar, varchar, citext, text, varchar),
+  public.monty_auth_lookup_login(citext),
+  public.monty_auth_claim_invite(varchar, text, varchar),
+  public.monty_auth_register_client(citext, text, varchar, varchar, varchar),
+  public.monty_submit_public_lead(uuid, varchar, varchar, varchar, citext, varchar, varchar, bigint, integer, varchar, integer, varchar, varchar, text, boolean),
+  public.monty_current_agency_id(),
+  public.monty_current_user_id(),
+  public.monty_current_role(),
+  public.monty_is_super_admin(),
+  public.monty_has_scope(text),
+  public.monty_is_current_rnic_pass(text)
+TO mon_agent_app;
+
+-- Explicitly do NOT grant:
+--   monty_verified_rls_payload()
+--   monty_set_rls_context_secret(text)
+--   access to schema monty_private or its secret table.
 ```
 
 **Important:** this is a compatibility baseline, not a final per-table least-privilege grant set. It grants DML on all current public-schema tables; RLS remains responsible for row isolation. A subsequent privilege inventory should narrow grants to the tables and functions actually used by the API. Do not grant table ownership, schema CREATE, role membership, SUPERUSER, or BYPASSRLS.
@@ -55,11 +74,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mon_agent_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO mon_agent_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  GRANT EXECUTE ON FUNCTIONS TO mon_agent_app;
 ```
 
-If migrations create objects under a different owner, repeat the default-privilege statements for that exact owner. Do not assume `postgres` owns every object.
+If migrations create objects under a different owner, repeat the table/sequence default-privilege statements for that exact owner. Do not configure broad default EXECUTE grants on functions: new SECURITY DEFINER functions must be reviewed and granted individually.
 
 ## Verify before switching the API
 
@@ -119,6 +136,59 @@ The membership query should return no unexpected privileged roles. The ownership
 6. Run authenticated tenant-isolation, billing, RNIC and seller-pack tests with two distinct test agencies.
 7. Only then schedule the production secret change with a rollback URL stored securely.
 8. Keep Alembic migrations on the admin/migration connection; the runtime role must not receive DDL rights.
+
+## Signed RLS context secret (migration 0021)
+
+The API no longer authorizes rows from caller-settable `app.current_agency_id`,
+`app.current_user_id`, `app.current_role`, `app.payment_processor`,
+`app.messaging_processor`, or `app.rnic_pass_token` flags. RLS reads a short-lived
+HMAC-SHA256 context token (`app.rls_context_token`) and fails closed if its
+signature, claims, or expiry are invalid. The maximum accepted token lifetime is
+10 minutes; the API currently issues 5-minute tokens.
+
+1. Generate a separate random secret of at least 32 characters. Store it as
+   `RLS_CONTEXT_SECRET` in the API secret manager. Do not reuse the user JWT secret.
+2. After migration `0021_signed_rls_context` is applied, connect to PostgreSQL as
+   a true superuser (normally `postgres`) and provision the exact same secret:
+
+   ```sql
+   SELECT public.monty_set_rls_context_secret('<RLS_CONTEXT_SECRET>');
+   ```
+
+   Run this statement locally in the SQL editor; never commit the real value or
+   include it in a pull request, log, issue, or chat. The function rejects callers
+   that are not PostgreSQL superusers.
+3. Restart the API only after both sides are configured. If the secret is absent
+   or mismatched, all tenant RLS context resolves to anonymous and protected
+   queries fail closed. Do not restore legacy GUC authorization as a workaround.
+4. Verify while connected as the runtime role that it cannot read
+   `monty_private.rls_context_secrets`, and that it cannot execute
+   `monty_set_rls_context_secret(text)`. It should be able to execute only the
+   authentication and signed-RLS entry points listed in the provisioning block.
+
+The signed token also carries narrow scopes for payment processing, messaging,
+DVF synchronization and governance operations. A raw `app.payment_processor`,
+`app.messaging_processor`, or `app.rnic_pass_token` setting grants no access.
+RNIC bearer-token access is represented only by a SHA-256 hash inside the signed
+context, not by a caller-controlled GUC.
+
+## Remaining SECURITY DEFINER hardening (migration 0022)
+
+Migration `0022_security_definer_search_path` secures the older agency signup,
+login lookup, invitation claim, client registration and public-lead routines.
+They are called through FastAPI's PostgreSQL repositories; they are not browser
+RPC endpoints. The migration:
+
+- sets a fixed `pg_catalog, public, pg_temp` search path on each routine;
+- removes EXECUTE from `PUBLIC`, `anon`, `authenticated` and `service_role`;
+- grants EXECUTE only to the server runtime roles `monty_app` and/or
+  `mon_agent_app` when those roles exist;
+- revokes schema CREATE from PUBLIC and the known API/Supabase roles.
+
+If the runtime role is created after migration 0022, run the GRANT block above
+locally as the database administrator. Do not expose `monty_auth_lookup_login`
+through PostgREST or a browser client: it returns password hashes for backend
+verification. Keep all public registration and lead flows behind the API.
 
 ## Rollback
 

@@ -24,7 +24,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.session import tenant_db_session
+from app.db.session import set_rls_context, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
 from app.domain.country_packs import CountryCode, get_country_pack
 from app.domain.crm_service import (
@@ -145,16 +145,12 @@ class PostgresAuthRepository:
                     )
                 ).mappings().one()
 
-                await session.execute(
-                    text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                    {"aid": row["agency_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_user_id', :uid, true)"),
-                    {"uid": row["user_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_role', 'DIRECTOR', true)"),
+                await set_rls_context(
+                    session,
+                    user_id=row["user_id"],
+                    agency_id=row["agency_id"],
+                    role=MontyRole.DIRECTOR.value,
+                    scopes=("agency_registration_audit",),
                 )
                 await write_audit_log(
                     session,
@@ -1402,6 +1398,13 @@ class PostgresBillingRepository:
         plan = SAAS_PLANS.get(plan_code, SAAS_PLANS["AGENCY"])
         async with self._sf() as session:
             async with session.begin():
+                await set_rls_context(
+                    session,
+                    user_id="00000000-0000-0000-0000-000000000000",
+                    agency_id=agency_id or "00000000-0000-0000-0000-000000000000",
+                    role="SYSTEM",
+                    scopes=("payment_processor",),
+                )
                 inserted = (
                     await session.execute(
                         text(
@@ -1419,13 +1422,6 @@ class PostgresBillingRepository:
                     return False
 
                 if agency_id:
-                    await session.execute(
-                        text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                        {"aid": agency_id},
-                    )
-                    await session.execute(
-                        text("SELECT set_config('app.current_role', 'DIRECTOR', true)")
-                    )
                     await session.execute(
                         text(
                             """

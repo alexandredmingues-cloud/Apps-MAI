@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hashlib
 from functools import lru_cache
 import os
 from typing import AsyncIterator
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import load_settings
 from app.core.rbac import TenantContext
+from app.core.security import create_access_token
 
 
 def normalize_async_pg_url(raw_url: str) -> str:
@@ -71,27 +73,48 @@ def get_session_factory(database_url: str | None = None) -> async_sessionmaker[A
     return _cached_session_factory(url)
 
 
+async def set_rls_context(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    agency_id: str,
+    role: str,
+    scopes: tuple[str, ...] | list[str] = (),
+    rnic_pass_token: str | None = None,
+    ttl_seconds: int = 300,
+) -> None:
+    """Injecte un contexte RLS signé, vérifiable par PostgreSQL et non falsifiable par un GUC brut."""
+    settings = load_settings()
+    token = create_access_token(
+        subject_user_id=user_id,
+        agency_id=agency_id,
+        role=role,
+        secret=settings.effective_rls_context_secret,
+        ttl_seconds=ttl_seconds,
+        scopes=scopes,
+        rnic_pass_hash=(hashlib.sha256(rnic_pass_token.strip().encode("utf-8")).hexdigest() if rnic_pass_token and rnic_pass_token.strip() else None),
+    )
+    await session.execute(
+        text("SELECT set_config('app.rls_context_token', :token, true)"),
+        {"token": token},
+    )
+
+
 @asynccontextmanager
 async def tenant_db_session(
     session_factory: async_sessionmaker[AsyncSession],
     ctx: TenantContext,
 ) -> AsyncIterator[AsyncSession]:
     """
-    Ouvre une session PostgreSQL et injecte le contexte multi-tenant dans la transaction
-    afin que les politiques Row Level Security (RLS) isolent strictement l'agence.
+    Ouvre une transaction et injecte un jeton de contexte signé.
+    Les anciennes variables app.current_* ne sont plus des sources d'autorisation.
     """
     async with session_factory() as session:
         async with session.begin():
-            await session.execute(
-                text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                {"aid": ctx.agency_id},
-            )
-            await session.execute(
-                text("SELECT set_config('app.current_user_id', :uid, true)"),
-                {"uid": ctx.user_id},
-            )
-            await session.execute(
-                text("SELECT set_config('app.current_role', :role, true)"),
-                {"role": ctx.role.value},
+            await set_rls_context(
+                session,
+                user_id=ctx.user_id,
+                agency_id=ctx.agency_id,
+                role=ctx.role.value,
             )
             yield session

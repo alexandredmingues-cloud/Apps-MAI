@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import os
 import uuid
+from dataclasses import replace
+
+from app.core.config import load_settings
+from app.core.security import create_access_token
 
 import pytest
 from sqlalchemy import text
@@ -21,7 +25,7 @@ def _require_db() -> str:
 
 @pytest.mark.asyncio
 async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> None:
-    """Un rôle non privilégié qui forge app.current_agency_id ne doit pas lire l'autre agence."""
+    """Un rôle SQL non privilégié ne peut pas forger agence, rôle ou validation."""
     database_url = _require_db()
     engine = create_async_engine(normalize_async_pg_url(database_url))
     suffix = uuid.uuid4().hex
@@ -29,17 +33,34 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
     agency_a, agency_b = uuid.uuid4(), uuid.uuid4()
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     contact_a, contact_b = uuid.uuid4(), uuid.uuid4()
+    brand_ad_id = uuid.uuid4()
+    secret = load_settings().effective_rls_context_secret
+    token = create_access_token(
+        subject_user_id=str(user_a),
+        agency_id=str(agency_a),
+        role="AGENT",
+        secret=secret,
+        ttl_seconds=300,
+    )
 
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("SELECT monty_set_rls_context_secret(:secret)"), {"secret": secret})
             await conn.execute(
                 text(f'CREATE ROLE "{role_name}" NOLOGIN NOSUPERUSER NOBYPASSRLS')
             )
             await conn.execute(
-                text(
-                    f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"'
-                )
+                text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"')
             )
+            await conn.execute(
+                text(f'GRANT SELECT, UPDATE ON brand_ad_campaigns TO "{role_name}"')
+            )
+            await conn.execute(text(f'GRANT SELECT ON agency_memberships TO "{role_name}"'))
+            await conn.execute(text(
+                f'GRANT EXECUTE ON FUNCTION monty_current_agency_id(), monty_current_user_id(), '
+                f'monty_current_role(), monty_is_super_admin(), monty_has_scope(text), '
+                f'monty_is_current_rnic_pass(text) TO "{role_name}"'
+            ))
             await conn.execute(
                 text(
                     "INSERT INTO agencies (id, name, slug) VALUES (:a, 'Bypass A', :sa), (:b, 'Bypass B', :sb)"
@@ -68,6 +89,15 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
             await conn.execute(
                 text(
                     """
+                    INSERT INTO agency_memberships (agency_id, user_id, role, status)
+                    VALUES (:a, :ua, 'AGENT', 'ACTIVE'), (:b, :ub, 'AGENT', 'ACTIVE')
+                    """
+                ),
+                {"a": agency_a, "b": agency_b, "ua": user_a, "ub": user_b},
+            )
+            await conn.execute(
+                text(
+                    """
                     INSERT INTO crm_contacts
                       (id, agency_id, created_by_user_id, assigned_to_user_id, full_name, contact_type)
                     VALUES
@@ -84,35 +114,79 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
                     "ub": user_b,
                 },
             )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO brand_ad_campaigns
+                      (id, advertiser_name, brand_name, contact_email, target_url, headline, description, status)
+                    VALUES
+                      (:id, 'Test advertiser', 'Test brand', 'ads@example.test',
+                       'https://example.test', 'Approved headline', 'Approved campaign', 'APPROVED')
+                    """
+                ),
+                {"id": brand_ad_id},
+            )
 
         async with engine.begin() as conn:
             await conn.execute(text(f'SET LOCAL ROLE "{role_name}"'))
+            await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": token},
+            )
+            # All legacy GUCs are attacker-controlled and must be ignored.
             await conn.execute(
                 text("SELECT set_config('app.current_agency_id', :agency, true)"),
                 {"agency": str(agency_b)},
             )
             await conn.execute(
                 text("SELECT set_config('app.current_user_id', :user, true)"),
-                {"user": str(user_a)},
+                {"user": str(user_b)},
             )
-            await conn.execute(text("SELECT set_config('app.current_role', 'AGENT', true)"))
+            await conn.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            await conn.execute(text("SELECT set_config('app.auth_validation', 'on', true)"))
+
+            identity = (
+                await conn.execute(
+                    text("SELECT monty_current_agency_id(), monty_current_user_id(), monty_current_role(), monty_is_super_admin()")
+                )
+            ).one()
+            assert identity == (agency_a, user_a, "AGENT", False)
+
+            # The old 0014 trigger/policy trusted app.current_role. A forged
+            # SUPER_ADMIN GUC must not permit editing an approved campaign.
+            with pytest.raises(DBAPIError):
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text("UPDATE brand_ad_campaigns SET headline = 'Forged admin edit' WHERE id = :id"),
+                        {"id": brand_ad_id},
+                    )
 
             visible = (
                 await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
             ).scalars().all()
-            assert visible == [contact_b]
+            assert visible == [contact_a], "Forged agency GUC must not expose agency B"
 
-            await conn.execute(
-                text("SELECT set_config('app.current_agency_id', :agency, true)"),
-                {"agency": str(agency_a)},
-            )
+            hidden_memberships = (
+                await conn.execute(
+                    text("SELECT agency_id FROM agency_memberships WHERE agency_id = :agency"),
+                    {"agency": agency_b},
+                )
+            ).scalars().all()
+            assert hidden_memberships == [], "app.auth_validation='on' must not bypass membership RLS"
+
             hidden = await conn.execute(
                 text("UPDATE crm_contacts SET full_name = 'hacked' WHERE id = :id"),
                 {"id": contact_b},
             )
             assert hidden.rowcount == 0
 
-            await conn.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+            # With no valid signed token, legacy GUC values still grant nothing.
+            await conn.execute(text("SELECT set_config('app.rls_context_token', 'forged.token.value', true)"))
+            forged_only = (
+                await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
+            ).scalars().all()
+            assert forged_only == []
+
             role_flags = (
                 await conn.execute(
                     text(
@@ -124,6 +198,7 @@ async def test_guc_spoofing_cannot_read_other_agency_without_force_bypass() -> N
     finally:
         try:
             async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM brand_ad_campaigns WHERE id = :id"), {"id": brand_ad_id})
                 await conn.execute(
                     text(
                         f"""
@@ -263,6 +338,19 @@ async def test_security_definer_not_executable_by_ephemeral_role() -> None:
             )
 
         async with engine.begin() as conn:
+            privileges = (
+                await conn.execute(
+                    text("""
+                        SELECT
+                          has_function_privilege(:role, 'monty_set_rls_context_secret(text)', 'EXECUTE'),
+                          has_function_privilege(:role, 'monty_verified_rls_payload()', 'EXECUTE'),
+                          has_table_privilege(:role, 'monty_private.rls_context_secrets', 'SELECT')
+                    """),
+                    {"role": role_name},
+                )
+            ).one()
+            assert privileges == (False, False, False), "Runtime roles must not read or rotate the signing secret"
+
             await conn.execute(text(f'SET LOCAL ROLE "{role_name}"'))
             with pytest.raises(DBAPIError):
                 async with conn.begin_nested():
@@ -296,3 +384,160 @@ async def test_security_definer_not_executable_by_ephemeral_role() -> None:
                 )
         finally:
             await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_firebase_exchange_rejects_raw_email_verified_flag_without_signed_scope() -> None:
+    """A SQL caller cannot impersonate Firebase verification with a boolean argument."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    try:
+        async with engine.connect() as conn:
+            async with conn.begin():
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                """
+                                SELECT *
+                                FROM monty_auth_firebase_exchange(
+                                    CAST(:firebase_uid AS varchar(128)),
+                                    CAST(:email AS citext),
+                                    true,
+                                    CAST(NULL AS uuid)
+                                )
+                                """
+                            ),
+                            {
+                                "firebase_uid": f"unverified-{uuid.uuid4().hex}",
+                                "email": "victim@example.test",
+                            },
+                        )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_auth_session_lookup_rejects_unbound_identity_arguments() -> None:
+    """SECURITY DEFINER session lookup cannot be used to enumerate arbitrary users."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    try:
+        async with engine.connect() as conn:
+            async with conn.begin():
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                """
+                                SELECT *
+                                FROM monty_auth_validate_session(
+                                    CAST(:user_id AS uuid),
+                                    CAST(:agency_id AS uuid),
+                                    CAST('AGENT' AS varchar(30))
+                                )
+                                """
+                            ),
+                            {
+                                "user_id": str(uuid.uuid4()),
+                                "agency_id": str(uuid.uuid4()),
+                            },
+                        )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_firebase_email_link_requires_signed_verified_email_scope() -> None:
+    """The legacy SQL boolean cannot link an account without the signed verified-email scope."""
+    database_url = _require_db()
+    engine = create_async_engine(normalize_async_pg_url(database_url))
+    secret = load_settings().effective_rls_context_secret
+    user_id = uuid.uuid4()
+    firebase_uid = f"firebase-{uuid.uuid4().hex}"
+    email = f"firebase-link-{uuid.uuid4().hex}@example.test"
+    zero_uuid = "00000000-0000-0000-0000-000000000000"
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT public.monty_set_rls_context_secret(:secret)"),
+                {"secret": secret},
+            )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO users (id, email, password_hash, display_name)
+                    VALUES (:id, :email, 'test-hash', 'Firebase Link Test')
+                    """
+                ),
+                {"id": user_id, "email": email},
+            )
+            token = create_access_token(
+                subject_user_id=zero_uuid,
+                agency_id=zero_uuid,
+                role="SYSTEM",
+                secret=secret,
+                ttl_seconds=300,
+                scopes=("firebase_auth",),
+            )
+            await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": token},
+            )
+            result = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM monty_auth_firebase_exchange(
+                            CAST(:firebase_uid AS varchar(128)),
+                            CAST(:email AS citext),
+                            true,
+                            CAST(NULL AS uuid)
+                        )
+                        """
+                    ),
+                    {"firebase_uid": firebase_uid, "email": email},
+                )
+            ).mappings().first()
+            assert result is None
+
+            stored_uid = await conn.execute(
+                text("SELECT firebase_uid FROM users WHERE id = :id"),
+                {"id": user_id},
+            )
+            assert stored_uid.scalar_one() is None
+    finally:
+        await engine.dispose()
+
+
+def test_rls_context_secret_must_be_separate_from_jwt_secret() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="a" * 64,
+    )
+    with pytest.raises(RuntimeError, match="distinct de JWT_SECRET"):
+        _ = settings.effective_rls_context_secret
+
+
+def test_rls_context_secret_accepts_a_distinct_production_secret() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="b" * 64,
+    )
+    assert settings.effective_rls_context_secret == "b" * 64
+
+
+def test_rls_context_secret_is_required_in_production() -> None:
+    settings = replace(
+        load_settings(),
+        environment="production",
+        jwt_secret="a" * 64,
+        rls_context_secret="",
+    )
+    with pytest.raises(RuntimeError, match="RLS_CONTEXT_SECRET"):
+        _ = settings.effective_rls_context_secret

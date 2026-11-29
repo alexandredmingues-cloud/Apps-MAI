@@ -83,6 +83,9 @@ class _FakeSession:
         sql = " ".join(str(stmt).split())
         p = params or {}
 
+        if "set_config('app.rls_context_token'" in sql:
+            return _FakeResult()
+
         if "INSERT INTO pre_etat_date_dossiers" in sql:
             did = self._store.next_id("ped")
             self._store.pre_etat_dossiers.insert(

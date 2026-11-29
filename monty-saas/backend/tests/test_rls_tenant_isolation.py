@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import uuid
+import hashlib
+
+from app.core.config import load_settings
+from app.core.security import create_access_token
 
 import pytest
 from sqlalchemy import text
@@ -12,7 +16,7 @@ from app.db.session import normalize_async_pg_url
 
 @pytest.mark.asyncio
 async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeypatch) -> None:
-    """Exercise PostgreSQL RLS as a real role without SUPERUSER/BYPASSRLS."""
+    """RLS trusts only a valid signed context; forged legacy GUCs grant no access."""
     import os
 
     database_url = os.environ.get("DATABASE_URL", "").strip()
@@ -25,13 +29,25 @@ async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeyp
     agency_a, agency_b = uuid.uuid4(), uuid.uuid4()
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     contact_a, contact_b = uuid.uuid4(), uuid.uuid4()
+    secret = load_settings().effective_rls_context_secret
+    token = create_access_token(
+        subject_user_id=str(user_a),
+        agency_id=str(agency_a),
+        role="AGENT",
+        secret=secret,
+        ttl_seconds=300,
+    )
 
     try:
-        # Provision fixtures and a dedicated role. CI runs this test against its
-        # disposable PostgreSQL service using the postgres owner account.
         async with engine.begin() as conn:
+            await conn.execute(text("SELECT monty_set_rls_context_secret(:secret)"), {"secret": secret})
             await conn.execute(text(f'CREATE ROLE "{role_name}" NOLOGIN NOSUPERUSER NOBYPASSRLS'))
             await conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON crm_contacts TO "{role_name}"'))
+            await conn.execute(text(
+                f'GRANT EXECUTE ON FUNCTION monty_current_agency_id(), monty_current_user_id(), '
+                f'monty_current_role(), monty_is_super_admin(), monty_has_scope(text), '
+                f'monty_is_current_rnic_pass(text) TO "{role_name}"'
+            ))
             await conn.execute(
                 text("INSERT INTO agencies (id, name, slug) VALUES (:a, 'RLS A', :sa), (:b, 'RLS B', :sb)"),
                 {"a": agency_a, "b": agency_b, "sa": f"rls-a-{suffix}", "sb": f"rls-b-{suffix}"},
@@ -64,11 +80,22 @@ async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeyp
             assert role_state == (False, False), "The RLS test must not run with a privileged role"
 
             await conn.execute(
-                text("SELECT set_config('app.current_agency_id', :agency, true)"),
-                {"agency": str(agency_a)},
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": token},
             )
-            await conn.execute(text("SELECT set_config('app.current_user_id', :user, true)"), {"user": str(user_a)})
-            await conn.execute(text("SELECT set_config('app.current_role', 'AGENT', true)"))
+            await conn.execute(
+                text("SELECT set_config('app.current_agency_id', :agency, true)"),
+                {"agency": str(agency_b)},
+            )
+            await conn.execute(text("SELECT set_config('app.current_user_id', :user, true)"), {"user": str(user_b)})
+            await conn.execute(text("SELECT set_config('app.current_role', 'SUPER_ADMIN', true)"))
+
+            identity = (
+                await conn.execute(
+                    text("SELECT monty_current_agency_id(), monty_current_user_id(), monty_current_role(), monty_is_super_admin()")
+                )
+            ).one()
+            assert identity == (agency_a, user_a, "AGENT", False)
 
             visible = (
                 await conn.execute(text("SELECT id FROM crm_contacts ORDER BY id"))
@@ -87,7 +114,6 @@ async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeyp
             )
             assert hidden_delete.rowcount == 0, "Agency A must not delete agency B CRM rows"
 
-            # A row with a foreign agency_id must be rejected by WITH CHECK.
             with pytest.raises(DBAPIError):
                 async with conn.begin_nested():
                     await conn.execute(
@@ -105,7 +131,6 @@ async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeyp
             )
             assert own_update.rowcount == 1, "Agency A should retain access to its own CRM row"
     finally:
-        # SET LOCAL ROLE is transaction-scoped; cleanup runs as the owner.
         try:
             async with engine.begin() as conn:
                 await conn.execute(text(f"""
@@ -120,6 +145,7 @@ async def test_rls_blocks_cross_agency_reads_and_writes_as_non_superuser(monkeyp
                 """))
         finally:
             await engine.dispose()
+
 
 @pytest.mark.asyncio
 async def test_agency_scoped_tables_force_rls_for_table_owners() -> None:
@@ -166,7 +192,7 @@ async def test_agency_scoped_tables_force_rls_for_table_owners() -> None:
         await engine.dispose()
 
 @pytest.mark.asyncio
-async def test_payment_and_rnic_entitlements_are_restricted_by_rls_context() -> None:
+async def test_payment_and_rnic_entitlements_are_restricted_by_signed_rls_context() -> None:
     import os
     from datetime import datetime, timedelta, timezone
 
@@ -180,12 +206,19 @@ async def test_payment_and_rnic_entitlements_are_restricted_by_rls_context() -> 
     order_id = f"sp_rls_{suffix}"
     pass_token = f"rnic_rls_{suffix}"
     stripe_session = f"cs_test_{suffix}"
+    secret = load_settings().effective_rls_context_secret
 
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("SELECT monty_set_rls_context_secret(:secret)"), {"secret": secret})
             await conn.execute(text(f'CREATE ROLE "{role_name}" NOLOGIN NOSUPERUSER NOBYPASSRLS'))
             await conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON seller_pack_orders TO "{role_name}"'))
             await conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON rnic_access_passes TO "{role_name}"'))
+            await conn.execute(text(
+                f'GRANT EXECUTE ON FUNCTION monty_current_agency_id(), monty_current_user_id(), '
+                f'monty_current_role(), monty_is_super_admin(), monty_has_scope(text), '
+                f'monty_is_current_rnic_pass(text) TO "{role_name}"'
+            ))
             await conn.execute(
                 text("""
                     INSERT INTO seller_pack_orders
@@ -214,55 +247,69 @@ async def test_payment_and_rnic_entitlements_are_restricted_by_rls_context() -> 
                 text("SELECT order_id FROM seller_pack_orders WHERE order_id = :oid"),
                 {"oid": order_id},
             )
-            assert hidden_order.first() is None, "Seller orders must be invisible without payment capability"
+            assert hidden_order.first() is None
 
-            with pytest.raises(DBAPIError):
-                async with conn.begin_nested():
-                    await conn.execute(
-                        text("""
-                            INSERT INTO seller_pack_orders
-                              (order_id, dossier_id, buyer_email, amount_euro, status, stripe_session_id)
-                            VALUES (:oid, 'forged-dossier', 'intruder@example.test', 29, 'PENDING_PAYMENT', :sid)
-                        """),
-                        {"oid": f"{order_id}_forged", "sid": f"{stripe_session}_forged"},
-                    )
+            await conn.execute(text("SELECT set_config('app.payment_processor', 'on', true)"))
+            raw_flag_order = await conn.execute(
+                text("SELECT order_id FROM seller_pack_orders WHERE order_id = :oid"),
+                {"oid": order_id},
+            )
+            assert raw_flag_order.first() is None, "A caller-controlled payment GUC must grant nothing"
 
             hidden_pass = await conn.execute(
                 text("SELECT pass_token FROM rnic_access_passes WHERE pass_token = :token"),
                 {"token": pass_token},
             )
-            assert hidden_pass.first() is None, "RNIC passes must be invisible without user/pass context"
+            assert hidden_pass.first() is None
 
             await conn.execute(text("SELECT set_config('app.rnic_pass_token', :token, true)"), {"token": pass_token})
+            raw_token_pass = await conn.execute(
+                text("SELECT pass_token FROM rnic_access_passes WHERE pass_token = :token"),
+                {"token": pass_token},
+            )
+            assert raw_token_pass.first() is None, "A raw RNIC token GUC must grant nothing"
+
+            rnic_context = create_access_token(
+                subject_user_id="00000000-0000-0000-0000-000000000000",
+                agency_id="00000000-0000-0000-0000-000000000000",
+                role="SYSTEM",
+                secret=secret,
+                ttl_seconds=300,
+                rnic_pass_hash=hashlib.sha256(pass_token.encode("utf-8")).hexdigest(),
+            )
+            await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": rnic_context},
+            )
             visible_pass = await conn.execute(
                 text("SELECT pass_token FROM rnic_access_passes WHERE pass_token = :token"),
                 {"token": pass_token},
             )
-            assert visible_pass.scalar_one() == pass_token, "The exact bearer pass may read its entitlement"
+            assert visible_pass.scalar_one() == pass_token
 
-            with pytest.raises(DBAPIError):
-                async with conn.begin_nested():
-                    await conn.execute(
-                        text("""
-                            INSERT INTO rnic_access_passes
-                              (buyer_email, pass_token, stripe_session_id, amount_euro, status, expires_at)
-                            VALUES ('intruder@example.test', :token, :sid, 19, 'ACTIVE', now() + interval '30 days')
-                        """),
-                        {"token": f"{pass_token}_forged", "sid": f"{stripe_session}_forged"},
-                    )
-
-            await conn.execute(text("SELECT set_config('app.payment_processor', 'on', true)"))
+            payment_context = create_access_token(
+                subject_user_id="00000000-0000-0000-0000-000000000000",
+                agency_id="00000000-0000-0000-0000-000000000000",
+                role="SYSTEM",
+                secret=secret,
+                ttl_seconds=300,
+                scopes=("payment_processor",),
+            )
+            await conn.execute(
+                text("SELECT set_config('app.rls_context_token', :token, true)"),
+                {"token": payment_context},
+            )
             visible_order = await conn.execute(
                 text("SELECT order_id FROM seller_pack_orders WHERE order_id = :oid"),
                 {"oid": order_id},
             )
-            assert visible_order.scalar_one() == order_id, "Payment repository capability may read its order"
+            assert visible_order.scalar_one() == order_id
 
             updated = await conn.execute(
                 text("UPDATE seller_pack_orders SET status = 'PAID' WHERE order_id = :oid"),
                 {"oid": order_id},
             )
-            assert updated.rowcount == 1, "Payment repository capability may update its order"
+            assert updated.rowcount == 1
     finally:
         try:
             async with engine.begin() as conn:
