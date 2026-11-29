@@ -31,7 +31,7 @@ def _clean_object_key(object_key: str) -> str:
     """Reject unsafe path segments before using keys in remote URLs or local paths."""
     key = object_key.lstrip("/")
     parts = key.split("/")
-    if not key or any(part in {"", ".", ".."} for part in parts) or "\\\\" in key:
+    if not key or any(part in {"", ".", ".."} for part in parts) or chr(92) in key:
         raise ValueError("Clé objet invalide.")
     return key
 
@@ -197,7 +197,7 @@ class ObjectStorageAdapter:
         raw_bytes: bytes,
         content_type: str = "application/octet-stream",
     ) -> StoredObjectInfo:
-        clean_key = object_key.lstrip("/")
+        clean_key = _clean_object_key(object_key)
         backend = self.active_backend
         if backend == "supabase":
             bucket = self._settings.supabase_storage_bucket
