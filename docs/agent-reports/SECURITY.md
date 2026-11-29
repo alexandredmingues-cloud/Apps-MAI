@@ -412,6 +412,9 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
   membership DIRECTOR → rang 40 → invitation ADMIN ; takeover/e-mail/HMAC/downgrade OK).
 - RLS 0024 `5300a64` : **PASS** (§18 : cap 20/40/100, claim authentifié, secret mismatch
   fail-fast, advisory lock, upgrade/downgrade, 288 tests OK/2 skips, 0 GUC brut).
+- Convergence #5/#21/#23/#24 : plan `docs/agent-reports/CONVERGENCE_FIREBASE_RLS.md` ;
+  #24 socle, #21 porté, #5 source-only, #23 dernier ; chaîne 0025–0028 ; conflits
+  12/9/1/13/2/0. Aucune fusion, `main` et PR #4 intactes.
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -536,6 +539,11 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   DIRECTOR → 20, ADMIN refusé), claim authentifié propriétaire OK / tiers refusé, secret mismatch
   fail-fast, advisory lock, upgrade 0020→head 0024 et downgrade 0024→0023→0022, 0 GUC brut.
   Résidus non bloquants §18 (downgrade affaibli, lock sans timeout, provisioning secret).
+- [ ] **Convergence #5/#21/#23/#24** : plan `docs/agent-reports/CONVERGENCE_FIREBASE_RLS.md` ;
+  #24 socle (0020–0024), #21 porté (Firebase/hardening, 0025/0027), #5 source-only (session/
+  mobile, 0026/0028, base brand non mergée), #23 dernier (Firestore/Java/docs). Conflits
+  backend 12+9+13 ; chaîne unique 0012→0015→0020–0024→0025–0028. **INTEGRATION/BACKEND**
+  doit créer la branche et la PR brouillon ; `main` et PR #4 intactes.
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
@@ -1360,3 +1368,59 @@ fonctionne pour le propriétaire du compte et refuse tout tiers, le mismatch de 
 l'upgrade 0020→head 0024 et le downgrade 0024→0023→0022 passent, et aucun GUC brut ne
 subsiste dans les policies/helpers des 5 tables. Les résidus listés sont non bloquants
 et opérationnels. **Verdict final RLS : PASS.**
+
+---
+
+## 19. Convergence Firebase/RLS des PR #5, #21, #23, #24 — plan
+
+**Objet** : converger les quatre PR autour d'une architecture Firebase/RLS unique,
+sans toucher à `main` ni à la PR #4 Flutter. Plan détaillé :
+`docs/agent-reports/CONVERGENCE_FIREBASE_RLS.md`.
+
+### Constat
+
+| PR | Tête réelle | Base | Rôle |
+|---|---|---|---|
+| #24 | `5300a64` | main | Socle backend RLS/Firebase : `0020`–`0024`, contexte signé, cap du rang, claim authentifié. |
+| #21 | `7eb1fad` | main | Firebase role resolution + hardening (throttling, login timing, HTTP, storage, APK), `0013`/`0014`. |
+| #5 | `5e2b2b3` | brand | Legacy : session revalidation, RLS force/payment, mobile version, RNIC/billing, `0015`–`0018`. |
+| #23 | `9218485` distant / `42c7694` local | main | Firestore rules/tests, auth Java, RBAC/JWT/SSRF, rapports §14→§18 ; aucune migration. |
+
+Conflits de fusion réels : #24+#21 = **12**, #24+#5 = **9**, #24+#23 = **1**,
+#21+#5 = **13**, #21+#23 = **2**, #5+#23 = **0**.
+
+### Décision de convergence
+
+1. **#24 est le socle** : conserver `0015_harden_functions` + `0020`–`0024` comme
+   autorité RLS/Firebase.
+2. **#21 est porté** : tests Firebase role resolution, hardening, `0014` → `0027`,
+   `0013` → `0025` **sans** ses anciennes policies `rnic`/`seller` (supersédées par
+   #24 `0020`).
+3. **#5 est source-only** : ne pas merger la base `brand` ; porter `0015` → `0026`,
+   `0018` → `0028`, `notaries_rnic_router.py` et les tests. Ne pas porter `0016`/`0017`
+   (doublons/supersédés).
+4. **#23 est mergée en dernier** : Firestore/Java/docs ; résoudre
+   `auth_and_billing.py` et `rbac.py`.
+5. **Chaîne Alembic cible** : `0012 → 0015_harden_functions → 0020 → 0021 → 0022 →
+   0023 → 0024 → 0025_rls_foundation_other_tables → 0026_auth_session_revalidation →
+   0027_mobile_release_object_key → 0028_mobile_release_version_uniqueness`.
+   Une seule tête ; ne pas fusionner les `0013`/`0014`/`0015` concurrents.
+6. **PR #4 Flutter** : hors périmètre, 0 fichier modifié ; `main` : 0 commit direct.
+
+### Gates
+
+- `alembic heads` unique ; upgrade réel 0020→head ; downgrade head→0024→0023→0022 ;
+  5 RPC sans `set_config`.
+- ≥288 tests backend + tests #21/#5/#23 ; Firestore `npm test` ; tests Java auth.
+- RLS : AGENT + membership DIRECTOR → 20, ADMIN refusé ; DIRECTOR → 40 ; SUPER_ADMIN →
+  100 ; forgé/expiré → 0 ; secret illisible ; aucune policy dupliquée ; FORCE RLS sur
+  toutes les tables tenant.
+- Firebase : advisor plafonné AGENT ; agence spoofée refusée ; client confiné ; aucun
+  JWT pour un compte non authentifié.
+- Firestore : isolation A/B, rôles staff/advisor, pas d'auto-élévation.
+
+### Statut
+
+**Plan de convergence, pas une fusion.** Aucune modification de `main`, aucune action
+sur la PR #4, aucun merge/déploiement. L'exécution (branche d'intégration, résolution
+des conflits backend, PR brouillon) relève d'INTEGRATION/BACKEND sous revue SECURITY.
