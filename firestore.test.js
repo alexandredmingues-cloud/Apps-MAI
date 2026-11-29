@@ -207,8 +207,8 @@ test("Multi-agency RBAC: Director creates agency, invites collaborator, isolates
   const createBatch = directorDb.batch();
   createBatch.set(directorDb.collection("agencies").doc(agencyId), {
     name: "Monty Immobilier Montpellier",
-    plan: "AGENCY",
-    subscriptionStatus: "ACTIVE",
+    plan: "INDIVIDUAL",
+    subscriptionStatus: "TRIAL",
     ownerUid: ALICE_UID,
     city: "Montpellier",
     inviteCode,
@@ -239,6 +239,37 @@ test("Multi-agency RBAC: Director creates agency, invites collaborator, isolates
     createdAt: now,
   });
   await assertSucceeds(createBatch.commit());
+
+  // Les clients ne peuvent ni s'auto-attribuer un forfait payant ni activer un abonnement.
+  const paidAgencyId = "ag_paid_without_checkout";
+  const paidPlanBatch = directorDb.batch();
+  paidPlanBatch.set(directorDb.collection("agencies").doc(paidAgencyId), {
+    name: "Agence sans paiement",
+    plan: "AGENCY",
+    subscriptionStatus: "ACTIVE",
+    ownerUid: ALICE_UID,
+    directorUids: [ALICE_UID],
+    memberUids: [ALICE_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  paidPlanBatch.set(directorDb.collection("agencies").doc(paidAgencyId).collection("members").doc(ALICE_UID), {
+    agencyId: paidAgencyId,
+    uid: ALICE_UID,
+    email: "alice@montyimmo.fr",
+    displayName: "Alice Directrice",
+    role: "DIRECTOR",
+    status: "ACTIVE",
+    viewerUids: [ALICE_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  await assertFails(paidPlanBatch.commit());
+  await assertFails(directorDb.collection("agencies").doc(agencyId).update({
+    plan: "AGENCY",
+    subscriptionStatus: "ACTIVE",
+    updatedAt: new Date(Date.now() - 1000),
+  }));
 
   // 2) Agency list without memberUids arrayContains or unbounded limit fails
   await assertFails(directorDb.collection("agencies").limit(20).get());
@@ -1135,3 +1166,341 @@ test("Kotlin PropertyItem.toCreateMap() full 56-field payload and update pass cl
   );
 });
 
+
+// ---------------------------------------------------------------------------
+// SECURITY regression tests: strict cross-agency isolation and revocation.
+// These MUST fail against a permissive rule set and pass once hardened.
+// ---------------------------------------------------------------------------
+
+test("Cross-agency isolation: revoked membership cannot be re-established and residual member docs grant no access", async () => {
+  const now = new Date(Date.now() - 5000);
+  const agencyA = "ag_iso_alpha";
+  const agencyB = "ag_iso_beta";
+  const ALPHA_CONTACT = "ctc_alpha_secret";
+  const BETA_CONTACT = "ctc_beta_secret";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("agencies").doc(agencyA).set({
+      name: "Agence Alpha",
+      plan: "AGENCY",
+      subscriptionStatus: "ACTIVE",
+      ownerUid: ALICE_UID,
+      directorUids: [ALICE_UID],
+      memberUids: [ALICE_UID, AGENT_A_UID],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyA).collection("members").doc(ALICE_UID).set({
+      agencyId: agencyA, uid: ALICE_UID, email: "alice@montyimmo.fr",
+      displayName: "Alice Directrice", role: "DIRECTOR", status: "ACTIVE",
+      viewerUids: [ALICE_UID], createdAt: now, updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyA).collection("members").doc(AGENT_A_UID).set({
+      agencyId: agencyA, uid: AGENT_A_UID, email: "claire@montyimmo.fr",
+      displayName: "Claire Agent", role: "AGENT", status: "ACTIVE",
+      viewerUids: [ALICE_UID, AGENT_A_UID], createdAt: now, updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyA).collection("contacts").doc(ALPHA_CONTACT).set({
+      agencyId: agencyA, createdByUid: ALICE_UID, assignedToUid: AGENT_A_UID,
+      assignedToName: "Claire Agent", fullName: "Alpha Secret", contactType: "Acquéreur",
+      status: "Nouveau", viewerUids: [ALICE_UID, AGENT_A_UID], createdAt: now, updatedAt: now,
+    });
+
+    // Agency B: Bob is the director. We deliberately list Claire in the contact
+    // viewerUids to prove that viewerUids alone never crosses tenants.
+    await db.collection("agencies").doc(agencyB).set({
+      name: "Agence Beta",
+      plan: "AGENCY",
+      subscriptionStatus: "ACTIVE",
+      ownerUid: OUTSIDER_UID,
+      directorUids: [OUTSIDER_UID],
+      memberUids: [OUTSIDER_UID],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyB).collection("members").doc(OUTSIDER_UID).set({
+      agencyId: agencyB, uid: OUTSIDER_UID, email: "bob@other.fr",
+      displayName: "Bob Directeur", role: "DIRECTOR", status: "ACTIVE",
+      viewerUids: [OUTSIDER_UID], createdAt: now, updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyB).collection("contacts").doc(BETA_CONTACT).set({
+      agencyId: agencyB, createdByUid: OUTSIDER_UID, assignedToUid: OUTSIDER_UID,
+      assignedToName: "Bob Directeur", fullName: "Beta Secret", contactType: "Vendeur",
+      status: "Nouveau", viewerUids: [OUTSIDER_UID, AGENT_A_UID], createdAt: now, updatedAt: now,
+    });
+  });
+
+  const agentADb = testEnv.authenticatedContext(AGENT_A_UID, {
+    email: "claire@montyimmo.fr",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(OUTSIDER_UID, {
+    email: "bob@other.fr",
+    email_verified: true,
+  }).firestore();
+
+  // 1) Claire (agency A) can read her own agency contact...
+  await assertSucceeds(
+    agentADb.collection("agencies").doc(agencyA).collection("contacts").doc(ALPHA_CONTACT).get()
+  );
+  // ...but never agency B, even though agency B contact viewerUids contains her.
+  await assertFails(agentADb.collection("agencies").doc(agencyB).get());
+  await assertFails(
+    agentADb.collection("agencies").doc(agencyB).collection("contacts").doc(BETA_CONTACT).get()
+  );
+  await assertFails(
+    agentADb.collection("agencies").doc(agencyB).collection("contacts")
+      .where("viewerUids", "array-contains", AGENT_A_UID).limit(100).get()
+  );
+
+  // 2) Bob (director of B) cannot read agency A, even if listed in viewerUids.
+  await assertFails(bobDb.collection("agencies").doc(agencyA).get());
+  await assertFails(
+    bobDb.collection("agencies").doc(agencyA).collection("contacts").doc(ALPHA_CONTACT).get()
+  );
+
+  // 3) Director revokes Claire by removing her ONLY from agency.memberUids,
+  //    leaving a stale ACTIVE member document behind.
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@montyimmo.fr",
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(
+    aliceDb.collection("agencies").doc(agencyA).update({
+      memberUids: [ALICE_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 3a) A stale member doc must NOT keep granting access once memberUids revoked.
+  await assertFails(
+    agentADb.collection("agencies").doc(agencyA).collection("contacts").doc(ALPHA_CONTACT).get()
+  );
+
+  // 3b) The revoked agent must NOT be able to re-add herself to memberUids.
+  await assertFails(
+    agentADb.collection("agencies").doc(agencyA).update({
+      memberUids: [ALICE_UID, AGENT_A_UID],
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // 3c) No write to agency A business data either.
+  await assertFails(
+    agentADb.collection("agencies").doc(agencyA).collection("contacts").doc(ALPHA_CONTACT).update({
+      notes: "exfiltration tentée",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+});
+
+test("Invite metadata is not disclosed to unrelated signed-in users of another agency", async () => {
+  const now = new Date(Date.now() - 5000);
+  const agencyB = "ag_invite_beta";
+  const inviteCode = "MNT-INVITE-BETA-0001";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("agencies").doc(agencyB).set({
+      name: "Agence Beta",
+      plan: "AGENCY",
+      subscriptionStatus: "ACTIVE",
+      ownerUid: OUTSIDER_UID,
+      directorUids: [OUTSIDER_UID],
+      memberUids: [OUTSIDER_UID],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("agencies").doc(agencyB).collection("members").doc(OUTSIDER_UID).set({
+      agencyId: agencyB, uid: OUTSIDER_UID, email: "bob@other.fr",
+      displayName: "Bob Directeur", role: "DIRECTOR", status: "ACTIVE",
+      viewerUids: [OUTSIDER_UID], createdAt: now, updatedAt: now,
+    });
+    await db.collection("agency_invites").doc(inviteCode).set({
+      inviteCode,
+      agencyId: agencyB,
+      agencyName: "Agence Beta",
+      targetEmail: "cible@beta.fr",
+      targetName: "Cible Beta",
+      role: "AGENT",
+      directorUid: OUTSIDER_UID,
+      used: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const unrelatedDb = testEnv.authenticatedContext(AGENT_A_UID, {
+    email: "claire@montyimmo.fr",
+    email_verified: true,
+  }).firestore();
+  const intendedDb = testEnv.authenticatedContext("cible_beta_uid", {
+    email: "cible@beta.fr",
+    email_verified: true,
+  }).firestore();
+  const directorDb = testEnv.authenticatedContext(OUTSIDER_UID, {
+    email: "bob@other.fr",
+    email_verified: true,
+  }).firestore();
+
+  // An unrelated user must not be able to read the invite metadata.
+  await assertFails(unrelatedDb.collection("agency_invites").doc(inviteCode).get());
+  // The addressed recipient and the issuing director may read it.
+  await assertSucceeds(intendedDb.collection("agency_invites").doc(inviteCode).get());
+  await assertSucceeds(directorDb.collection("agency_invites").doc(inviteCode).get());
+});
+
+// ---------------------------------------------------------------------------
+// SECURITY negative isolation tests: a member of agency A must never read or
+// write ANY business document of agency B (contacts, tasks, audit, invites).
+// ---------------------------------------------------------------------------
+test("Negative isolation: agency A member cannot read or write agency B contacts, tasks, audit logs or invites", async () => {
+  const now = new Date(Date.now() - 5000);
+  const agencyA = "ag_neg_alpha";
+  const agencyB = "ag_neg_beta";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const seedAgency = async (agencyId, directorUid, directorEmail, agentUid, agentEmail) => {
+      await db.collection("agencies").doc(agencyId).set({
+        name: `Agence ${agencyId}`,
+        plan: "AGENCY",
+        subscriptionStatus: "ACTIVE",
+        ownerUid: directorUid,
+        directorUids: [directorUid],
+        memberUids: [directorUid, agentUid],
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const [uid, email, role] of [
+        [directorUid, directorEmail, "DIRECTOR"],
+        [agentUid, agentEmail, "AGENT"],
+      ]) {
+        await db.collection("agencies").doc(agencyId).collection("members").doc(uid).set({
+          agencyId, uid, email, displayName: uid, role, status: "ACTIVE",
+          viewerUids: [directorUid, agentUid], createdAt: now, updatedAt: now,
+        });
+      }
+      await db.collection("agencies").doc(agencyId).collection("contacts").doc("ctc_1").set({
+        agencyId, createdByUid: directorUid, assignedToUid: agentUid, assignedToName: agentUid,
+        fullName: "Contact Secret", contactType: "Acquéreur", status: "Nouveau",
+        viewerUids: [directorUid, agentUid], createdAt: now, updatedAt: now,
+      });
+      await db.collection("agencies").doc(agencyId).collection("tasks").doc("tsk_1").set({
+        agencyId, contactName: "Contact Secret", createdByUid: directorUid,
+        assignedToUid: agentUid, assignedToName: agentUid, title: "Tâche secrète",
+        channel: "Appel", dueDate: "2026-12-01", priority: "Normale", status: "À faire",
+        viewerUids: [directorUid, agentUid], createdAt: now, updatedAt: now,
+      });
+      await db.collection("agencies").doc(agencyId).collection("audit_logs").doc("log_1").set({
+        agencyId, actorUid: directorUid, actorName: directorUid, actionType: "SEED",
+        targetLabel: "seed", detail: "seed", viewerUids: [directorUid, agentUid], createdAt: now,
+      });
+      await db.collection("agency_invites").doc(`INV_${agencyId}`).set({
+        inviteCode: `INV_${agencyId}`, agencyId, agencyName: `Agence ${agencyId}`,
+        targetEmail: `cible.${agencyId}@beta.fr`, targetName: "Cible",
+        role: "AGENT", directorUid, used: false, createdAt: now, updatedAt: now,
+      });
+    };
+
+    await seedAgency(agencyA, ALICE_UID, "alice@montyimmo.fr", AGENT_A_UID, "claire@montyimmo.fr");
+    await seedAgency(agencyB, OUTSIDER_UID, "bob@other.fr", AGENT_B_UID, "marc@montyimmo.fr");
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@montyimmo.fr", email_verified: true }).firestore();
+  const agentADb = testEnv.authenticatedContext(AGENT_A_UID, { email: "claire@montyimmo.fr", email_verified: true }).firestore();
+  const agentBDb = testEnv.authenticatedContext(AGENT_B_UID, { email: "marc@montyimmo.fr", email_verified: true }).firestore();
+  const aDoc = (db, sub) => db.collection("agencies").doc(agencyA).collection(sub);
+  const bDoc = (db, sub) => db.collection("agencies").doc(agencyB).collection(sub);
+
+  // --- Positive controls: Claire legitimately operates inside agency A ---
+  await assertSucceeds(aDoc(agentADb, "contacts").doc("ctc_1").get());
+  await assertSucceeds(aDoc(agentADb, "tasks").doc("tsk_1").get());
+  await assertSucceeds(aDoc(agentADb, "audit_logs").doc("log_1").get());
+  await assertSucceeds(
+    aDoc(agentADb, "tasks").doc("tsk_new").set({
+      agencyId: agencyA, contactName: "Contact A", createdByUid: AGENT_A_UID,
+      assignedToUid: AGENT_A_UID, assignedToName: "Claire", title: "Tâche A",
+      channel: "Appel", dueDate: "2026-12-02", priority: "Normale", status: "À faire",
+      viewerUids: [ALICE_UID, AGENT_A_UID],
+      createdAt: new Date(Date.now() - 4000), updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+
+  // --- Negative: Claire cannot READ agency B ---
+  await assertFails(bDoc(agentADb, "contacts").doc("ctc_1").get());
+  await assertFails(bDoc(agentADb, "contacts").where("viewerUids", "array-contains", AGENT_A_UID).limit(100).get());
+  await assertFails(bDoc(agentADb, "tasks").doc("tsk_1").get());
+  await assertFails(bDoc(agentADb, "tasks").where("viewerUids", "array-contains", AGENT_A_UID).limit(100).get());
+  await assertFails(bDoc(agentADb, "audit_logs").doc("log_1").get());
+  await assertFails(bDoc(agentADb, "audit_logs").where("viewerUids", "array-contains", AGENT_A_UID).limit(100).get());
+  await assertFails(agentADb.collection("agencies").doc(agencyB).get());
+  await assertFails(agentADb.collection("agencies").doc(agencyB).collection("members").doc(OUTSIDER_UID).get());
+  await assertFails(agentADb.collection("agency_invites").doc(`INV_${agencyB}`).get());
+  await assertFails(agentADb.collection("agency_invites").limit(10).get());
+
+  // --- Negative: Claire cannot WRITE agency B ---
+  const contactPayload = {
+    agencyId: agencyB, createdByUid: AGENT_A_UID, assignedToUid: AGENT_A_UID, assignedToName: "Claire",
+    fullName: "Intrusion", contactType: "Acquéreur", status: "Nouveau",
+    viewerUids: [OUTSIDER_UID, AGENT_A_UID],
+    createdAt: new Date(Date.now() - 3000), updatedAt: new Date(Date.now() - 3000),
+  };
+  await assertFails(bDoc(agentADb, "contacts").doc("ctc_evil").set(contactPayload));
+  await assertFails(bDoc(agentADb, "contacts").doc("ctc_1").update({
+    notes: "exfiltration", updatedAt: new Date(Date.now() - 3000),
+  }));
+  await assertFails(bDoc(agentADb, "contacts").doc("ctc_1").delete());
+
+  const taskPayload = {
+    agencyId: agencyB, contactName: "Intrusion", createdByUid: AGENT_A_UID,
+    assignedToUid: AGENT_A_UID, assignedToName: "Claire", title: "Tâche intrusion",
+    channel: "Appel", dueDate: "2026-12-03", priority: "Normale", status: "À faire",
+    viewerUids: [OUTSIDER_UID, AGENT_A_UID],
+    createdAt: new Date(Date.now() - 3000), updatedAt: new Date(Date.now() - 3000),
+  };
+  await assertFails(bDoc(agentADb, "tasks").doc("tsk_evil").set(taskPayload));
+  await assertFails(bDoc(agentADb, "tasks").doc("tsk_1").update({
+    status: "Terminée", updatedAt: new Date(Date.now() - 3000),
+  }));
+  await assertFails(bDoc(agentADb, "tasks").doc("tsk_1").delete());
+
+  const auditPayload = {
+    agencyId: agencyB, actorUid: AGENT_A_UID, actorName: "Claire", actionType: "FORGED",
+    targetLabel: "intrusion", detail: "intrusion", viewerUids: [OUTSIDER_UID, AGENT_A_UID],
+    createdAt: new Date(Date.now() - 3000),
+  };
+  await assertFails(bDoc(agentADb, "audit_logs").doc("log_evil").set(auditPayload));
+
+  // --- Negative: director of A cannot mint or mutate B invites / agency / members ---
+  await assertFails(
+    aliceDb.collection("agency_invites").doc("INV_CROSS_B").set({
+      inviteCode: "INV_CROSS_B", agencyId: agencyB, agencyName: "Agence B", targetEmail: "x@b.fr",
+      targetName: "X", role: "AGENT", directorUid: ALICE_UID, used: false,
+      createdAt: new Date(Date.now() - 3000), updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("agency_invites").doc(`INV_${agencyB}`).update({
+      used: true, claimedByUid: ALICE_UID, updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertFails(aliceDb.collection("agency_invites").doc(`INV_${agencyB}`).delete());
+  await assertFails(
+    aliceDb.collection("agencies").doc(agencyB).update({
+      name: "Pirated", updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("agencies").doc(agencyB).collection("members").doc(OUTSIDER_UID).update({
+      role: "AGENT", updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+
+  // --- Symmetric: Marc (agency B) cannot read agency A business data ---
+  await assertFails(aDoc(agentBDb, "contacts").doc("ctc_1").get());
+  await assertFails(aDoc(agentBDb, "tasks").doc("tsk_1").get());
+  await assertFails(aDoc(agentBDb, "audit_logs").doc("log_1").get());
+  await assertFails(agentBDb.collection("agency_invites").doc(`INV_${agencyA}`).get());
+});

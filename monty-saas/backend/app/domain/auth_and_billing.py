@@ -320,9 +320,11 @@ class AuthService:
         ctx.require_permission(Permission.TEAM_MANAGE)
         if role == MontyRole.SUPER_ADMIN:
             raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        # Fail-closed : interdit d'attribuer un rôle supérieur ou égal au sien
+        # (ex. un ADMIN ne peut jamais créer un DIRECTOR, donc BILLING_MANAGE).
         if not can_assign_role(ctx.role, role):
             raise PermissionError(
-                f"Le rôle {ctx.role.value} ne peut pas attribuer le rôle {role.value}."
+                "Escalade de privilèges interdite : le rôle invité dépasse les droits de l'invitant."
             )
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120)
@@ -395,6 +397,12 @@ class AuthService:
             self._user_ids_by_email[invite.target_email] = uid
         else:
             user = self._users_by_id[existing_uid]
+            # Anti-prise de contrôle : un code d'invitation ne doit pas permettre
+            # d'obtenir un jeton pour un compte existant sans en connaître le mot de passe.
+            if not verify_password(password, user.password_hash):
+                raise ValueError(
+                    "Un compte existe déjà pour cette invitation : connectez-vous avec son mot de passe."
+                )
 
         membership = MembershipRecord(agency_id=invite.agency_id, user_id=user.id, role=invite.role)
         self._memberships[(invite.agency_id, user.id)] = membership
@@ -468,6 +476,9 @@ class BillingService:
         return list(SAAS_PLANS.values())
 
     def get_agency_billing(self, ctx: TenantContext) -> AgencyBillingState:
+        # Défense en profondeur : l'état de facturation (y compris les
+        # identifiants Stripe de l'agence) exige la permission BILLING_MANAGE.
+        ctx.require_permission(Permission.BILLING_MANAGE)
         return self._billing_by_agency.get(
             ctx.agency_id,
             AgencyBillingState(
