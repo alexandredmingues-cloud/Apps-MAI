@@ -691,6 +691,9 @@ service cloud.firestore {
                          'inviteCode', 'directorUids', 'memberUids', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidAgency(incoming()) &&
+                       // Entitlements are server-owned: a client may only bootstrap a trial.
+                       incoming().plan == 'INDIVIDUAL' &&
+                       incoming().subscriptionStatus == 'TRIAL' &&
                        incoming().ownerUid == request.auth.uid &&
                        request.auth.uid in incoming().directorUids &&
                        request.auth.uid in incoming().memberUids &&
@@ -705,7 +708,7 @@ service cloud.firestore {
                            isAgencyDirector(agencyId) &&
                            request.auth.uid in incoming().directorUids &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'plan', 'subscriptionStatus', 'city', 'inviteCode', 'memberUids', 'updatedAt'
+                             'name', 'city', 'inviteCode', 'memberUids', 'updatedAt'
                            ]) &&
                            // Le directeur peut uniquement RETIRER des membres (jamais en ajouter) et ne peut pas se retirer
                            incoming().memberUids.toSet().difference(existing().memberUids.toSet()).size() == 0 &&
