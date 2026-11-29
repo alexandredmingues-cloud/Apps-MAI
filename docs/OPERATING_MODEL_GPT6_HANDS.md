@@ -24,6 +24,10 @@ Deliver MON-AGENT as a secure, reliable, usable real-estate platform. Optimize f
 - Never merge, deploy, alter production data/schema, rotate production secrets, or delete branches/files without explicit owner approval.
 - Do not mark work complete when tests are skipped, mocked without disclosure, or run against a different SHA.
 
+### Manus — paused
+- Manus is temporarily excluded from MON-AGENT execution and receives no new tasks until the repository owner explicitly reactivates it.
+- Existing branches, PRs and commits authored by Manus are preserved; do not delete, close, merge or revert them solely because Manus is paused.
+
 ### Repository owner
 - Approves product trade-offs, permissions, secrets, production changes and any merge/deployment decision.
 - Human approval remains mandatory for irreversible or production-impacting actions.
