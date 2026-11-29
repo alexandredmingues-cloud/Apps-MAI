@@ -276,12 +276,13 @@ Voir `docs/agent-reports/QA-PERFORMANCE.md`.
   Effet : 500 sur `/auth/firebase-exchange` dès qu'un claim `staff`/`advisor` est présent.
   Correctif attendu (BACKEND) : remplacer par `MontyRole.ADMIN` (ou `ADMIN`, `SUPER_ADMIN`)
   et vérifier la matrice de permissions. Le test rédigé côté QA passera au vert sans modification.
-- [x] **Blocage 2 — push Git non authentifié.**
-  Environnement sans `GITHUB_TOKEN` ni `gh auth` : le push de `agent/qa-performance` peut
-  être refusé. Commits prêts localement (`a3f3ecc` + commit du rapport).
-  Débloquer : `git remote set-url origin https://${GITHUB_TOKEN}@github.com/alexandredmingues-cloud/Apps-MAI.git`
-  puis `git push origin agent/qa-performance`. La PR brouillon (titre/corps en §9) pourra
-  alors être ouverte par Manus.
+- [x] **Blocage 2 — ouverture de la PR brouillon impossible (pas `GITHUB_TOKEN`, `gh` non authentifié).**
+  Le push de la branche a réussi (`6b3b5b8..e9e9140  agent/qa-performance -> agent/qa-performance`),
+  mais `gh auth status` renvoie « You are not logged into any GitHub hosts » et `GITHUB_TOKEN`
+  est absent de l'environnement : impossible d'appeler l'API GitHub sans exporter de secret.
+  Débloquer : authentifier `gh` (`gh auth login`) ou fournir `GITHUB_TOKEN`, puis ouvrir une PR
+  **en brouillon** avec le titre/corps de la §9, base `main`, source `agent/qa-performance`.
+  Aucune PR n'a été créée ni fusionnée par l'agent.
 - [x] **Blocage 3 — artefacts d'APK (ANOMALIE-QA-06).**
   Aucun APK versionné/publié : la vérification de l'APK de production reste `skip` en
   environnement propre. Débloquer : publier `app-debug.apk` (ou release signée) en artefact
