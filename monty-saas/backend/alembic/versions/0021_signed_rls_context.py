@@ -16,6 +16,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Do not restore caller-controlled authorization GUCs on downgrade.
-    # A downgrade must preserve the fail-closed security boundary.
-    pass
+    # Restoring caller-controlled authorization GUCs would reopen the RLS bypass
+    # that this migration closes. Fail explicitly instead of reporting a silent
+    # successful downgrade that leaves the schema in an ambiguous security state.
+    raise RuntimeError(
+        "Migration 0021 is intentionally irreversible: create and validate a "
+        "forward security migration instead of downgrading signed RLS context."
+    )
