@@ -1,21 +1,22 @@
 -- =============================================================================
 -- STATUT : SUPERSEDED par `0021_rls_role_hardening` (b3672a1), `0022_rls_residual_fixes`
---          (e4f4127) puis `0023_signed_rls_context_port` (7cda52f, branche
---          agent/backend-api-storage).
---          Les policies durcies sont implémentées dans 0021/0022/0023 :
+--          (e4f4127), `0023_signed_rls_context_port` (7cda52f) puis
+--          `0024_role_rank_cap` (5300a64, branche agent/backend-api-storage).
+--          Les policies durcies sont implémentées dans 0021/0022/0023/0024 :
 --            * rôles monty_app / monty_service / monty_auth ;
 --            * monty_is_service_role() basé sur current_user (plus de GUC SERVICE) ;
 --            * contexte RLS signé HMAC (monty_verified_rls_payload, secret monty_private) ;
---            * monty_current_role_rank() dérivé de agency_memberships + rôle signé ;
+--            * monty_current_role_rank() = LEAST(membership, rôle signé) (0024) ;
+--            * claim authentifié pour un compte existant + refus des adresses tierces ;
 --            * invite_code_hash (sha256), invite_code effacé, SELECT restreint, e-mail
 --              obligatoire, takeover d'un compte existant bloqué ;
 --            * écritures memberships/invites hiérarchiques, seller/rnic/stripe service-only ;
+--            * sonde de mismatch du secret + advisory lock de migration ;
 --            * REVOKE PUBLIC + grants explicites.
 --          Ce fichier reste une référence historique : NE PAS l'appliquer sur une
---          base au niveau >= 0023.
---          Résidus connus (rang non plafonné par le rôle signé — advisor AGENT + membership
---          DIRECTOR → rang 40 ; claim compte existant via API non câblé) : voir
---          docs/agent-reports/SECURITY.md §17.
+--          base au niveau >= 0024.
+--          Résidus non bloquants : voir docs/agent-reports/SECURITY.md §18 (PASS) —
+--          downgrade affaibli, advisory lock sans timeout, provisioning du secret.
 -- =============================================================================
 -- MON-AGENT — Propositions RLS (SECURITY) — NE PAS EXÉCUTER TEL QUEL EN PROD
 -- =============================================================================
