@@ -136,8 +136,8 @@ class ApkChainWithPostgresTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200, listed.text)
         entry = next(r for r in listed.json()["releases"] if r["id"] == self.release_id)
         self.assertEqual(entry["sha256"], self.apk_sha)
-        self.assertEqual(entry["object_key"], release["object_key"] or entry["object_key"])
-        self.assertTrue(entry["object_key"].startswith("apk/"))
+        # La clé objet est persistée, puis relue depuis la base (la réponse d'upload ne l'expose pas).
+        self.assertEqual(entry["object_key"], f"apk/{self.release_id}-{entry['file_name']}")
 
         latest = client.get("/api/v1/mobile/releases/latest")
         self.assertEqual(latest.status_code, 200)
