@@ -3,7 +3,7 @@
 - Agent : BACKEND
 - Branche : `agent/backend-api-storage` (base `main`, HEAD initial `59af6a8`)
 - Date : 2026-11-29
-- Commit(s) : `b44b0f1` (correctifs + tests) et commit de ce rapport
+- Commit(s) : `b44b0f1` (correctifs + tests), `ff9599b` (rapport), puis commits P1 (Firebase/Alembic 0015 + ce rapport)
 - Environnement : Python 3.13.15, PostgreSQL 17.12 local, dépendances installées depuis `requirements.txt`
   (FastAPI 0.115.6, SQLAlchemy 2.0.36, Alembic 1.14.0, psycopg 3.2.3, asyncpg 0.30.0). Docker indisponible.
 
@@ -161,7 +161,7 @@ $ DATABASE_URL_SYNC=postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test p
 DOWNGRADE_EXIT=0   # seule alembic_version subsiste
 ```
 
-## 5. Tests finaux
+## 5. Tests finaux (première passe)
 
 | Commande | Résultat | Nombre OK/KO |
 |---|---|---|
@@ -203,3 +203,83 @@ de base ne finit pas par `_test`).
       fonctions `SECURITY DEFINER` (cf. §6) et statuer sur l'exposition de `moderation_note` dans le DTO public.
 - [ ] **Action requise ORCHESTRATION** : vérifier que le déploiement exécute bien `alembic upgrade head` après
       ce correctif (le blocage initial venait des identifiants >32) — aucun déploiement n'a été effectué ici.
+
+## 8. Continuation P1 (ordre de Manus)
+
+### 8.1 `MontyRole.ADMIN_STAFF` inexistant (500 sur `/auth/firebase-exchange`)
+
+- **Avant** : `app/api/v1/router.py:512` référençait `MontyRole.ADMIN_STAFF`, absent de l'enum
+  (`SUPER_ADMIN, DIRECTOR, ADMIN, AGENT, ASSISTANT, BUYER, SELLER`). Toute demande avec claim `staff`/`advisor`
+  et `preferred_role ∈ {AGENT, DIRECTOR}` levait `AttributeError` → **HTTP 500**.
+- **Après** : `MontyRole.ADMIN`. Comportement fail-closed inchangé (seuls `AGENT`, `DIRECTOR`, `ADMIN` sont
+  accordés sur claim vérifié ; `SUPER_ADMIN`/`ASSISTANT` retombent sur `BUYER`).
+- **Preuve du défaut** (test exécuté avec la ligne d'origine réintroduite) :
+  `AttributeError: type object 'MontyRole' has no attribute 'ADMIN_STAFF'` → `Ran 8 tests … FAILED (errors=5)`.
+- **Preuve du correctif** : `tests/test_firebase_exchange_role_escalation.py`, **8 tests OK** :
+  `staff=True` + `ADMIN`/`DIRECTOR`/`AGENT` → rôle accordé sans 500 ; `staff=True` + `SUPER_ADMIN` → `BUYER`
+  (aucune permission `platform:admin`) ; `staff=True` + `ASSISTANT` → `BUYER` ; sans claim → `BUYER` ;
+  claim `staff="true"` (chaîne, pas booléen) → `BUYER` ; `SELLER` accessible sans claim ; le rôle du JWT émis
+  est vérifié égal au rôle renvoyé.
+
+### 8.2 Têtes Alembic multiples
+
+Constat : trois familles `0013` coexistent sur les branches (`0013_brand_advertising`, `0013_rls_hardening_service_sessions`
+devenue `0014_rls_hardening`, et notre `0013_harden_functions`). Seule la nôtre est renumérotée ici (les fichiers
+des autres agents ne sont pas modifiés).
+
+- Notre migration devient `0015_harden_auth_and_lead_functions.py` (`revision = "0015_harden_functions"`).
+- `down_revision` est résolu de façon explicite et testée (`resolve_down_revision`) : `0014_rls_hardening` si présent,
+  sinon `0013_brand_advertising`, sinon `0012_v3_seller_orders`. La branche reste donc migrable seule **et** se
+  linéarise automatiquement quand les migrations d'intégration arrivent (une seule tête).
+- Tests mis à jour : `tests/test_alembic_revisions_static.py` (12 OK, dont 4 sur la résolution du parent) et
+  `tests/test_postgres_migrations_integration.py` (`HEAD_REVISION = "0015_harden_functions"`).
+
+Preuves sur PostgreSQL 17.12 local :
+
+```
+# Branche seule
+$ python -m alembic heads
+0015_harden_functions (head)
+$ python -m alembic upgrade head            → UPGRADE_HEAD_EXIT=0
+    … Running upgrade 0012_v3_seller_orders -> 0015_harden_functions, …
+$ python -m alembic downgrade base          → DOWNGRADE_BASE_EXIT=0
+$ python -m alembic upgrade head            → REUPGRADE_EXIT=0
+$ SELECT version_num FROM alembic_version;  → 0015_harden_functions
+```
+
+```
+# Arbre intégré simulé (copie hors dépôt + 0013_brand_advertising / 0014_rls_hardening de
+# origin/brand/mon-agent-identity-2026, avec leur down_revision corrigé en 0012_v3_seller_orders)
+$ python -m alembic heads
+0015_harden_functions (head)
+$ python -m alembic upgrade head
+    … Running upgrade 0012_v3_seller_orders -> 0013_brand_advertising, …
+    … Running upgrade 0013_brand_advertising -> 0014_rls_hardening, …
+    … Running upgrade 0014_rls_hardening -> 0015_harden_functions, …
+INTEGRATED_UPGRADE_EXIT=0
+$ python -m alembic downgrade base          → INTEGRATED_DOWNGRADE_BASE_EXIT=0
+$ python -m alembic upgrade head            → INTEGRATED_REUPGRADE_EXIT=0
+```
+
+### 8.3 Tests finaux après continuation
+
+| Commande | Résultat | Nombre OK/KO |
+|---|---|---|
+| `python -m compileall -q app tests` | OK | — |
+| `python -m unittest discover -s tests` | **OK** | **139 OK, 0 KO, 3 skip** |
+| dont `tests.test_firebase_exchange_role_escalation` | OK | 8 OK |
+| dont `tests.test_alembic_revisions_static` | OK | 12 OK |
+| dont `tests.test_postgres_migrations_integration` | OK | 13 OK |
+
+### 8.4 Blocages restants après P1
+
+- [ ] **Action requise ADS + SECURITY (fichiers hors de mon périmètre)** : `0013_brand_advertising.py` et
+      `0014_rls_hardening.py` déclarent `down_revision = "0012_v3_orchestrator_and_seller_orders"`, identifiant
+      de 38 caractères **jamais persistable** (renommé `0012_v3_seller_orders` par ce correctif). Ils doivent être
+      mis à jour, sinon l'arbre intégré échoue avec `Can't locate revision identified by '0012_v3_orchestrator_and_seller_orders'`.
+      Vérifié : après cette correction (appliquée uniquement dans l'arbre de simulation), la chaîne intégrée est
+      linéaire et les allers-retours `upgrade head` / `downgrade base` passent.
+- [ ] **Action requise ORCHESTRATION** : toute base ayant déjà appliqué l'ancienne révision `0013_harden_functions`
+      de cette branche doit être re-stampée (`alembic stamp 0012_v3_seller_orders`) — aucune base n'a été déployée
+      depuis cette branche à ce jour.
+- Les blocages APK / SECURITY (élévation `SUPER_ADMIN`, `moderation_note`) du §7 restent ouverts.

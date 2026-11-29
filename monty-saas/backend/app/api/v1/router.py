@@ -509,7 +509,7 @@ async def exchange_firebase_session(
     display_name = str(claims.get("name") or email.split("@")[0] or "Utilisateur Mobile")
     has_staff_claim = bool(claims.get("staff") is True or claims.get("advisor") is True)
     # Fail-closed sur l'élévation de rôle : seuls les claims staff/advisor vérifiés peuvent demander un rôle pro
-    if has_staff_claim and body.preferred_role in (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN_STAFF):
+    if has_staff_claim and body.preferred_role in (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN):
         eff_role = body.preferred_role
     elif body.preferred_role == MontyRole.SELLER:
         eff_role = MontyRole.SELLER

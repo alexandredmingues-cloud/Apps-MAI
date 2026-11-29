@@ -4,6 +4,12 @@ Contexte : les bases créées avant ce correctif possèdent les versions défect
 `monty_auth_register_agency` (0004), `monty_auth_register_client` et
 `monty_submit_public_lead` (0009). Les définitions corrigées vivent dans les fichiers SQL
 d'origine ; cette révision les rejoue de façon idempotente.
+
+Chaînage : cette révision est la 0015 de la chaîne intégrée. Les migrations 0013/0014
+appartiennent à d'autres branches (publicité, durcissement RLS) ; tant qu'elles ne sont pas
+présentes dans l'arborescence, la révision se chaîne après 0012 pour que la branche reste
+migrable seule. Dès qu'elles sont présentes, elle s'ajoute après la dernière (0014) et la
+chaîne reste linéaire (une seule tête).
 """
 
 from __future__ import annotations
@@ -12,8 +18,22 @@ import pathlib
 
 from alembic import op
 
-revision = "0013_harden_functions"
-down_revision = "0012_v3_seller_orders"
+revision = "0015_harden_functions"
+_INTEGRATION_PARENTS = ("0014_rls_hardening", "0013_brand_advertising")
+_BASE_PARENT = "0012_v3_seller_orders"
+_VERSIONS_DIR = pathlib.Path(__file__).resolve().parent
+
+
+def resolve_down_revision(versions_dir: pathlib.Path | None = None) -> str:
+    """Parent immédiat : dernière migration d'intégration présente, sinon 0012."""
+    directory = versions_dir if versions_dir is not None else _VERSIONS_DIR
+    for candidate in _INTEGRATION_PARENTS:
+        if (directory / f"{candidate}.py").exists():
+            return candidate
+    return _BASE_PARENT
+
+
+down_revision = resolve_down_revision()
 branch_labels = None
 depends_on = None
 

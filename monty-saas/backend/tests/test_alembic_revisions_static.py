@@ -7,10 +7,10 @@ PL/pgSQL référençant une colonne inexistante ou ambiguë).
 
 from __future__ import annotations
 
-import ast
 import importlib.util
 import pathlib
 import sys
+import tempfile
 import unittest
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -26,15 +26,9 @@ def _revision_modules() -> list[pathlib.Path]:
 
 
 def _module_constants(path: pathlib.Path) -> dict[str, object]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    values: dict[str, object] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            try:
-                values[node.targets[0].id] = ast.literal_eval(node.value)
-            except (ValueError, SyntaxError):
-                continue
-    return values
+    """Charge le module de migration (down_revision peut être calculé, ex. 0015)."""
+    module = _load_module(path)
+    return {"revision": module.revision, "down_revision": module.down_revision}
 
 
 def _load_module(path: pathlib.Path):
@@ -87,7 +81,7 @@ class AlembicRevisionChainTests(unittest.TestCase):
 
     def test_revision_files_match_sql_files(self) -> None:
         # 0013 rejoue des définitions extraites des fichiers SQL existants : pas de SQL propre.
-        python_only = {"0013_harden_auth_and_lead_functions.py"}
+        python_only = {"0015_harden_auth_and_lead_functions.py"}
         for path in _revision_modules():
             if path.name in python_only:
                 continue
@@ -128,13 +122,39 @@ class MigrationFunctionContractTests(unittest.TestCase):
             self.assertIn("set_config('app.current_role', 'SUPER_ADMIN', true)", body, function_name)
             self.assertIn("COALESCE(v_previous_role, '')", body, function_name)
 
-    def test_0013_reapplies_all_hardened_functions(self) -> None:
-        module = _load_module(VERSIONS_DIR / "0013_harden_auth_and_lead_functions.py")
-        self.assertEqual(module.down_revision, "0012_v3_seller_orders")
+    def test_0015_reapplies_all_hardened_functions(self) -> None:
+        module = _load_module(VERSIONS_DIR / "0015_harden_auth_and_lead_functions.py")
+        self.assertEqual(module.revision, "0015_harden_functions")
         for sql_file, function_name in module._FUNCTION_SOURCES:
             extracted = module._extract_function(sql_file, function_name)
             self.assertIn(f"FUNCTION {function_name}(", extracted)
             self.assertIn("SECURITY DEFINER", extracted)
+
+
+class MigrationParentResolutionTests(unittest.TestCase):
+    """La 0015 doit rester migrable seule et se linéariser dès que 0013/0014 arrivent."""
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0015_harden_auth_and_lead_functions.py")
+
+    def test_falls_back_to_0012_without_integration_migrations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.module.resolve_down_revision(pathlib.Path(tmp)), "0012_v3_seller_orders")
+
+    def test_chains_after_brand_advertising_when_only_0013_is_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "0013_brand_advertising.py").write_text("revision = '0013_brand_advertising'", encoding="utf-8")
+            self.assertEqual(self.module.resolve_down_revision(pathlib.Path(tmp)), "0013_brand_advertising")
+
+    def test_chains_after_rls_hardening_when_0014_is_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "0013_brand_advertising.py").write_text("", encoding="utf-8")
+            (pathlib.Path(tmp) / "0014_rls_hardening.py").write_text("", encoding="utf-8")
+            self.assertEqual(self.module.resolve_down_revision(pathlib.Path(tmp)), "0014_rls_hardening")
+
+    def test_module_parent_matches_this_tree(self) -> None:
+        self.assertEqual(self.module.down_revision, self.module.resolve_down_revision(VERSIONS_DIR))
+        self.assertEqual(self.module.down_revision, "0012_v3_seller_orders", "cette branche ne contient pas 0013/0014")
 
 
 if __name__ == "__main__":
