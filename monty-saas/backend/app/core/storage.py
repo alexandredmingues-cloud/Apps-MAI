@@ -5,6 +5,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import pathlib
 from typing import Any
 import urllib.error
@@ -12,6 +13,19 @@ import urllib.parse
 import urllib.request
 
 from app.core.config import Settings
+
+logger = logging.getLogger(__name__)
+
+
+class StorageUploadError(RuntimeError):
+    """Écriture impossible sur le backend objet distant configuré."""
+
+    def __init__(self, backend: str, object_key: str, reason: str) -> None:
+        super().__init__(
+            f"Échec d'écriture sur le stockage « {backend} » pour l'objet « {object_key} » : {reason}"
+        )
+        self.backend = backend
+        self.object_key = object_key
 
 
 @dataclass(frozen=True)
@@ -151,8 +165,12 @@ class ObjectStorageAdapter:
                         signed_url=full_url,
                         expires_in_seconds=expires_in_seconds,
                     )
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - dégradation vers l'URL authentifiée
+                logger.warning(
+                    "storage.signed_url_failed backend=supabase key=%s error=%s",
+                    clean_key,
+                    type(exc).__name__,
+                )
             return StoredObjectInfo(
                 backend="supabase",
                 object_key=clean_key,
@@ -196,6 +214,7 @@ class ObjectStorageAdapter:
     ) -> StoredObjectInfo:
         clean_key = object_key.lstrip("/")
         backend = self.active_backend
+        failure = ""
         if backend == "supabase":
             bucket = self._settings.supabase_storage_bucket
             url = f"{self._settings.supabase_url}/storage/v1/object/{bucket}/{clean_key}"
@@ -214,8 +233,8 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                failure = type(exc).__name__
         elif backend == "s3":
             put_url = _build_s3_presigned_url(
                 endpoint=self._settings.s3_endpoint,
@@ -237,8 +256,20 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                failure = type(exc).__name__
+
+        if backend != "local":
+            # Écrire en local alors qu'un backend distant est configuré fait croire à un
+            # succès : l'objet est absent du bucket et invisible des autres répliques.
+            if not self._settings.storage_allow_local_fallback:
+                logger.error(
+                    "storage.upload_failed backend=%s key=%s error=%s", backend, clean_key, failure
+                )
+                raise StorageUploadError(backend, clean_key, failure)
+            logger.warning(
+                "storage.local_fallback backend=%s key=%s error=%s", backend, clean_key, failure
+            )
 
         # Fallback disque local sécurisé
         local_target = self._resolve_local_path(clean_key)

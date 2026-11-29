@@ -197,21 +197,101 @@ longueur base64, contrôle post-décodage, et rejet 413 sur `Content-Length` ava
 lecture du corps. Plafond configurable par `MAX_APK_BYTES` (défaut 96 Mio). Le nom
 d'APK passe désormais par `safe_file_name()` (`C:\temp\x.apk` → `x.apk`).
 
+
+---
+
+## 6 quater. Vague 3 — angles morts corrigés après revue des tests CI
+
+Les trois points ci-dessous ne se voient pas en lisant le code applicatif : il faut
+soit couper le réseau, soit inspecter les migrations dans leur ensemble.
+
+### 6 quater.1 P1 — Un échec du stockage distant était présenté comme un succès
+
+`put_bytes()` capturait `URLError` / `TimeoutError` / `OSError`, écrivait le fichier
+sur le disque local de la réplique courante et renvoyait un `StoredObjectInfo`
+valide. L'API répondait donc `201 Created` pour un APK ou un document absent du
+bucket : invisible depuis les autres répliques, perdu au prochain redéploiement.
+
+Correction : si un backend distant est configuré, l'échec lève `StorageUploadError`
+(le routeur renvoie `503`), et le fichier n'est plus écrit en local. L'ancien
+comportement reste accessible par opt-in explicite `STORAGE_ALLOW_LOCAL_FALLBACK=true`,
+journalisé en `WARNING` — il était jusqu'ici implicite et silencieux.
+
+Preuve (`tests/test_storage_fail_fast.py`, 6 tests) : le port est réellement fermé,
+sans mock. Backend `s3` ou `supabase` injoignable → `StorageUploadError` levée, répertoire
+local vide ; avec l'opt-in, retour au fichier local et avertissement journalisé ;
+l'ancien code ne fournissait même pas la classe d'erreur (import impossible) et
+écrivait silencieusement. Le message d'erreur ne contient ni le contenu ni le secret.
+
+### 6 quater.2 P2 — Aucun en-tête de durcissement HTTP, `Host` non filtré
+
+```
+$ grep -rn "nosniff|X-Frame-Options|Strict-Transport-Security|TrustedHost" app
+(aucun résultat)
+```
+
+`SecurityHeadersMiddleware` (`app/core/http_hardening.py`) ajoute sur toute réponse
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+`Cross-Origin-Resource-Policy: same-site` ; la CSP (`default-src 'none'; frame-ancestors 'none'`)
+est limitée aux chemins `/api`, et `Cache-Control: no-store` aux routes `/api/v1/auth`
+(réponses porteuses de jetons). HSTS n'est émis qu'en production **et** sur TLS réelle —
+`X-Forwarded-Proto` n'est cru que si `TRUST_PROXY_HEADERS=true`.
+
+`TrustedHostMiddleware` est branché dès que `ALLOWED_HOSTS` est renseigné (rejette un
+`Host` étranger avant CORS) ; en production sans `ALLOWED_HOSTS`, un avertissement
+structuré est journalisé plutôt qu'un blocage silencieux du déploiement.
+
+Preuve (`tests/test_http_hardening.py`, 10 tests) : l'ASGI est appelé directement, sans
+réseau ni base. Vérifie la présence des en-têtes, l'absence de CSP hors `/api`, HSTS
+uniquement en prod+TLS, l'ignorance de `X-Forwarded-Proto` quand le proxy n'est pas
+déclaré de confiance, `no-store` sur `/api/v1/auth/login`, la non-écrasement d'un
+en-tête déjà posé par le handler, et le rejet `400` d'un `Host` inconnu.
+
+### 6 quater.3 P2 — La couverture RLS n'était pas garantie pour les migrations futures
+
+`0013` durcit 39 tables **nommées à la main**. Une table ajoutée demain avec `agency_id`
+mais sans politique serait invisible pour l'audit et pour la CI.
+
+`tests/test_rls_migration_coverage.py` analyse les migrations sans base : il extrait
+toute table créée avec une colonne `agency_id`, puis exige `ENABLE` **et** `FORCE ROW
+LEVEL SECURITY` pour chacune, et vérifie qu'aucun `DROP POLICY` ne reste sans
+`CREATE POLICY` de remplacement. Preuve que la garde mord : l'ajout temporaire d'une
+table `scratch_tenant_probe (agency_id)` fait échouer deux tests en la nommant.
+
+Une seule table reste hors RLS, désormais documentée dans le test avec sa raison :
+`stripe_webhook_events`. Elle a une colonne `agency_id` mais aucune lecture applicative
+(seul un `INSERT ... ON CONFLICT DO NOTHING`), et son insertion précède le
+positionnement du contexte tenant dans la transaction. L'activer demande de poser
+`app.current_role = 'SERVICE'` en tête de `record_webhook_and_update_agency`, puis une
+vérification sur une base PostgreSQL réelle — impossible dans cet environnement
+(Docker et `postgresql` serveur indisponibles, pas de privilèges root). L'exemption
+expire automatiquement : un test échoue si la table disparaît ou si elle devient
+protégée.
+
+### 6 quater.4 Journalisation : aucune donnée personnelle (vérifié)
+
+Les 12 appels `logger.*` du backend ne contiennent que `agency_id`, `user_id`,
+compteurs, `path`, `status_code`, `duration_ms` et `request_id`. Aucun e-mail,
+téléphone, nom ou jeton. `StructuredObservabilityMiddleware` journalise le chemin
+sans query string ni corps de requête. Aucune correction nécessaire — point vérifié,
+pas supposé.
+
 ---
 
 ## 7. Risques résiduels (non corrigés, documentés)
 
-1. `ObjectStorageAdapter.put_bytes()` retombe sur le disque local si Supabase/S3 échoue, sans distinguer
-   prod et dev : un incident distant peut écrire un document sur un disque éphémère. Recommandation :
-   lever une erreur explicite en production (`ENVIRONMENT=production`).
-2. `monty-saas/frontend/tsconfig.tsbuildinfo` est versionné : chaque `tsc` produit un diff parasite.
-   Recommandation : `git rm --cached` + `.gitignore`.
+1. ~~`ObjectStorageAdapter.put_bytes()` retombe sur le disque local~~ — corrigé (vague 3).
+2. ~~`monty-saas/frontend/tsconfig.tsbuildinfo` versionné~~ — retiré du suivi + `.gitignore` (vague 3).
 3. Les tests Firestore (`firestore.test.js`) exigent l'émulateur Firebase (JDK + `firebase-tools`), absent
    de cet environnement : ils n'ont pas pu être rejoués ici. Recommandation : job CI dédié.
 4. Les sessions `SERVICE` (échappement RLS) sont limitées aux webhooks et à l'émission/vérification de
    pass RNIC. Toute nouvelle utilisation doit être revue en revue de code.
 5. Non couverts faute de moyens externes : parcours Stripe réels (clés live), vérification de jetons
    Firebase contre les serveurs Google, tests UI Android/iOS.
+6. `stripe_webhook_events` reste sans RLS (voir 6 quater.3) : aucune lecture applicative aujourd'hui,
+   correction à livrer avec une vérification PostgreSQL réelle.
+7. Aucune liste de révocation de jeton (`jti`) : un changement de rôle n'invalide pas un jeton déjà
+   émis avant expiration de `JWT_TTL_MINUTES`.
 
 ---
 
@@ -219,10 +299,10 @@ d'APK passe désormais par `safe_file_name()` (`C:\temp\x.apk` → `x.apk`).
 
 ```
 $ python -m pytest -q
-128 passed, 4 skipped
+144 passed, 4 skipped
 
 $ ENVIRONMENT=development ENABLE_DEV_AUTH=true python -m unittest discover -s tests
-Ran 132 tests ... OK (skipped=4)
+Ran 148 tests ... OK (skipped=4)
 
 $ python -m compileall -q app tests
 (ok)

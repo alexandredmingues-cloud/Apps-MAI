@@ -4,9 +4,9 @@ Reprise prévue de la boucle AUDIT → DIAGNOSTIC → CORRECTION → TESTS → V
 Chaque entrée est vérifiée dans le code actuel (pas une hypothèse) et porte ses
 critères d'acceptation. Ordre = valeur décroissante.
 
-## P1 — à traiter en premier
+## P1 — traité (vague 3)
 
-### 1. `put_bytes()` retombe silencieusement sur le disque local
+### 1. ~~`put_bytes()` retombe silencieusement sur le disque local~~ — CORRIGÉ
 `app/core/storage.py` : si l'upload distant échoue, l'APK/document est écrit en
 local et la réponse reste 201. En production multi-répliques, le fichier est
 introuvable ailleurs et le volume local grossit sans plafond.
@@ -14,9 +14,9 @@ introuvable ailleurs et le volume local grossit sans plafond.
 - Critères : en environnement `production`, une erreur du backend distant doit
   lever (5xx explicite) au lieu d'écrire en local ; un test couvre les deux
   chemins.
-- Commande : `pytest tests/test_storage_failfast.py`
+- Commande : `pytest tests/test_storage_fail_fast.py` — 6 tests, verts.
 
-### 2. En-têtes de sécurité HTTP absents
+### 2. ~~En-têtes de sécurité HTTP absents~~ — CORRIGÉ
 `grep -rn "nosniff\|X-Frame-Options\|Strict-Transport-Security\|TrustedHost" monty-saas/backend/app`
 ne renvoie rien : aucune réponse n'expose `X-Content-Type-Options`,
 `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`, ni HSTS (pertinent dès
@@ -27,19 +27,20 @@ n'importe quel `Host`.
   piloté par `ALLOWED_HOSTS` (liste vide = désactivé hors production), test
   vérifiant la présence sur `/health` et sur une route authentifiée.
 
-### 3. Couverture RLS non gardée par un test générique
+### 3. ~~Couverture RLS non gardée par un test générique~~ — CORRIGÉ (garde statique)
 `scripts/verify_rls_postgres.sql` vérifie des tables nommées à la main. Une
 migration future qui ajoute une table avec `agency_id` sans politique repasserait
 inaperçue.
 
-- Critères : assertion dynamique — toute table portant une colonne `agency_id`
-  doit avoir `relrowsecurity` et `relforcerowsecurity` à vrai, sinon le script
-  échoue en nommant la table fautive.
-- Commande : `psql "$DATABASE_URL" -f scripts/verify_rls_postgres.sql`
+- Livré : `tests/test_rls_migration_coverage.py` fait cette vérification sans base,
+  en lisant les migrations ; un test échoue en nommant toute table non couverte.
+  Reste à faire côté serveur : ajouter l'assertion équivalente dans
+  `scripts/verify_rls_postgres.sql` (nécessite un PostgreSQL réel).
+- Commande : `pytest tests/test_rls_migration_coverage.py`
 
-## P2 — dette et angles morts
+## P2 — dette et angles morts (partiellement traité)
 
-### 4. `dangerouslySetInnerHTML` sur JSON-LD
+### 4. ~~`dangerouslySetInnerHTML` sur JSON-LD~~ — CORRIGÉ
 Corrigé dans `actualites/[slug]/page.tsx` (échappement de `<`). Reste à vérifier
 qu'aucune autre page n'injecte de JSON dans le HTML lors de l'ajout de pages
 « annonces » dynamiques.
@@ -57,10 +58,10 @@ npm audit --omit=dev --audit-level=moderate
 - Critère : rapport daté dans `docs/`, plus Dependabot (`.github/dependabot.yml`)
   pour pip/npm/gradle avec `open-pull-requests-limit: 5`.
 
-### 6. `monty-saas/frontend/tsconfig.tsbuildinfo` versionné
+### 6. ~~`monty-saas/frontend/tsconfig.tsbuildinfo` versionné~~ — CORRIGÉ
 Bruit de diff à chaque `tsc`. `git rm --cached` + entrée `.gitignore`.
 
-### 7. Journalisation et PII (RGPD)
+### 7. ~~Journalisation et PII (RGPD)~~ — VÉRIFIÉ, aucun PII dans les 12 appels `logger.*`
 Vérifier qu'aucun `logger.*` ne reçoit e-mail, téléphone ou nom complet :
 `grep -rn "logger\.\(info\|warning\|error\)" app | grep -iE "email|phone|nom|adresse"`.
 Critère : les identifiants de corrélation (`agency_id`, `user_id`) sont loggés,

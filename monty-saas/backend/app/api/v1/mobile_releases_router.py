@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.api.v1.deps import get_db_session_factory, get_settings, require_permission
 from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
-from app.core.storage import ObjectStorageAdapter
+from app.core.storage import ObjectStorageAdapter, StorageUploadError
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.mobile_releases_service import MobileAppRelease, mobile_releases_service
 from app.domain.monty_ai_core import is_platform_admin
@@ -47,6 +47,21 @@ def _release_dto(rel: MobileAppRelease, *, storage: ObjectStorageAdapter | None 
     else:
         dto["storage_backend"] = "local"
     return dto
+
+
+def _store_apk_object(storage: ObjectStorageAdapter, *, object_key: str, raw_bytes: bytes) -> None:
+    """Un échec d'écriture distant doit être visible, pas remplacé par un fichier local orphelin."""
+    try:
+        storage.put_bytes(
+            object_key=object_key,
+            raw_bytes=raw_bytes,
+            content_type="application/vnd.android.package-archive",
+        )
+    except StorageUploadError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Stockage des APK indisponible : {exc}",
+        ) from exc
 
 
 def _assert_apk_size(size: int, settings: Settings) -> None:
@@ -206,11 +221,7 @@ async def admin_upload_mobile_apk(
 
     storage = ObjectStorageAdapter(settings)
     if storage.active_backend != "local":
-        storage.put_bytes(
-            object_key=f"apk/{rel.id}-{rel.file_name}",
-            raw_bytes=raw_bytes,
-            content_type="application/vnd.android.package-archive",
-        )
+        _store_apk_object(storage, object_key=f"apk/{rel.id}-{rel.file_name}", raw_bytes=raw_bytes)
     if sf is not None:
         rel = await PostgresV3OrchestratorRepository(sf).upsert_mobile_release(rel)
     return _release_dto(rel, storage=storage)
@@ -255,11 +266,7 @@ async def admin_upload_mobile_apk_binary(
 
     storage = ObjectStorageAdapter(settings)
     if storage.active_backend != "local":
-        storage.put_bytes(
-            object_key=f"apk/{rel.id}-{rel.file_name}",
-            raw_bytes=raw_bytes,
-            content_type="application/vnd.android.package-archive",
-        )
+        _store_apk_object(storage, object_key=f"apk/{rel.id}-{rel.file_name}", raw_bytes=raw_bytes)
     if sf is not None:
         rel = await PostgresV3OrchestratorRepository(sf).upsert_mobile_release(rel)
     return _release_dto(rel, storage=storage)

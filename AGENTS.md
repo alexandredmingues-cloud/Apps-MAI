@@ -52,6 +52,16 @@ gradle :app:testDebugUnitTest
 
 ## Invariants de sécurité à ne pas casser
 
+- `SecurityHeadersMiddleware` (`app/core/http_hardening.py`) enveloppe toutes les
+  réponses ; `ALLOWED_HOSTS` active `TrustedHostMiddleware`. Ne pas poser d'en-tête
+  à la main dans un handler : le middleware respecte un en-tête déjà présent.
+- Un échec d'écriture sur un backend objet distant lève `StorageUploadError` (503).
+  Ne pas réintroduire de repli local silencieux : `STORAGE_ALLOW_LOCAL_FALLBACK`
+  existe uniquement pour un poste de développement assumé.
+- `tests/test_rls_migration_coverage.py` échoue pour toute table portant
+  `agency_id` sans `ENABLE`/`FORCE ROW LEVEL SECURITY`. Ajouter une politique,
+  jamais une exemption silencieuse.
+
 - Toute route lisant des données d'agence passe par `get_current_tenant()` ;
   `agency_id` ne vient jamais du corps de la requête.
 - Les points d'entrée non authentifiés (`/auth/*`, `/team/invites/claim`) sont
