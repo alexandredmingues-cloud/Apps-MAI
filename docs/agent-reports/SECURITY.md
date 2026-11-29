@@ -304,6 +304,10 @@ Il inclut un helper `monty_is_service_role()` (basé sur `app.current_role='SERV
 des requêtes de vérification post-migration et une procédure de rollback d'urgence.
 **Aucune migration Alembic n'a été modifiée** (propriété BACKEND).
 
+> **Mise à jour 2026-11-29** : BACKEND a appliqué ces propositions dans
+> `0020_rls_service_policies` (`481e95c`). Re-audit **§14 : FAIL** — rôle runtime superuser,
+> helper `SERVICE` basé sur un GUC spoofable, écritures tenant-scopées non role/payment-scopées.
+
 Priorité BACKEND recommandée :
 1. `agency_memberships`, `agency_invites` : **`FORCE ROW LEVEL SECURITY`** (tables d'autorisation).
 2. `seller_pack_orders` : ajouter `agency_id`, backfiller depuis `seller_dossiers`
@@ -317,7 +321,10 @@ Priorité BACKEND recommandée :
 Le contexte RLS (`app/db/session.py`) est injecté par `set_config(..., local=true)` à partir
 d'un `TenantContext` construit depuis un JWT **signé et validé** (`deps.get_current_tenant`).
 Il n'est donc pas « signé » en tant que tel, mais son origine est authentifiée ; le risque
-résiduel est le contournement par propriétaire de table (d'où `FORCE`).
+résiduel n'est pas seulement le propriétaire de table (d'où `FORCE`) : **tout rôle pouvant
+exécuter du SQL peut poser les GUC `app.*`** (y compris `SERVICE`, `SUPER_ADMIN` et
+`current_agency_id`), et un rôle **superuser/BYPASSRLS** contourne RLS même avec `FORCE`.
+Voir le re-audit §14.
 
 ---
 
@@ -386,6 +393,8 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
 - `python -m unittest tests.test_security_hardening` : 26/26 OK.
 - Suite backend complète : 116 OK / 2 KO **préexistants** (APK) / 1 skip.
 - Revue P1 `e736179` : **FAIL**, puis re-audit `7a9a981` : **PASS** (5/5 critères).
+- RLS 0020 `481e95c` : **FAIL** (§14 : rôle runtime superuser, GUC `SERVICE` spoofable,
+  écritures tenant-scopées non role/payment-scopées, `create_invite` sans `can_assign_role`).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -474,14 +483,19 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   suivre : claim `staff` non plafonné par le rôle d'appartenance persisté, liaison par
   e-mail vérifié (pas UID), `exp` non obligatoire, duplication du helper de rôle
   (`router._resolve_firebase_role` vs `app/core/security.resolve_firebase_role`).
-- [x] **Blocage/périmètre — `PostgresAuthRepository`** (`app/db/postgres_repositories.py`) :
-  - `create_invite` doit appeler `can_assign_role(ctx.role, role)` (même règle que F3).
+- [x] **Blocage/périmètre — `PostgresAuthRepository`** (`app/db/postgres_repositories.py`) —
+  **confirmé sur `481e95c`** :
+  - `create_invite` ne contrôle toujours que `TEAM_MANAGE` + `role != SUPER_ADMIN`, **pas le
+    rang** : un `ADMIN` peut inviter un `DIRECTOR` (preuve §14). Doit appeler
+    `can_assign_role(ctx.role, role)` (même règle que F3) ; helper absent de la branche BACKEND.
   - `claim_invite` / RPC `monty_auth_claim_invite` doit exiger le mot de passe du compte
     existant (ou l'e-mail vérifié du destinataire) pour éviter la prise de contrôle (F4).
-- [x] **Blocage/périmètre — migrations RLS (BACKEND)** : voir §7 (tables sans RLS/FORCE,
-  notamment `agency_memberships`, `agency_invites`, `seller_pack_orders`,
-  `rnic_access_passes`, `stripe_webhook_events`). SECURITY propose les politiques, BACKEND
-  applique la migration.
+- [x] **RLS 0020 — FAIL (re-audit §14)** : couverture/FORCE/20 policies/downgrade OK, mais
+  (a) docker-compose utilise `monty` **superuser** → RLS contournée ; (b) `SERVICE` et les
+  autres GUC `app.*` sont spoofables par SQL ; (c) écritures tenant-scopées non
+  role/payment-scopées (BUYER peut créer une commande `PAID`/un pass `ACTIVE`, AGENT peut se
+  promouvoir `DIRECTOR`) ; (d) `create_invite` sans `can_assign_role` → ADMIN→DIRECTOR.
+  Corrections P0/P1 listées §14.
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
@@ -585,3 +599,160 @@ Ran 160 tests — OK (skipped=2)   # 2 skips = APK de production absent
 **PASS** sur les 5 critères du re-audit. Aucune correction bloquante restante pour BACKEND
 sur l'échange Firebase. Les résidus ci-dessus sont des améliorations de défense en
 profondeur, à arbitrer par Manus.
+
+---
+
+## 14. Re-audit RLS — migration `0020_rls_service_policies` (`481e95c`) — verdict FAIL
+
+**Commit audité** : `481e95cc2a354cdfedc74960b6effa3d03ea2ccc` sur
+`origin/agent/backend-api-storage` (parent `bfdf996`).
+**Méthode** : worktree détaché `/tmp/rls-audit`, PostgreSQL 17.12. Bases :
+`monty_test` (rôle `monty`, **superuser**, comme docker-compose) et base scratch
+`monty_rls_audit` owner `monty_owner` (NOSUPERUSER NOBYPASSRLS). Rôle applicatif test
+`monty_app` (NOLOGIN NOSUPERUSER NOBYPASSRLS), utilisé via `SET ROLE`.
+Aucune modification de la branche BACKEND.
+
+### Verdict par point
+
+| # | Point | Verdict | Preuve |
+|---|---|---|---|
+| 1 | Couverture : 5 tables ENABLE+FORCE, 4 policies/table, WITH CHECK, pas de `USING (true)` | ❌ **FAIL (partiel)** | Couverture OK (20 policies, 10 `WITH CHECK`, aucun `USING (true)`), mais 4 tables ont des écritures **tenant-scopées sans contrôle de rôle/paiement** : BUYER insère une commande `PAID` (montant 0), BUYER insère un pass RNIC `ACTIVE` (0 €, +10 ans), AGENT se promeut `DIRECTOR`, AGENT insère une invitation `DIRECTOR`. |
+| 2 | `monty_is_service_role()` non spoofable | ❌ **FAIL** | Helper = `current_setting('app.current_role') = 'SERVICE'`. `monty_app` (NOSUPERUSER) pose le GUC et voit 2/2 invitations. Idem `SUPER_ADMIN` (2/2) et `agency_id` (B → 1/1). De plus docker-compose utilise `monty` **superuser** : sans GUC, 2/2 → RLS entièrement contournée. |
+| 3 | Élévation contrôlée (`0004` rejoué par `0020`) | ⚠️ **PASS partiel** | `set_config(..., true)` transaction-local, restauration de la valeur précédente, exception ⇒ rollback (donc reset). Vérifié : `lookup_login` restaure `AGENT`. Mais l'élévation repose sur le même GUC spoofable, et `create_invite` permet ADMIN→DIRECTOR (pas de `can_assign_role`). |
+| 4 | Qualité des tests (rôle non-superuser, mutation) | ⚠️ **PASS partiel** | 9/9 isolation + 3/3 RPC passent avec `SET ROLE monty_app` (NOSUPERUSER). Mutation manuelle : policy supprimée ⇒ fail-closed (les tests positifs échouent) ; policy permissive ⇒ les tests négatifs échouent. **Mais** aucun test de mutation automatisé, aucun garde sur le rôle runtime, et le test « service » valide le spoof au lieu de le refuser. |
+| 5 | Downgrade | ✅ **PASS** | `alembic downgrade 0015_harden_functions` sur base scratch non-superuser : exit 0 ; `monty_auth_lookup_login` et `monty_auth_claim_invite` fonctionnent encore ; état RLS restauré (`agency_invites`/`agency_memberships` ENABLE sans FORCE, autres désactivées, colonne `agency_id` et helper supprimés) ; re-upgrade head OK. |
+
+### Preuves — suite et tests
+
+```
+python -m unittest discover -s tests -v
+Ran 178 tests — OK (skipped=2)          # 2 skips = APK de production absent
+
+python -m unittest tests.test_postgres_migrations_integration.RlsTenantIsolationTests -v
+Ran 9 tests — OK
+
+python -m unittest tests.test_postgres_migrations_integration.AuthFunctionsUnderForceRlsTests -v
+Ran 3 tests — OK
+```
+
+### Preuves — contournement du rôle runtime (superuser)
+
+```
+# docker-compose : POSTGRES_USER=monty, DATABASE_URL=...monty...
+$ psql -U monty -d monty_test -c "SELECT count(*) FROM agency_invites;"
+2                          # aucune GUC, deux agences visibles
+
+# même base, rôle applicatif non-superuser
+SET ROLE monty_app; set_config('app.current_agency_id', agence_A); set_config('app.current_role','AGENT');
+SELECT count(*) FROM agency_invites;   -- 1
+```
+
+### Preuves — spoof des GUC (`monty_app`, NOSUPERUSER)
+
+```
+set_config('app.current_role','SERVICE',true)      -> 2 invitations visibles
+set_config('app.current_role','SUPER_ADMIN',true)  -> 2 invitations visibles
+set_config('app.current_agency_id', agence_B,true) -> 1 invitation visible (B)
+```
+
+### Preuves — écritures non contrôlées par le rôle
+
+Toutes exécutées en transaction puis `ROLLBACK`, rôle `monty_app` :
+
+```
+[A] BUYER, agence A : INSERT seller_pack_orders (status='PAID', amount_euro=0)
+    -> INSERT 0 1   (commande payée forgée)
+[B] BUYER, self     : INSERT rnic_access_passes (status='ACTIVE', amount_euro=0, +10 ans)
+    -> INSERT 0 1   (pass payant forgé)
+[C] AGENT, agence A : UPDATE agency_memberships SET role='DIRECTOR'
+    -> UPDATE 1     (promoted_role = DIRECTOR)
+[D] AGENT, agence A : INSERT agency_invites (role='DIRECTOR')
+    -> INSERT 0 1   (invitation DIRECTOR forgée)
+[E] ADMIN (repo)    : PostgresAuthRepository.create_invite(..., role=DIRECTOR)
+    -> created_invite_role = MontyRole.DIRECTOR ; ligne DB role=DIRECTOR
+```
+
+### Preuves — mutation des policies
+
+```
+policy SELECT supprimée          -> 0 ligne (fail-closed ; les tests positifs échouent)
+policy SELECT remplacée par true -> 2 lignes (le test négatif échoue)
+policy INSERT remplacée par ALL USING(true) WITH CHECK(true)
+                                 -> insertion cross-agence acceptée (le test négatif échoue)
+```
+
+### Preuves — downgrade (base scratch `monty_owner`, NOSUPERUSER)
+
+```
+$ alembic downgrade 0015_harden_functions
+DOWN_EXIT=0
+lookup_login  -> 1 ligne (DIRECTOR)
+claim_invite  -> 1 ligne (AGENT)
+RLS: agency_invites/memberships ENABLE sans FORCE ; seller/rnic/stripe DISABLE
+     seller_pack_orders.agency_id supprimée ; monty_is_service_role() supprimée
+$ alembic upgrade head
+REUP_EXIT=0 ; FORCE RLS rétablie sur les 5 tables ; lookup_login OK
+```
+
+### Corrections requises pour BACKEND
+
+**P0 — bloquant**
+1. **Rôle runtime non-superuser** : créer `monty_app` (NOSUPERUSER NOBYPASSRLS), lui donner
+   les privilèges DML, et l'utiliser dans `DATABASE_URL` pour `backend` et `worker`
+   (`docker-compose.yml`, `render.yaml`/secrets). Garder `monty`/`monty_owner` pour les
+   migrations. Ajouter un **garde au démarrage** : si `rolsuper` ou `rolbypassrls` est vrai
+   en production, refuser de démarrer (ou log critique + alerte). Test/CI : vérifier que le
+   DSN runtime n'est pas superuser.
+2. **Helper `SERVICE` non spoofable** : ne plus lire `app.current_role`. Utiliser un rôle
+   PostgreSQL dédié `monty_service` (BYPASSRLS) avec un engine/pool séparé, et une policy
+   `current_user = 'monty_service'` (ou `pg_has_role(current_user, 'monty_service', 'MEMBER')`).
+   Garantir que `monty_app` n'est **pas** membre de `monty_service`. Alternative : contexte
+   signé (HMAC) vérifié par une fonction `SECURITY DEFINER`.
+3. **Élévation `SECURITY DEFINER`** : remplacer `set_config('app.current_role','SUPER_ADMIN')`
+   par des fonctions détenues par un rôle `BYPASSRLS` (`monty_auth`) et `GRANT EXECUTE` à
+   `monty_app` ; `REVOKE ALL ... FROM PUBLIC`. Le GUC `SUPER_ADMIN` ne doit plus être un
+   trust anchor.
+4. **`create_invite`** : appeler `can_assign_role(ctx.role, role)` (helper à ajouter dans
+   `app/core/rbac.py`) ; refuser ADMIN→DIRECTOR/ADMIN. Ajouter un test de non-régression.
+
+**P1 — durcissement**
+5. **Policies d'écriture** :
+   - `seller_pack_orders` : INSERT/UPDATE réservés au service/super-admin (ou au minimum
+     interdire `status IN ('PAID','FULFILLED')` aux rôles tenant).
+   - `rnic_access_passes` : INSERT/UPDATE réservés au service/super-admin ; SELECT self ;
+     DELETE service/super-admin.
+   - `agency_memberships` : INSERT/UPDATE/DELETE réservés DIRECTOR (ADMIN pour rôles
+     inférieurs), `role <> 'SUPER_ADMIN'`, ADMIN ne peut pas accorder DIRECTOR/ADMIN ;
+     ajouter `monty_role_rank()`.
+   - `agency_invites` : INSERT/UPDATE/DELETE réservés DIRECTOR/ADMIN avec contrôle de rang,
+     `role <> 'SUPER_ADMIN'`, ADMIN ne peut pas inviter DIRECTOR/ADMIN.
+6. **Tests** : ajouter les tests négatifs BUYER/AGENT (écritures ci-dessus), un test de
+   mutation automatisé (policy permissive ⇒ échec attendu), un test que
+   `SET app.current_role='SERVICE'` **n'ouvre plus** l'accès après le changement de rôle, et
+   un test que `monty_app` ne peut pas `SET ROLE monty_service`.
+7. **Privilèges** : `REVOKE` les privilèges par défaut de `PUBLIC` sur les tables ; créer
+   rôle/grants par script d'init ou migration dédiée (pas seulement dans les tests).
+
+> Ces corrections valent aussi pour `docs/security/RLS_PROPOSALS.sql` : les policies
+> d'écriture proposées étaient trop larges (mêmes chemins BUYER/AGENT).
+
+### Chiffrage du risque
+
+- **Critique (docker-compose / tout déploiement avec `monty`)** : RLS sans effet ; toute
+  requête applicative peut lire/écrire toutes les agences. CVSS ≈ 9.1
+  (AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:N) si un endpoint expose les données.
+- **Élevé (si injection SQL)** : spoof `SERVICE`/`SUPER_ADMIN`/`agency_id` ⇒ accès
+  cross-tenant aux 5 tables, escalade de privilèges (memberships/invites) et contournement
+  de paiement (orders/passes).
+- **Élevé (applicatif, sans injection)** : ADMIN→DIRECTOR via `create_invite` (pas de
+  `can_assign_role`) ⇒ `billing:manage`/`agency:manage`.
+- **Moyen** : policies d'écriture trop larges (défense en profondeur ; les chemins actuels
+  passent surtout par service/webhooks, mais tout nouvel endpoint ou injection les expose).
+- **Faible/Moyen** : absence de test de mutation automatisé et de garde runtime.
+
+### Conclusion
+
+**FAIL.** La migration est une bonne base structurelle (couverture, FORCE, 20 policies,
+downgrade et tests d'isolation réels), mais le trust anchor (`app.current_role`) est
+spoofable, le rôle runtime de docker-compose est superuser, et les écritures sensibles ne
+sont pas restreintes par rôle/paiement. Ces points doivent être corrigés avant merge.
