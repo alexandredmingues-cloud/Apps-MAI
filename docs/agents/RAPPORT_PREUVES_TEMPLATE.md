@@ -1,4 +1,7 @@
-# Rapport de preuves — INTEGRATION
+# Rapport de preuves — agent
+
+> Template canonique maintenu par INTEGRATION. Ne pas dupliquer dans les branches agent :
+> remplir ce fichier sous `docs/agent-reports/<AGENT>.md`.
 
 - Agent :
 - Branche :
