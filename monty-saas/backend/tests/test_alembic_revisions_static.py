@@ -443,6 +443,12 @@ class MigrationParentResolutionTests(unittest.TestCase):
             (pathlib.Path(tmp) / "0014_rls_hardening.py").write_text("", encoding="utf-8")
             self.assertEqual(self.module.resolve_down_revision(pathlib.Path(tmp)), "0014_rls_hardening")
 
+    def test_chains_after_apk_storage_chain_when_0013_and_0014_are_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "0013_rls_hardening_service_sessions.py").write_text("", encoding="utf-8")
+            (pathlib.Path(tmp) / "0014_mobile_release_object_key.py").write_text("", encoding="utf-8")
+            self.assertEqual(self.module.resolve_down_revision(pathlib.Path(tmp)), "0014_mobile_release_object_key")
+
     def test_module_parent_matches_this_tree(self) -> None:
         self.assertEqual(self.module.down_revision, self.module.resolve_down_revision(VERSIONS_DIR))
         self.assertEqual(self.module.down_revision, "0012_v3_seller_orders", "cette branche ne contient pas 0013/0014")

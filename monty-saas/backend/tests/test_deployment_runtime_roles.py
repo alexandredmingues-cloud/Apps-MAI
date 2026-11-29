@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import pathlib
 import unittest
+from unittest.mock import patch
+
+from app.core.config import load_settings
+from app.db.runtime_guard import UnsafeRuntimeRoleError, verify_runtime_role
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 COMPOSE = REPO_ROOT / "monty-saas" / "docker-compose.yml"
 RENDER = REPO_ROOT / "render.yaml"
 INIT_SCRIPT = REPO_ROOT / "monty-saas" / "backend" / "scripts" / "init_db_roles.sql"
+PREFLIGHT_SCRIPT = REPO_ROOT / "monty-saas" / "backend" / "scripts" / "preflight_db_roles.sql"
 
 
 class RuntimeRoleConfigurationTests(unittest.TestCase):
@@ -43,6 +50,23 @@ class RuntimeRoleConfigurationTests(unittest.TestCase):
         self.assertIn("REVOKE monty_service FROM monty_app", script)
         self.assertIn("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC", script)
         self.assertIn("MONTY_APP_PASSWORD", script)
+        self.assertIn("MONTY_SERVICE_PASSWORD", script)
+        self.assertNotIn("monty_app_dev_password", script)
+        self.assertNotIn("monty_service_dev_password", script)
+        self.assertIn("length(:'app_password') >= 32", script)
+        self.assertIn("length(:'service_password') >= 32", script)
+        self.assertIn("\\quit 1", script)
+
+    def test_preflight_rejects_privileged_or_unconfigured_service_roles(self) -> None:
+        preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("rolname = 'monty_service' AND rolcanlogin AND NOT rolsuper AND rolbypassrls AND rolpassword IS NOT NULL", preflight)
+        self.assertIn("rolname = 'monty_auth' AND NOT rolcanlogin AND NOT rolsuper AND rolbypassrls", preflight)
+
+    def test_production_without_database_url_fails_closed(self) -> None:
+        with patch.dict(os.environ, {"ENVIRONMENT": "production", "DATABASE_URL": ""}, clear=False):
+            settings = load_settings()
+            with self.assertRaises(UnsafeRuntimeRoleError):
+                asyncio.run(verify_runtime_role(settings))
 
 
 if __name__ == "__main__":
