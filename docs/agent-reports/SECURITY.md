@@ -308,8 +308,12 @@ des requêtes de vérification post-migration et une procédure de rollback d'ur
 > P0 de §14 mais **§15 FAIL** (codes d'invitation lisibles, rang GUC, upgrade conservant
 > `set_config`) ; `0022_rls_residual_fixes` (`e4f4127`) corrige les codes hachés/SELECT, le rang
 > rôle GUC, les RPC et les P1, mais le re-audit **§16 reste FAIL** : claim d'un compte existant →
-> JWT pour ce compte, e-mail optionnel, rang encore spoofable via `app.current_user_id`.
-> `RLS_PROPOSALS.sql` est superseded par 0021/0022.
+> JWT pour ce compte, e-mail optionnel, rang encore spoofable via `app.current_user_id` ;
+> `0023_signed_rls_context_port` (`7cda52f`) remplace les GUC par un jeton HMAC, bloque le
+> takeover, rend l'e-mail obligatoire, protège le secret et corrige le downgrade/DELETE, mais
+> le re-audit **§17 reste FAIL** : le rang n'est pas plafonné par le rôle signé (advisor AGENT +
+> membership DIRECTOR → rang 40 → invitation ADMIN). `RLS_PROPOSALS.sql` est superseded par
+> 0021/0022/0023.
 
 Priorité BACKEND recommandée :
 1. `agency_memberships`, `agency_invites` : **`FORCE ROW LEVEL SECURITY`** (tables d'autorisation).
@@ -402,6 +406,8 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
   rang encore basé sur `app.current_role`, upgrade 0020→0021 conservant `set_config`).
 - RLS 0022 `e4f4127` : **FAIL** (§16 : claim d'un compte existant → JWT pour ce compte,
   e-mail optionnel, rang encore spoofable via `app.current_user_id`).
+- RLS 0023 `7cda52f` : **FAIL** (§17 : rang non plafonné par le rôle signé — advisor AGENT +
+  membership DIRECTOR → rang 40 → invitation ADMIN ; takeover/e-mail/HMAC/downgrade OK).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -517,6 +523,11 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   (takeover) ; (b) `p_email` optionnel → claim sans e-mail ; (c) `monty_current_role_rank` lit
   `app.current_user_id` (spoof → rang 40, invitation ADMIN) ; (d) downgrade 0022 rend les
   invitations ouvertes non réclamables (docstring inexact). Corrections P0/P1 §16.
+- [x] **RLS 0023 — FAIL (re-audit §17)** : takeover bloqué (claim public compte existant refusé,
+  aucun JWT), e-mail obligatoire, contexte HMAC (GUC bruts ignorés, forgé/expiré/tamperé → 0,
+  secret illisible), downgrade 0022 hash, DELETE invitation DIRECTOR refusé à ADMIN, 0 GUC brut ;
+  mais `monty_current_role_rank()` n'applique pas le plafond du rôle signé : jeton signé AGENT +
+  membership DIRECTOR → rang 40, invitation ADMIN acceptée. Correction P0 §17 (`LEAST` + test).
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
@@ -1067,3 +1078,158 @@ RPC : register_agency=DIRECTOR ; lookup_login=1 ; claim_invite=AGENT ;
 sans `set_config`, P1 4-6) et les tests explicites passent, mais le flux de claim permet toujours
 un **account takeover** d'un compte existant et le rang reste spoofable via l'identité GUC ;
 l'e-mail est optionnel. Ces points doivent être corrigés avant merge.
+
+---
+
+## 17. Re-audit final RLS — migration `0023_signed_rls_context_port` (`7cda52f`) — verdict FAIL
+
+**Commit audité** : `7cda52fcda97a9a3c9c50b9c8d4c9b1ba3785c9a` sur
+`origin/agent/backend-api-storage` (parent `e4f4127`).
+**Méthode** : worktree détaché `/tmp/rls-audit4`, PostgreSQL 17.12. Base `monty_test`
+(head 0023, rôles réels) + base scratch `monty_rls_down4` (downgrade 0023→0022→0021)
++ base scratch `monty_rls_up4` (upgrade réel 0020→head). Rôle applicatif réel
+`monty_app`, service `monty_service`, auth `monty_auth`. Aucune modification de la
+branche BACKEND.
+
+### Verdict par point
+
+| # | Point | Verdict | Preuve |
+|---|---|---|---|
+| 1 | P0-1 account takeover | ✅ **PASS** | Claim public d'une invitation ADMIN/DIRECTOR pour `agent.b@test.fr` (compte existant de B) → `Ce compte existe déjà : authentifiez-vous…`, aucune appartenance créée, aucun JWT. Parcours légitime nouvel e-mail : compte créé, `jwt_sub` = nouvel utilisateur, `aid` = A, rôle = AGENT. |
+| 2 | P0-2 e-mail obligatoire | ✅ **PASS** | `p_email` sans défaut ; RPC 3 args → `UndefinedFunction` ; `ClaimInviteRequest.email` requis (Pydantic 422) ; repository/domain rejettent un e-mail vide ; `p_email` doit égaler `target_email`. |
+| 3 | P0-3 signed RLS context | ⚠️ **FAIL partiel** | Helpers lisent `monty_verified_rls_payload()` (HMAC-SHA256) ; GUC bruts ignorés ; forgé/expiré/tamperé → NULL/ANONYMOUS/rang 0 ; signé DIRECTOR → 40 ; secret illisible par `monty_app`. **Mais** le rang n'est **pas plafonné** par le rôle signé : jeton signé **AGENT** + membership **DIRECTOR** → rang **40**, invitation ADMIN acceptée (cap advisor contourné). |
+| 4 | P1-4 downgrade 0022 | ✅ **PASS** | 0023→0022 puis 0022→0021 : `claim_invite` lit toujours `invite_code_hash` ; claim d'une invitation ouverte par code → AGENT aux deux niveaux. |
+| 5 | P1-5 DELETE invitation DIRECTOR | ✅ **PASS** | ADMIN (rang 30) → `DELETE FROM agency_invites WHERE role='DIRECTOR'` : `DELETE 0`. |
+| 6 | Non-régression | ✅ **PASS** | 268 tests OK/2 skips ; 60/60 ciblés ; register agency/client, login, create_invite, claim(email), lead public, 5 RPC ; upgrade 0020→head sans `set_config`. |
+| 7 | Aucun GUC brut | ✅ **PASS** | 0 policy des 5 tables ne contient `app.current…` ; 0 helper (`monty_current_*`, `monty_is_super_admin`, `monty_current_role_rank`, `monty_role_rank_for_policy`) ne lit `app.current_*` ; seuls les GUC `app.rls_context_token` (jeton signé) et `app.current_*` injectés par l'attaquant sont ignorés. |
+
+### Preuves — tests
+
+```
+python -m unittest discover -s tests -v
+Ran 268 tests — OK (skipped=2)
+
+RoleRankSpoofingTests (9) + AccountTakeoverTests (3) + ClaimEmailRequiredTests (4)
++ RlsWriteHardeningTests (14) + RlsContextSecretGuardTests (1) + UpgradeFunctionBodyTests (2)
++ InviteCodeConfidentialityTests (9) + RlsReadIsolationTests (9)
++ AuthFunctionsOwnershipTests (5) + test_deployment_runtime_roles (5)
+Ran 60 tests — OK
+```
+
+### Preuves — takeover bloqué / parcours légitime
+
+```
+create_invite(DIRECTOR A, target=agent.b@test.fr, role=ADMIN)
+claim_invite(code, email=agent.b@test.fr) ->
+  Ce compte existe déjà : authentifiez-vous avant de réclamer cette invitation.
+  (aucune membership USER_B/agence A ; aucun JWT)
+
+create_invite(DIRECTOR A, target=new.final@test.fr, role=AGENT)
+claim_invite(code, email=new.final@test.fr) ->
+  user_id=nouveau, agency=A, role=AGENT
+  jwt_sub=nouveau, jwt_aid=A, jwt_role=AGENT
+```
+
+### Preuves — contexte signé
+
+```
+raw GUC app.current_user_id=<DIRECTOR> + jeton signé AGENT :
+  monty_current_user_id() = AGENT, monty_current_role() = AGENT, rang = 20
+  INSERT invitation ADMIN -> RLS violation
+
+jeton forgé (mauvais secret) / expiré / payload tamperé :
+  monty_current_user_id() = NULL, role = ANONYMOUS, rang = 0
+
+jeton signé DIRECTOR (membership DIRECTOR) : rang = 40
+jeton signé SUPER_ADMIN : rang = 100
+SELECT secret FROM monty_private.rls_context_secrets (monty_app) -> permission denied
+SELECT monty_set_rls_context_secret(...) (monty_app) -> permission denied
+```
+
+### Preuves — cap advisor contourné (P0)
+
+```
+jeton signé AGENT (sub=USER_A, aid=A) — USER_A a une membership DIRECTOR
+  monty_current_role() = AGENT
+  monty_role_rank_for_policy() = 40      # devrait être 20 (plafond rôle signé)
+  INSERT agency_invites (role='ADMIN') -> INSERT 0 1
+```
+
+Le test `test_advisor_member_is_capped_to_agent` vérifie le JWT (rôle AGENT, pas de
+`billing:manage`/`agency:manage`) mais **pas** le rang RLS. Le commentaire de
+`monty_current_role_rank()` dit « plafonnée par le rôle signé » ; l'implémentation
+utilise `GREATEST(membership, 100 si SUPER_ADMIN)` et n'applique aucun `LEAST`.
+
+### Preuves — downgrade 0022
+
+```
+0023 -> 0022 : claim('DOWN4-B', ..., email) -> AGENT (lecture invite_code_hash)
+0022 -> 0021 : claim('DOWN4-C', ...)       -> AGENT (lecture invite_code_hash)
+```
+
+### Preuves — upgrade 0020 → head
+
+```
+Base 0020 (481e95c) : 5 RPC body set_config = t
+Upgrade head (7cda52f) : 5 RPC owner=monty_auth, set_config = f, SUPER_ADMIN = f
+RPC : register_agency=DIRECTOR ; lookup_login=1 ; claim_invite=AGENT ;
+      register_client=BUYER ; submit_public_lead=lead_id
+Première tentative : `tuple concurrently updated` sur ALTER ROLE monty_app
+(un processus `unittest` concurrent tournait encore sur le cluster partagé) ;
+retry : exit 0 jusqu'à 0023.
+```
+
+### Résidus et corrections
+
+**P0 — bloquant**
+1. **Plafonner le rang par le rôle signé** :
+   ```sql
+   CASE WHEN monty_current_role() = 'SUPER_ADMIN' THEN 100
+        ELSE LEAST(
+          COALESCE((SELECT monty_role_rank(m.role) FROM agency_memberships m
+                    WHERE m.user_id = monty_current_user_id()
+                      AND m.agency_id = monty_current_agency_id()
+                      AND m.status = 'ACTIVE'
+                      AND upper(m.role) <> 'SUPER_ADMIN'), 0),
+          monty_role_rank(monty_current_role())
+        )
+   END
+   ```
+   Test : jeton signé AGENT + membership DIRECTOR → rang 20 ; invitation ADMIN refusée.
+   Les tests existants (`signed_director → 40`, `signed_super_admin → 100`) restent verts.
+
+**P1 — durcissement**
+2. **Claim d'un compte existant via l'API** : le RPC supporte un contexte signé dont
+   `sub` = compte, mais le repository public `claim_invite` utilise `self._sf()` sans
+   `set_rls_context` ; un utilisateur existant ne peut donc pas réclamer via l'endpoint
+   public. Ajouter un endpoint/repository authentifié (contexte signé du même `sub`) si
+   le produit veut ce parcours ; sinon documenter que l'ajout d'un compte existant passe
+   par un admin.
+3. **Provisionnement du secret** : `0023` crée `monty_private.rls_context_secrets` vide ;
+   `preflight_db_roles.sql` exige `monty_set_rls_context_secret(...)` en superuser et
+   vérifie que `monty_app` n'y a pas accès. `RLS_CONTEXT_SECRET` doit être identique au
+   secret DB ; un mismatch échoue fermé (0 ligne) mais n'est pas détecté au démarrage.
+4. **Concurrence des migrations** : `0021` fait des `ALTER ROLE` cluster-wide ; deux
+   migrations simultanées (ou un test suite concurrent) peuvent lever
+   `tuple concurrently updated`. Exécuter les migrations une seule fois (verrou
+   consultatif) ; le `startCommand` Render par instance peut courir.
+5. **Downgrade 0023** : restaure les helpers GUC bruts (état 0022) ; c'est attendu.
+   Le downgrade 0022 lit bien le hash (P1-4 corrigé).
+
+### Chiffrage du risque
+
+- **Élevé** : cap advisor contourné — un conseiller plafonné AGENT mais membership
+  DIRECTOR obtient le rang 40 via son jeton signé et peut insérer une invitation ADMIN
+  (puis la réclamer pour devenir ADMIN) par injection SQL ; l'API bloque l'endpoint
+  (AGENT sans `team:manage`), mais la RLS ne fait plus barrage.
+- **Moyen** : claim d'un compte existant via l'API non câblé (fonctionnel) ; provisionnement
+  du secret ; concurrence des migrations.
+- **Faible** : downgrade 0023 (GUC bruts restaurés, attendu).
+
+### Conclusion
+
+**FAIL.** 0023 corrige les P0 du §16 (takeover bloqué, e-mail obligatoire, contexte HMAC,
+secret protégé, downgrade hash, DELETE hiérarchique, aucun GUC brut) et les tests explicites
+passent, mais le rang n'est pas plafonné par le rôle signé : un advisor AGENT avec une
+membership DIRECTOR obtient le rang 40 et peut insérer une invitation ADMIN. Correction
+P0 d'une ligne + test ; ensuite PASS.

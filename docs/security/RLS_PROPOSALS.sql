@@ -1,17 +1,21 @@
 -- =============================================================================
--- STATUT : SUPERSEDED par `0021_rls_role_hardening` (b3672a1) puis
---          `0022_rls_residual_fixes` (e4f4127, branche agent/backend-api-storage).
---          Les policies durcies sont implémentées dans 0021/0022 :
+-- STATUT : SUPERSEDED par `0021_rls_role_hardening` (b3672a1), `0022_rls_residual_fixes`
+--          (e4f4127) puis `0023_signed_rls_context_port` (7cda52f, branche
+--          agent/backend-api-storage).
+--          Les policies durcies sont implémentées dans 0021/0022/0023 :
 --            * rôles monty_app / monty_service / monty_auth ;
 --            * monty_is_service_role() basé sur current_user (plus de GUC SERVICE) ;
---            * monty_current_role_rank() dérivé de agency_memberships (0022) ;
---            * invite_code_hash (sha256), invite_code effacé, SELECT restreint (0022) ;
+--            * contexte RLS signé HMAC (monty_verified_rls_payload, secret monty_private) ;
+--            * monty_current_role_rank() dérivé de agency_memberships + rôle signé ;
+--            * invite_code_hash (sha256), invite_code effacé, SELECT restreint, e-mail
+--              obligatoire, takeover d'un compte existant bloqué ;
 --            * écritures memberships/invites hiérarchiques, seller/rnic/stripe service-only ;
 --            * REVOKE PUBLIC + grants explicites.
 --          Ce fichier reste une référence historique : NE PAS l'appliquer sur une
---          base au niveau >= 0022.
---          Résidus connus (account takeover d'un compte existant, e-mail optionnel,
---          identité GUC) : voir docs/agent-reports/SECURITY.md §16.
+--          base au niveau >= 0023.
+--          Résidus connus (rang non plafonné par le rôle signé — advisor AGENT + membership
+--          DIRECTOR → rang 40 ; claim compte existant via API non câblé) : voir
+--          docs/agent-reports/SECURITY.md §17.
 -- =============================================================================
 -- MON-AGENT — Propositions RLS (SECURITY) — NE PAS EXÉCUTER TEL QUEL EN PROD
 -- =============================================================================
