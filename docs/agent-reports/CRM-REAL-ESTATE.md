@@ -7,7 +7,9 @@
 - Commits :
   - `0145adc` — `fix(crm): fiabiliser matching acquéreurs/biens et durcir services CRM`
   - `926528c` — `docs(crm): rapport de preuves CRM-REAL-ESTATE et PR prête`
-  - commit suivant — mise à jour du blocage PR dans ce rapport
+  - `5f8a193` — `docs(crm): préciser le blocage d'ouverture de PR (token absent)`
+  - `6ffdcb5` — `test(crm): scénarios bout en bout et isolation multi-agence`
+  - commit suivant — mise à jour de ce rapport (scénarios E2E, isolation, inventaire)
 
 ## 0. Cartographie des entités CRM (biens / mandats / acquéreurs / vendeurs)
 
@@ -53,24 +55,26 @@ Le maillon visites/offres n'est **pas** relié à `crm_contacts` (uniquement `bu
 
 ## 3. Modifications
 
-`git diff --stat origin/main...HEAD` (avant le commit de ce rapport) :
+`git diff --stat origin/main...HEAD` (avant le commit de mise à jour de ce rapport) :
 
 ```
  docs/agent-reports/.gitkeep                                                     |   0
- docs/agents/CHARTE_CRM-REAL-ESTATE.md                                           |  52 ++++++++++
- docs/agents/COORDINATION.md                                                     |  41 ++++++++
- docs/agents/RAPPORT_PREUVES_TEMPLATE.md                                         |  38 +++++++
+ docs/agent-reports/CRM-REAL-ESTATE.md                                           | 218 +++++++++++++++++
+ docs/agents/CHARTE_CRM-REAL-ESTATE.md                                           |  52 ++++++
+ docs/agents/COORDINATION.md                                                     |  41 +++++
+ docs/agents/RAPPORT_PREUVES_TEMPLATE.md                                         |  38 ++++
  monty-saas/backend/app/db/postgres_portfolio_leads_repository.py                |   9 +-
  monty-saas/backend/app/domain/crm_service.py                                    |   7 +
  monty-saas/backend/app/domain/marketplace_service.py                            |   4 +-
  monty-saas/backend/app/domain/portfolio_and_leads_service.py                    |  12 +-
  monty-saas/backend/app/domain/pre_etat_date.py                                  |  11 +-
  monty-saas/backend/app/domain/real_estate_engines.py                            | 181 +++++++++----
+ monty-saas/backend/tests/test_crm_e2e_and_tenant_isolation.py                   | 405 +++++++++++++++++++++++++++++
  monty-saas/backend/tests/test_phase2_crm_marketplace.py                         | 320 +++++++++++++++++++
  monty-saas/backend/tests/test_portfolio_and_public_leads.py                     |  61 +++-
  monty-saas/backend/tests/test_pre_etat_date_and_agents.py                       |  40 +++
  monty-saas/frontend/src/components/portfolio/PortfolioMatchingPipelinePanel.tsx |  31 +-
- 14 files changed, 733 insertions(+), 74 deletions(-)
+ 16 files changed, 1356 insertions(+), 74 deletions(-)
 ```
 
 Détail par défaut :
@@ -145,44 +149,88 @@ cd monty-saas/frontend && npx tsc --noEmit               # exit 0
 | Commande | Résultat | Nombre OK/KO |
 |---|---|---|
 | `cd monty-saas/backend && python -m unittest tests.test_phase2_crm_marketplace -v` | OK | 20 OK / 0 KO |
+| `cd monty-saas/backend && python -m unittest tests.test_crm_e2e_and_tenant_isolation -v` | OK | 7 OK / 0 KO |
 | `cd monty-saas/backend && python -m unittest tests.test_portfolio_and_public_leads tests.test_pre_etat_date_and_agents -v` | OK | 10 OK / 0 KO |
-| `cd monty-saas/backend && python -m unittest discover -s tests -v` | KO partiel préexistant | **108 OK / 2 KO / 1 skip** (111 tests) |
+| `cd monty-saas/backend && python -m unittest discover -s tests -v` | KO partiel préexistant | **115 OK / 2 KO / 1 skip** (118 tests) |
 | `cd monty-saas/frontend && npx tsc --noEmit` | OK | exit 0 |
 
 Les 2 KO restants sont **identiques à la baseline** et hors périmètre (`test_mobile_releases_and_apk`, fichiers FLUTTER).
 
-Nouveaux tests (17) :
+Nouveaux tests (24) :
 
 - `MatchingEdgeCaseTests` (10) : secteur vide/partiel, accents, typologie, critères essentiels, budget/prix manquants, minima non renseignés, cumul prix/surface/localisation/statut, bornes 12–99, DVF critère vide, durée crédit.
 - `CrmRgpdHardeningTests` (2) : date de rétention invalide, purge échanges/relances.
 - `MarketplaceEdgeCaseTests` (2) : prix max 0 strict, coordonnées GPS.
 - `PortfolioAndPublicLeadsTests.test_auto_match_does_not_use_property_as_buyer_criteria` (1).
 - `PreEtatDateProrataEdgeCasesTests` (2) : vente hors trimestre, trimestre inversé.
+- `CrmEndToEndScenarioTests` (2) et `MultiAgencyIsolationTests` (5) : voir §5.1 et §5.2.
+
+### 5.1 Scénarios métier de bout en bout
+
+Fichier : `monty-saas/backend/tests/test_crm_e2e_and_tenant_isolation.py::CrmEndToEndScenarioTests`.
+Commande : `python -m unittest tests.test_crm_e2e_and_tenant_isolation -v` → `Ran 7 tests … OK`.
+
+Scénario `test_full_buyer_journey_from_public_lead_to_notary_pre_etat` (données réalistes, agence `agency-a`) :
+
+| Étape | Action | Assertions prouvées |
+|---|---|---|
+| 1. Lead web | `submit_public_lead(BUYER_CONCIERGE, Lyon, 430 k€, horizon « Sous 3 mois », consentement RGPD)` | lead `NEW` rattaché à `agency-a`, `crm_contact_id` créé, téléphone masqué `[tél-masqué-rgpd]` dans les notes |
+| 1bis. Qualification | `qualify_lead` | score **90**, étape `RECHERCHE_ACTIVE` |
+| 2. Contact CRM | `list_contacts(role=BUYER, query=email)` | 1 contact, ville `Lyon`, budget `430000` |
+| 3. Mandat | `create_property(…, mandate=EXCLUSIF, 415 k€, Lyon 3e)` | mandat `EXCLUSIF`, agence `agency-a`, notification `BUYER_MATCH_FOUND` mentionnant « Claire Martin (82%) » |
+| 4. Matching | `compute_compatibility` avec critères réels (terrasse, tram, ≥ 60 m², 2 ch.) | score **99**, aucune alerte, tous les critères essentiels satisfaits |
+| 5. Visite | `create_visit` puis `update_visit_status(REALISEE, feedback)` | statut `PLANIFIEE` → `REALISEE`, compte rendu conservé |
+| 6. Offre | `create_transaction(OFFRE, 408 k€)` → `COMPROMIS` → `ACTE` | étapes successives, notifications `TRANSACTION_COMPROMIS` / `TRANSACTION_ACTE`, tâches auto « Pré-État Daté L.721-2 » et « acte définitif » |
+| 7. Pré-état daté | `compute_pre_etat_date` + `render_pre_etat_date_html` (tantièmes 410 + 12 / 10000, vente 15/05/2026) | `export_allowed=True`, quote-part **4,22 %**, prorata **44/91 j**, part vendeur 348,13 € + remboursement acquéreur 371,87 € = 720 €, fonds ALUR 940 €, HTML conforme L.721-2 |
+
+Scénario `test_marketplace_moderation_workflow_from_particulier_to_publication` :
+`publish_listing(PARTICULIER)` → `A_VERIFIER` (invisible en recherche) → `list_pending_moderation` → `moderate_listing(approve=True)` → `PUBLIEE` (visible dans `search_listings` Lyon, 60 min tram).
+
+### 5.2 Isolation multi-agence
+
+Fichier : `…::MultiAgencyIsolationTests`. Deux `TenantContext` `agency-a` / `agency-b` (DIRECTOR) + un AGENT A.
+
+| Test | Donnée créée par A | Vérification B | Exception attendue |
+|---|---|---|---|
+| `test_contacts_notes_and_exchanges_are_isolated` | contact CRM + notes + échanges | `list_contacts(B) == []` | `add_private_note`, `log_exchange`, `export_contact_rgpd` → `PermissionError` |
+| `test_properties_mandates_visits_and_transactions_are_isolated` | bien/mandat, visite, transaction | `list_properties/visits/transactions(B) == []` | `update_property` (prix et mandat), `create_visit`, `create_transaction`, `update_visit_status`, `update_transaction_stage` → `PermissionError` |
+| `test_public_leads_are_isolated` | lead public `agency-a` | `list_public_leads(B) == []` | `update_public_lead_status` → `PermissionError` |
+| `test_notifications_and_auto_tasks_are_isolated` | bien A → notification + tâche | `list_notifications(B) == []`, `list_auto_tasks(B) == []` | — |
+| `test_marketplace_moderation_is_isolated` | annonce particulier `agency-a` (`A_VERIFIER`) | `list_pending_moderation(B) == []` | `moderate_listing(B)` → `PermissionError` ; A approuve avec succès |
+
+Complément : `test_contacts_notes_and_exchanges_are_isolated` vérifie que `SUPER_ADMIN` voit bien les contacts inter-agences (seul rôle à déroger), et la RLS SQL est déjà couverte par `test_postgres_repository_rls_and_security_definer` / `test_migration_0008_enforces_rls_and_rgpd_consent`.
 
 ## 6. Audit fonctionnel des workflows (éléments absents / simulés / incohérents)
 
-Vérifié de bout en bout avec données de test (voir tests ci-dessus). Constats restants :
+Vérifié de bout en bout avec données de test (voir §5.1) et en isolation multi-agence (§5.2). Constats restants, **non corrigés** car hors périmètre ou relevant d'une décision produit :
 
-1. **Visites et offres non reliées aux contacts** : `PortfolioVisit.buyer_name` et `PortfolioTransaction.buyer_name` sont des chaînes libres, sans `contact_id`. Impossible de relier une visite à l'acquéreur CRM, donc pas d'historique visites dans la fiche contact ni de relance automatique fiable (`last_visit_days_ago` est un champ statique du seed).
+1. **Visites et offres non reliées aux contacts** : `PortfolioVisit.buyer_name` et `PortfolioTransaction.buyer_name` sont des chaînes libres, sans `contact_id`. Impossible de relier une visite à l'acquéreur CRM, donc pas d'historique visites dans la fiche contact ni de relance automatique fiable (`last_visit_days_ago` reste un champ statique du seed, jamais mis à jour par `update_visit_status`).
 2. **Pas de mise à jour/archivage d'un contact** : `crm_router` expose list/create/notes/échanges/relances/CSV/RGPD/leads/mots-clés, mais **aucun PATCH/DELETE contact**. Or le matching dépend de `city` et `budget_euro` : un conseiller ne peut pas corriger ces critères → matching figé sur les données de création. (Router hors périmètre : à arbitrer par Manus/BACKEND.)
-3. **Mandat = simple champ texte** (`EXCLUSIF`/`SIMPLE`) : pas d'entité mandat (dates de début/fin, commission, numéro, pièces). Le « mandat » n'est pas auditable ni expirable.
+3. **Mandat = simple champ texte** (`EXCLUSIF`/`SIMPLE`) : pas d'entité mandat (dates de début/fin, commission, numéro, pièces, avenants). Le mandat n'est ni auditable ni expirable.
 4. **Pas de Kanban réel** : le pipeline est une vue à onglets (Biens / Matching / Visites / Transactions). Aucun board drag-and-drop par étape commerciale, aucune notion de « stage prospect » côté contact. Les entrées « Vendeurs » / « Acquéreurs » du shell sont marquées « Phase 3 » (non implémentées).
-5. **Matching acquéreur global absent** : l'endpoint `/calculators/matching` score **un** bien contre **un** acquéreur ; pas d'endpoint « meilleurs biens pour ce contact » ni « meilleurs acquéreurs pour ce bien » côté API CRM (seules des notifications heuristiques). L'écran pipeline appelait le moteur avec les critères recopiés du bien (corrigé ici).
-6. **Portail particulier** : favoris et documents existent (`/portal/favorites`, `/portal/documents`) mais il n'y a pas de dépôt de pièces côté vendeur (upload) ni de suivi d'offre.
-7. **Multi-agence** : isolation OK par `TenantContext` + RLS ; l'auto-matching lit les contacts de l'agence courante uniquement (`list_contacts`).
+5. **Matching acquéreur global absent** : l'endpoint `/calculators/matching` score **un** bien contre **un** acquéreur ; pas d'endpoint « meilleurs biens pour ce contact » ni « meilleurs acquéreurs pour ce bien ». Seules des notifications heuristiques existent (désormais non circulaires).
+6. **Portail particulier partiel** : favoris et documents existent (`/portal/favorites`, `/portal/documents`) mais pas de dépôt de pièces côté vendeur (upload) ni de suivi d'offre.
+7. **Pré-état daté non persisté ni rattaché au dossier** : `compute_pre_etat_date` est un calcul pur (aucune table, aucun lien vers la transaction/le compromis). Le parcours E2E prouve le calcul et l'export HTML, pas un stockage.
+8. **Pas de déduplication des leads publics** : `submit_public_lead` crée systématiquement un nouveau contact CRM, même si l'e-mail existe déjà (contrairement à l'import CSV qui déduplique). Risque de doublons contacts.
+9. **Incohérence SUPER_ADMIN** : `CrmService.list_contacts` et `MarketplaceService.list_pending_moderation` dérogent à l'agence pour `SUPER_ADMIN`, mais `PortfolioAndLeadsService.list_properties/list_visits/list_transactions/list_public_leads` filtrent strictement sur `ctx.agency_id` → un super-admin ne voit pas le portefeuille des autres agences. À harmoniser.
+10. **Recherche marketplace `SECTOR_LIST` non bornée** : ce mode renvoie toutes les annonces du pays (`within_perimeter=True` par construction) sans filtre ville/région ; seul `RADIUS_KM`/`TRAVEL_TIME` borne réellement.
+11. **Géocodage de secours silencieux** : `_resolve_city_geo` retombe sur Lyon (FR) / Lisbonne (PT) quand la ville est inconnue, sans signaler l'approximation → distances affichées potentiellement trompeuses.
+12. **`CrmContact.budget_euro` sur les vendeurs** : le champ est renseigné pour les contacts `SELLER` (seed 540 k€) alors qu'il n'a de sens que pour un acquéreur ; sémantique ambiguë pour les écrans.
 
 ## 7. Risques et limites
 
 - Le score de compatibilité a changé de sémantique (moins de bonus automatiques) : les seuils consommateurs `>= 65` restent cohérents, mais un acquéreur sans ville ou sans budget n'est plus jamais « compatible » côté portefeuille — comportement volontaire, à valider produit.
 - `sector_matches` est volontairement simple (sous-chaîne + jetons ≥ 4 lettres). Pas de géocodage : « Croix-Rousse » ne matchera pas « Lyon » si le libellé ne contient pas la ville.
 - Le repository Postgres utilise toujours un seuil budgétaire à 90 % du prix (marge négociation/travaux) distinct du score domaine : harmonisation possible mais hors périmètre minimal.
+- Les scénarios de bout en bout sont exécutés sur les services domaine en mémoire (mêmes classes que l'API en fallback sans `DATABASE_URL`), pas sur une vraie base PostgreSQL : le parcours SQL/RLS reste couvert par les faux sessions existants.
+- Aucun test navigateur (Playwright) : l'écran CRM est validé par `tsc --noEmit` uniquement.
 - Les seeds démo restent en mémoire ; les tests d'intégration Postgres utilisent des faux sessions (pas de vraie base dans l'environnement).
 - Aucune migration Alembic modifiée (réservé BACKEND).
 - Les 2 échecs APK préexistants ne sont pas traités (ownership FLUTTER).
 
 ## 8. PR dédiée (titre + corps prêts)
 
-**Titre** : `fix(crm): fiabiliser le matching acquéreurs/biens et durcir CRM, marketplace, portefeuille et pré-état daté`
+**Titre** : `fix(crm): fiabiliser le matching acquéreurs/biens, durcir CRM/marketplace/portefeuille et ajouter scénarios E2E + isolation multi-agence`
 
 **Corps** :
 
@@ -201,18 +249,22 @@ Vérifié de bout en bout avec données de test (voir tests ci-dessus). Constats
 >
 > ## Tests
 > - `python -m unittest tests.test_phase2_crm_marketplace` → 20 OK
-> - `python -m unittest discover -s tests` → 108 OK, 2 KO préexistants APK (hors périmètre), 1 skip
+> - `python -m unittest tests.test_crm_e2e_and_tenant_isolation` → 7 OK (parcours lead → acte → pré-état daté, isolation agence A/B)
+> - `python -m unittest discover -s tests` → 115 OK, 2 KO préexistants APK (hors périmètre), 1 skip
 > - `npx tsc --noEmit` → OK
 >
 > ## Risques
-> Score plus strict (acquéreur sans ville/budget non « compatible »). Aucune migration, aucun changement `main`.
+> Score plus strict (acquéreur sans ville/budget non « compatible »). Aucune migration, aucun changement de `main`.
 
 ## 9. BLOCAGES POUR MANUS
 
 - [ ] Aucun blocage technique sur le périmètre autorisé.
-- [ ] **PR** : la branche est poussée (`926528c`), mais `GITHUB_TOKEN` est absent et `gh` n'est pas authentifié (`gh auth status` → not logged in) ; l'ouverture automatique de PR a échoué. **Action Manus** : ouvrir une PR **en brouillon** `agent/crm-real-estate` → `main` avec le titre/corps du §8.
+- [ ] **PR** : la branche est poussée (dernier commit code/tests `6ffdcb5`), mais `GITHUB_TOKEN` est absent et `gh` n'est pas authentifié (`gh auth status` → not logged in) ; l'ouverture automatique de PR a échoué. **Action Manus** : ouvrir une PR **en brouillon** `agent/crm-real-estate` → `main` avec le titre/corps du §8.
 - [ ] **Hors périmètre (à arbitrer)** :
   - ajouter `PATCH /crm/contacts/{id}` (édition budget/ville/typologie) — `app/api/v1/crm_router.py` appartient à BACKEND/INTEGRATION ;
   - lier visites et offres à `crm_contacts` (FK `contact_id`) — migration Alembic réservée BACKEND ;
   - endpoints de matching inversé (« biens pour un acquéreur », « acquéreurs pour un bien ») — API hors périmètre ;
-  - board Kanban pipeline et pages Vendeurs/Acquéreurs — front hors périmètre CRM strict.
+  - board Kanban pipeline et pages Vendeurs/Acquéreurs — front hors périmètre CRM strict ;
+  - déduplication des leads publics par e-mail (doublons CRM) ;
+  - harmoniser la visibilité `SUPER_ADMIN` entre CRM et portefeuille ;
+  - borner le mode marketplace `SECTOR_LIST` par ville/région.
