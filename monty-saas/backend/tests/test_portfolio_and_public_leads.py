@@ -13,7 +13,8 @@ if str(BACKEND_DIR) not in sys.path:
 from app.core.rbac import MontyRole, TenantContext  # noqa: E402
 from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository  # noqa: E402
 from app.domain.country_packs import CountryCode  # noqa: E402
-from app.domain.crm_service import CrmService  # noqa: E402
+from app.domain.crm_service import ContactRole, CrmService  # noqa: E402
+from app.domain.interconnections_service import InterconnectionsService  # noqa: E402
 from app.domain.portfolio_and_leads_service import (  # noqa: E402
     LeadKind,
     LeadStatus,
@@ -314,6 +315,64 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
             self.dir_a, lead_id=lead.id, status=LeadStatus.CONTACTED
         )
         self.assertEqual(updated.status, LeadStatus.CONTACTED)
+
+    def test_auto_match_does_not_use_property_as_buyer_criteria(self) -> None:
+        crm = CrmService()
+        inter = InterconnectionsService()
+        svc = PortfolioAndLeadsService(crm, inter)
+        director = TenantContext(user_id="usr-test", agency_id="agency-test", role=MontyRole.DIRECTOR)
+
+        # Acquéreur sans ville : non localisable, il ne doit jamais être annoncé comme "compatible".
+        crm.create_contact(
+            director,
+            full_name="Acquéreur Sans Ville",
+            email="sans.ville@exemple.fr",
+            role=ContactRole.BUYER,
+            city="",
+            budget_euro=500000,
+        )
+        unlocated_prop = svc.create_property(
+            director,
+            title="T3 Test Lyon",
+            sector="Lyon 3e",
+            price=400000,
+            surface=70,
+            bedrooms=2,
+        )
+        notifications = inter.list_notifications(director)
+        self.assertFalse(
+            any(
+                n.target_id == unlocated_prop.id and n.event_type == "BUYER_MATCH_FOUND"
+                for n in notifications
+            )
+        )
+        self.assertTrue(
+            any(n.target_id == unlocated_prop.id and n.event_type == "PROPERTY_CREATED" for n in notifications)
+        )
+
+        # Acquéreur localisé avec budget suffisant : le matching est bien détecté.
+        crm.create_contact(
+            director,
+            full_name="Acquéreur Lyon",
+            email="acheteur.lyon@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=430000,
+        )
+        located_prop = svc.create_property(
+            director,
+            title="T3 Test Lyon 6e",
+            sector="Lyon 6e",
+            price=405000,
+            surface=72,
+            bedrooms=2,
+        )
+        self.assertTrue(
+            any(
+                n.target_id == located_prop.id and n.event_type == "BUYER_MATCH_FOUND"
+                for n in inter.list_notifications(director)
+            )
+        )
 
     def test_postgres_repository_rls_and_security_definer(self) -> None:
         store = _FakeStore()

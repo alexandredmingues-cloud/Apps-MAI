@@ -19,6 +19,7 @@ from app.domain.portfolio_and_leads_service import (
     TransactionStage,
     VisitStatus,
 )
+from app.domain.real_estate_engines import sector_matches
 
 
 def _default_sql_text(sql: str) -> Any:
@@ -252,9 +253,7 @@ class PostgresPortfolioLeadsRepository:
             for br in buyer_rows:
                 b_budget = int(br.get("budget_max") or 0)
                 b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
+                if b_budget >= int(prop.price * 0.90) and sector_matches(prop.sector, [b_sector]):
                     matched_labels.append(str(br["full_name"]))
             await session.execute(
                 self._text(
@@ -374,9 +373,7 @@ class PostgresPortfolioLeadsRepository:
             for br in buyer_rows:
                 b_budget = int(br.get("budget_max") or 0)
                 b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
+                if b_budget >= int(prop.price * 0.90) and sector_matches(prop.sector, [b_sector]):
                     matched_labels.append(str(br["full_name"]))
             await session.execute(
                 self._text(

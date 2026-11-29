@@ -222,6 +222,10 @@ class CrmService:
         safe_basis = InputSanitizer.sanitize_text(legal_basis, 100) or LEGAL_BASIS_CONSENT
         today = date.today().isoformat()
         ret = retention_until or compute_retention_until(safe_basis).isoformat()
+        try:
+            date.fromisoformat(ret.strip()[:10])
+        except ValueError as exc:
+            raise ValueError("Date de conservation RGPD invalide (format attendu AAAA-MM-JJ).") from exc
 
         contact = CrmContact(
             id=f"cnt-{uuid.uuid4().hex[:10]}",
@@ -430,5 +434,8 @@ class CrmService:
                     is_anonymized=True,
                 )
                 self._private_notes.pop(cid, None)
+                self._exchanges.pop(cid, None)
+                for task_id in [tid for tid, t in self._tasks.items() if t.contact_id == cid]:
+                    self._tasks.pop(task_id, None)
                 purged_count += 1
         return purged_count

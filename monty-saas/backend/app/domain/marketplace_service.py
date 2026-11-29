@@ -251,7 +251,7 @@ class MarketplaceService:
                 continue
             if publisher_type and item.publisher_type != publisher_type:
                 continue
-            if max_price_euro and item.price_euro > max_price_euro:
+            if max_price_euro is not None and item.price_euro > max_price_euro:
                 continue
             if item.surface_m2 < min_surface_m2:
                 continue
@@ -319,6 +319,8 @@ class MarketplaceService:
         safe_desc = redact_direct_pii_for_ai(InputSanitizer.sanitize_text(description, 2000))
         if not safe_title or price_euro < 10_000 or surface_m2 < 9:
             raise ValueError("Titre, prix (>= 10 000 €) et surface (>= 9 m²) obligatoires.")
+        if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+            raise ValueError("Coordonnées GPS invalides (latitude -90..90, longitude -180..180).")
 
         # Règle V2 : toute annonce Particulier (ou rôle vendeur/acquéreur) passe en file de modération A_VERIFIER
         if publisher_type == PublisherType.PARTICULIER or (

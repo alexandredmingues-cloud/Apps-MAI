@@ -107,6 +107,8 @@ def compute_pre_etat_date(inp: PreEtatDateInput) -> PreEtatDateResult:
     total_lot_tantiemes = sum(lot.tantiemes_generaux for lot in inp.lots)
     if total_lot_tantiemes <= 0 or total_lot_tantiemes > inp.total_tantiemes_copro:
         raise ValueError("La somme des tantièmes des lots doit être > 0 et ≤ au total de la copropriété.")
+    if inp.quarter_end_date < inp.quarter_start_date:
+        raise ValueError("La fin du trimestre doit être postérieure ou égale à son début.")
 
     share_ratio = total_lot_tantiemes / float(inp.total_tantiemes_copro)
     share_pct = round(share_ratio * 100.0, 4)
@@ -114,10 +116,11 @@ def compute_pre_etat_date(inp: PreEtatDateInput) -> PreEtatDateResult:
     annual_lot_charges = round(inp.annual_budget_copro_euro * share_ratio, 2)
     quarterly_lot_charges = round(annual_lot_charges / 4.0, 2)
 
-    q_total_days = max(1, (inp.quarter_end_date - inp.quarter_start_date).days + 1)
-    clamped_sale = min(max(inp.sale_date, inp.quarter_start_date), inp.quarter_end_date)
-    seller_days = max(0, min(q_total_days, (clamped_sale - inp.quarter_start_date).days))
-    buyer_days = max(0, q_total_days - seller_days)
+    q_total_days = (inp.quarter_end_date - inp.quarter_start_date).days + 1
+    # Prorata : jours détenus par le vendeur = écart non écrêté à la date de vente, borné au trimestre.
+    # Une vente postérieure au trimestre doit laisser 0 jour à l'acquéreur (et non 1 par écrêtage).
+    seller_days = max(0, min(q_total_days, (inp.sale_date - inp.quarter_start_date).days))
+    buyer_days = q_total_days - seller_days
 
     quarter_basis = inp.current_quarter_called_euro if inp.current_quarter_called_euro > 0 else quarterly_lot_charges
     seller_q_share = round(quarter_basis * (seller_days / float(q_total_days)), 2)

@@ -121,6 +121,8 @@ export function PortfolioMatchingPipelinePanel({
   const [buyerBudget, setBuyerBudget] = useState(440000);
   const [buyerMinSurface, setBuyerMinSurface] = useState(65);
   const [buyerMinRooms, setBuyerMinRooms] = useState(2);
+  const [buyerSectorsInput, setBuyerSectorsInput] = useState("Lyon");
+  const [buyerPropertyType, setBuyerPropertyType] = useState("");
   const [matchResult, setMatchResult] = useState<MatchingCalculationResult | null>(null);
 
   // Visites & Transactions
@@ -279,8 +281,11 @@ export function PortfolioMatchingPipelinePanel({
         bedrooms: selectedProp.bedrooms,
         dpe: selectedProp.dpe,
         buyer_budget_max: buyerBudget,
-        buyer_sectors: [selectedProp.sector],
-        buyer_property_type: selectedProp.property_type,
+        buyer_sectors: buyerSectorsInput
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        buyer_property_type: buyerPropertyType,
         buyer_min_surface: buyerMinSurface,
         buyer_min_rooms: buyerMinRooms,
         buyer_essential_criteria: ["DPE <= C"],
@@ -662,6 +667,28 @@ export function PortfolioMatchingPipelinePanel({
                 onChange={(e) => setBuyerMinRooms(Number(e.target.value) || 0)}
                 className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
               />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slateMuted">Secteurs recherchés (séparés par virgule)</span>
+              <input
+                type="text"
+                value={buyerSectorsInput}
+                onChange={(e) => setBuyerSectorsInput(e.target.value)}
+                placeholder="Lyon, Villeurbanne"
+                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
+              />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slateMuted">Typologie recherchée</span>
+              <select
+                value={buyerPropertyType}
+                onChange={(e) => setBuyerPropertyType(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
+              >
+                <option value="">Peu importe</option>
+                <option value="Appartement">Appartement</option>
+                <option value="Maison">Maison</option>
+              </select>
             </label>
           </div>
           <button

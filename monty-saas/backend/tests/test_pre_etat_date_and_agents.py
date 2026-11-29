@@ -215,6 +215,46 @@ class PreEtatDateL7212Tests(unittest.TestCase):
         self.assertIn(PRE_ETAT_DOC_VERSION, render_pre_etat_date_html(dossier_8_validated, res_8_ok))
 
 
+class PreEtatDateProrataEdgeCasesTests(unittest.TestCase):
+    def _base(self, **overrides) -> PreEtatDateInput:
+        base = dict(
+            dossier_ref="DOS-PRORATA",
+            seller_name="Vendeur Test",
+            property_address="1 Rue du Test, 34000 Montpellier",
+            syndic_name="Syndic Test",
+            total_tantiemes_copro=1000,
+            lots=[CoproLotInput("1", "Appartement", 100)],
+            annual_budget_copro_euro=12000.0,
+            charges_n_minus_1_lot_euro=1200.0,
+            charges_n_minus_2_lot_euro=1150.0,
+            current_quarter_called_euro=300.0,
+        )
+        base.update(overrides)
+        return PreEtatDateInput(**base)
+
+    def test_sale_outside_quarter_keeps_prorata_bounds(self) -> None:
+        after_quarter = compute_pre_etat_date(self._base(sale_date=date(2026, 7, 15)))
+        self.assertEqual(after_quarter.prorata_days_seller, after_quarter.prorata_days_total_quarter)
+        self.assertEqual(after_quarter.buyer_quarter_reimbursement_euro, 0.0)
+
+        before_quarter = compute_pre_etat_date(self._base(sale_date=date(2026, 3, 1)))
+        self.assertEqual(before_quarter.prorata_days_seller, 0)
+        self.assertEqual(before_quarter.buyer_quarter_reimbursement_euro, 300.0)
+
+        on_last_day = compute_pre_etat_date(self._base(sale_date=date(2026, 6, 30)))
+        self.assertEqual(on_last_day.prorata_days_seller, on_last_day.prorata_days_total_quarter - 1)
+        self.assertEqual(on_last_day.prorata_days_seller + 1, 91)
+
+    def test_inverted_quarter_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            compute_pre_etat_date(
+                self._base(
+                    quarter_start_date=date(2026, 6, 30),
+                    quarter_end_date=date(2026, 4, 1),
+                )
+            )
+
+
 class AgentsGovernanceScoutWhatsAppTests(unittest.TestCase):
     def test_eleven_agents_non_regression_cache_pii_budget_and_kill_switch(self) -> None:
         self.assertEqual(len(AGENTS_CATALOG), 11)
