@@ -58,6 +58,12 @@ gradle :app:testDebugUnitTest
 - Un échec d'écriture sur un backend objet distant lève `StorageUploadError` (503).
   Ne pas réintroduire de repli local silencieux : `STORAGE_ALLOW_LOCAL_FALLBACK`
   existe uniquement pour un poste de développement assumé.
+- `build_download_plan()` est la seule décision de service d'un APK : métadonnées
+  PostgreSQL d'abord, `302` vers le bucket si le stockage est distant, fichier local
+  vérifié par SHA-256 sinon. Ne pas réintroduire de lecture directe de l'état mémoire
+  dans les routes de distribution.
+- `object_key` est une donnée persistée (`mobile_app_releases.object_key`) : ne pas la
+  recalculer à partir de `id` et `file_name` dans un handler.
 - `tests/test_rls_migration_coverage.py` échoue pour toute table portant
   `agency_id` sans `ENABLE`/`FORCE ROW LEVEL SECURITY`. Ajouter une politique,
   jamais une exemption silencieuse.

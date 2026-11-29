@@ -4,7 +4,7 @@ import base64
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import get_db_session_factory, get_settings, require_permission
@@ -12,13 +12,24 @@ from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
 from app.core.storage import ObjectStorageAdapter, StorageUploadError
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
-from app.domain.mobile_releases_service import MobileAppRelease, mobile_releases_service
+from app.domain.mobile_releases_service import (
+    ArtifactCorruptedError,
+    ArtifactUnavailableError,
+    MobileAppRelease,
+    build_download_plan,
+    mobile_releases_service,
+)
 from app.domain.monty_ai_core import is_platform_admin
 
 mobile_releases_router = APIRouter(tags=["Phase 28 — Distribution APK Mobile"])
 
 
-def _release_dto(rel: MobileAppRelease, *, storage: ObjectStorageAdapter | None = None) -> dict[str, Any]:
+def _release_dto(
+    rel: MobileAppRelease,
+    *,
+    storage: ObjectStorageAdapter | None = None,
+    include_object_key: bool = False,
+) -> dict[str, Any]:
     dto: dict[str, Any] = {
         "id": rel.id,
         "version_name": rel.version_name,
@@ -40,8 +51,11 @@ def _release_dto(rel: MobileAppRelease, *, storage: ObjectStorageAdapter | None 
         "updated_at": rel.updated_at,
         "download_path": f"/api/v1/mobile/releases/{rel.id}/download",
     }
+    if include_object_key:
+        dto["object_key"] = rel.object_key
     if storage is not None and storage.active_backend != "local":
-        info = storage.issue_signed_url(object_key=f"apk/{rel.id}-{rel.file_name}", method="GET")
+        object_key = rel.object_key or f"apk/{rel.id}-{rel.file_name}"
+        info = storage.issue_signed_url(object_key=object_key, method="GET")
         dto["storage_backend"] = info.backend
         dto["signed_download_url"] = info.signed_url
     else:
@@ -130,23 +144,44 @@ async def list_public_mobile_releases(
 @mobile_releases_router.get("/mobile/releases/{release_id}/download")
 async def download_mobile_apk(
     release_id: str,
+    settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
-) -> FileResponse:
+):
+    """Sert l'APK à partir des métadonnées persistées, pas de l'état mémoire du worker."""
+    storage = ObjectStorageAdapter(settings)
+    repo = PostgresV3OrchestratorRepository(sf) if sf is not None else None
+
+    rel = await repo.get_mobile_release(release_id) if repo is not None else None
+    if rel is None:
+        rel = mobile_releases_service.get_release(release_id)
+    if rel is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Version APK introuvable ou non publiée.",
+        )
+
     try:
-        rel, path = mobile_releases_service.resolve_download_file(release_id)
-    except ValueError as exc:
+        plan = build_download_plan(rel, storage=storage)
+    except ArtifactUnavailableError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    if sf is not None:
-        await PostgresV3OrchestratorRepository(sf).increment_mobile_download(release_id)
+    except ArtifactCorruptedError as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+
+    if repo is not None:
+        await repo.increment_mobile_download(release_id)
+
+    headers = {
+        "X-Checksum-SHA256": plan.sha256,
+        "X-App-Version": plan.version_name,
+        "Cache-Control": "no-store",
+    }
+    if plan.kind == "redirect":
+        return RedirectResponse(url=plan.url, status_code=status.HTTP_302_FOUND, headers=headers)
     return FileResponse(
-        path=str(path),
+        path=str(plan.path),
         media_type="application/vnd.android.package-archive",
-        filename=rel.file_name,
-        headers={
-            "X-Checksum-SHA256": rel.sha256,
-            "X-App-Version": rel.version_name,
-            "Cache-Control": "no-store",
-        },
+        filename=plan.file_name,
+        headers=headers,
     )
 
 
@@ -166,7 +201,7 @@ async def admin_list_mobile_releases(
     return {
         "count": len(items),
         "total_downloads": sum(r.download_count for r in items),
-        "releases": [_release_dto(r, storage=storage) for r in items],
+        "releases": [_release_dto(r, storage=storage, include_object_key=True) for r in items],
     }
 
 
@@ -201,9 +236,11 @@ async def admin_upload_mobile_apk(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Encodage base64 APK invalide.") from exc
     _assert_apk_size(len(raw_bytes), settings)
 
+    storage = ObjectStorageAdapter(settings)
     try:
         rel = mobile_releases_service.register_uploaded_apk(
             ctx,
+            persist_local=storage.active_backend == "local",
             raw_bytes=raw_bytes,
             file_name=body.file_name,
             version_name=body.version_name,
@@ -219,9 +256,8 @@ async def admin_upload_mobile_apk(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    storage = ObjectStorageAdapter(settings)
     if storage.active_backend != "local":
-        _store_apk_object(storage, object_key=f"apk/{rel.id}-{rel.file_name}", raw_bytes=raw_bytes)
+        _store_apk_object(storage, object_key=rel.object_key, raw_bytes=raw_bytes)
     if sf is not None:
         rel = await PostgresV3OrchestratorRepository(sf).upsert_mobile_release(rel)
     return _release_dto(rel, storage=storage)
@@ -247,9 +283,11 @@ async def admin_upload_mobile_apk_binary(
         _assert_apk_size(int(declared_length), settings)
     raw_bytes = await request.body()
     _assert_apk_size(len(raw_bytes), settings)
+    storage = ObjectStorageAdapter(settings)
     try:
         rel = mobile_releases_service.register_uploaded_apk(
             ctx,
+            persist_local=storage.active_backend == "local",
             raw_bytes=raw_bytes,
             file_name=file_name,
             version_name=version_name,
@@ -264,9 +302,8 @@ async def admin_upload_mobile_apk_binary(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    storage = ObjectStorageAdapter(settings)
     if storage.active_backend != "local":
-        _store_apk_object(storage, object_key=f"apk/{rel.id}-{rel.file_name}", raw_bytes=raw_bytes)
+        _store_apk_object(storage, object_key=rel.object_key, raw_bytes=raw_bytes)
     if sf is not None:
         rel = await PostgresV3OrchestratorRepository(sf).upsert_mobile_release(rel)
     return _release_dto(rel, storage=storage)
@@ -287,10 +324,16 @@ async def admin_update_mobile_release(
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     _require_platform_release_admin(ctx, settings)
+    repo = PostgresV3OrchestratorRepository(sf) if sf is not None else None
+    loaded = await repo.get_mobile_release(release_id) if repo is not None else None
+    if loaded is None:
+        loaded = mobile_releases_service.get_release(release_id)
+    if loaded is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Version mobile introuvable.")
     try:
-        rel = mobile_releases_service.admin_update_release(
+        rel = mobile_releases_service.apply_admin_update(
             ctx,
-            release_id=release_id,
+            loaded,
             is_published=body.is_published,
             is_recommended=body.is_recommended,
             release_notes=body.release_notes,
@@ -299,6 +342,6 @@ async def admin_update_mobile_release(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    if sf is not None:
-        rel = await PostgresV3OrchestratorRepository(sf).upsert_mobile_release(rel)
+    if repo is not None:
+        rel = await repo.upsert_mobile_release(rel)
     return _release_dto(rel, storage=ObjectStorageAdapter(settings))

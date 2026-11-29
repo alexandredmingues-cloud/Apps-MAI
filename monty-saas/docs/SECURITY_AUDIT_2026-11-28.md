@@ -306,6 +306,73 @@ format scrypt attendu et n'est calculée qu'une fois ; le message d'erreur reste
 « Identifiants invalides. » ; la voie PostgreSQL utilise bien le helper et n'appelle
 plus `verify_password` en direct.
 
+
+---
+
+## 10. LOT 1 — Chaîne APK : publication, redémarrage, téléchargement distant
+
+### 10.1 Défaut P1 confirmé — un APK publié devenait introuvable au redémarrage
+
+`download_mobile_apk` résolvait le fichier **uniquement** dans le service en mémoire
+(`MobileReleasesService._releases`). Les métadonnées étaient bien écrites dans
+`mobile_app_releases`, et `/mobile/releases/latest` les lisait depuis PostgreSQL — mais
+la route de téléchargement ne consultait jamais la base. Mesure avant correction, avec
+un bucket S3 réel (serveur HTTP local, aucun mock) :
+
+```
+upload: 201 backend: s3 objets bucket: 1
+copie locale écrite: ['rel-2e928ece-monty-7.7.apk']     <- disque éphémère du conteneur
+download avant redémarrage: 200                          <- servi depuis la copie locale
+download APRES redémarrage: 404 Version APK introuvable ou non publiée.
+```
+
+Deux défauts dans la même sortie : l'APK était dupliqué sur le disque local même avec
+un backend distant configuré, et l'objet réellement présent dans le bucket devenait
+inaccessible — donc introuvable pour toutes les autres répliques et après tout
+redéploiement.
+
+### 10.2 Correction
+
+- `register_uploaded_apk(..., persist_local=False)` quand un backend objet distant est
+  actif : plus aucune copie sur le disque du worker. Le bucket est la seule copie durable.
+- `build_download_plan()` (`app/domain/mobile_releases_service.py`) décide du service à
+  partir des **métadonnées** : URL pré-signée si le backend est distant, fichier local
+  sinon — avec contrôle du SHA-256 avant envoi (`ArtifactCorruptedError` → 500).
+- La route de téléchargement lit la version depuis PostgreSQL (`get_mobile_release`)
+  avant tout repli mémoire, puis incrémente le compteur de téléchargements.
+- `object_key` est désormais **persistée** (migration `0014`) au lieu d'être reconstruite
+  par concaténation à trois endroits ; les lignes existantes sont reprises par `UPDATE`.
+- `PATCH /admin/mobile/releases/{id}` fonctionne aussi après redémarrage (mise à jour
+  appliquée à la version chargée depuis PostgreSQL).
+
+Mesure après correction, même script :
+
+```
+upload: 201 backend: s3 objets bucket: 1
+copie locale écrite: []
+download avant redémarrage: 302                          <- redirection vers le bucket
+```
+
+### 10.3 Preuves
+
+`tests/test_apk_release_chain.py` (10 tests, sans base) : bucket HTTP réel, publication,
+`201` + objet reçu de SHA-256 identique, **aucun** fichier local, `302` vers le bucket,
+octets retéléchargés et hachés, `404` si l'objet est absent du bucket, `200` + SHA vérifié
+en stockage local, `500` si l'artefact local est corrompu.
+
+`tests/test_apk_release_chain_pg.py` (2 tests, PostgreSQL réel) : publication, redémarrage
+simulé (mémoire vidée, application reconstruite), version toujours annoncée depuis la
+base avec sa `object_key`, téléchargement `302` vers le bucket et SHA-256 identique,
+dépublication après redémarrage.
+
+**Limite assumée** : cet environnement n'a ni Docker ni serveur PostgreSQL (pas de
+privilèges root), donc les deux tests PostgreSQL sont *skipped* ici avec un message
+explicite. Ils s'exécutent dans le job CI `backend-postgres`, qui démarre un service
+`postgres:16`, applique `alembic upgrade head`, vérifie que la tête est
+`0014_mobile_release_object_key`, exécute `scripts/verify_rls_postgres.sql` sur une base
+réelle, puis lance les deux suites. La preuve « redémarrage » est donc produite par la CI,
+pas affirmée.
+
 ---
 
 ## 7. Risques résiduels (non corrigés, documentés)

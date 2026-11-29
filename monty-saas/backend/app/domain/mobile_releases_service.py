@@ -65,6 +65,73 @@ class MobileAppRelease:
     published_by: str
     created_at: str
     updated_at: str
+    object_key: str = ""
+
+
+class ArtifactUnavailableError(RuntimeError):
+    """APK absent du stockage distant et du disque local, ou version non publiée."""
+
+
+class ArtifactCorruptedError(RuntimeError):
+    """Le fichier servi ne correspond pas au SHA-256 enregistré en base."""
+
+
+@dataclass(frozen=True)
+class DownloadPlan:
+    kind: str  # "file" (flux local) | "redirect" (URL pré-signée)
+    sha256: str
+    file_name: str
+    version_name: str
+    path: pathlib.Path | None = None
+    url: str = ""
+
+
+def build_download_plan(rel: MobileAppRelease, *, storage, verify_checksum: bool = True) -> DownloadPlan:
+    """Décide comment servir un APK, à partir des métadonnées persistées.
+
+    Avant cette fonction, la route de téléchargement ne consultait que le service
+    en mémoire : après un redémarrage, la version restait listée depuis PostgreSQL
+    mais le téléchargement répondait 404.
+    """
+    if not rel.is_published or not rel.signature_verified:
+        raise ArtifactUnavailableError("Version APK introuvable ou non publiée.")
+
+    object_key = rel.object_key or f"apk/{rel.id}-{rel.file_name}"
+    if storage.active_backend != "local":
+        info = storage.issue_signed_url(object_key=object_key, method="GET")
+        if not info.signed_url:
+            raise ArtifactUnavailableError("URL de téléchargement indisponible pour cet APK.")
+        return DownloadPlan(
+            kind="redirect",
+            url=info.signed_url,
+            sha256=rel.sha256,
+            file_name=rel.file_name,
+            version_name=rel.version_name,
+        )
+
+    path = pathlib.Path(rel.storage_path) if rel.storage_path else None
+    if path is None or not path.is_file():
+        raise ArtifactUnavailableError("Fichier APK absent du stockage serveur.")
+    if verify_checksum:
+        digest = hashlib.sha256()
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != rel.sha256:
+            raise ArtifactCorruptedError("APK corrompu sur le stockage serveur (SHA-256 différent).")
+    return DownloadPlan(
+        kind="file",
+        path=path,
+        sha256=rel.sha256,
+        file_name=rel.file_name,
+        version_name=rel.version_name,
+    )
+
+
+def _artifact_present(rel: MobileAppRelease) -> bool:
+    if rel.object_key:
+        return True
+    return bool(rel.storage_path) and pathlib.Path(rel.storage_path).exists()
 
 
 class MobileReleasesService:
@@ -123,7 +190,7 @@ class MobileReleasesService:
     def get_latest_published(self) -> MobileAppRelease | None:
         published = [
             r for r in self._releases.values()
-            if r.is_published and r.signature_verified and pathlib.Path(r.storage_path).exists()
+            if r.is_published and r.signature_verified and _artifact_present(r)
         ]
         if not published:
             return None
@@ -135,7 +202,7 @@ class MobileReleasesService:
         return sorted(
             [
                 r for r in self._releases.values()
-                if r.is_published and r.signature_verified and pathlib.Path(r.storage_path).exists()
+                if r.is_published and r.signature_verified and _artifact_present(r)
             ],
             key=lambda r: (r.version_code, r.created_at),
             reverse=True,
@@ -159,7 +226,13 @@ class MobileReleasesService:
         release_notes: str = "",
         publish_now: bool = True,
         mark_recommended: bool = True,
+        persist_local: bool = True,
     ) -> MobileAppRelease:
+        """`persist_local=False` : le backend objet distant est la seule copie durable.
+
+        Écrire systématiquement sur le disque du conteneur laissait un fichier
+        éphémère que les autres répliques ne voyaient pas.
+        """
         if not ctx.has_permission(Permission.PLATFORM_ADMIN):
             raise PermissionError("Seul un administrateur plateforme peut publier un APK mobile global.")
 
@@ -176,8 +249,11 @@ class MobileReleasesService:
 
         sha = hashlib.sha256(raw_bytes).hexdigest()
         rel_id = f"rel-{uuid.uuid4().hex[:8]}"
-        dest = self._storage_dir / f"{rel_id}-{safe_name}"
-        dest.write_bytes(raw_bytes)
+        object_key = f"apk/{rel_id}-{safe_name}"
+        dest: pathlib.Path | None = None
+        if persist_local:
+            dest = self._storage_dir / f"{rel_id}-{safe_name}"
+            dest.write_bytes(raw_bytes)
         now = datetime.now(timezone.utc).isoformat()
 
         if mark_recommended and publish_now:
@@ -194,7 +270,8 @@ class MobileReleasesService:
             sha256=sha,
             file_size_bytes=len(raw_bytes),
             file_name=safe_name,
-            storage_path=str(dest),
+            storage_path=str(dest) if dest is not None else "",
+            object_key=object_key,
             release_notes=InputSanitizer.sanitize_text(release_notes, 1500) or "Mise à jour Monty Mobile.",
             signature_verified=True,
             is_published=bool(publish_now),
@@ -221,6 +298,26 @@ class MobileReleasesService:
         rel = self._releases.get(release_id)
         if rel is None:
             raise ValueError("Version mobile introuvable.")
+        return self.apply_admin_update(
+            ctx,
+            rel,
+            is_published=is_published,
+            is_recommended=is_recommended,
+            release_notes=release_notes,
+        )
+
+    def apply_admin_update(
+        self,
+        ctx: TenantContext,
+        rel: MobileAppRelease,
+        *,
+        is_published: bool | None = None,
+        is_recommended: bool | None = None,
+        release_notes: str | None = None,
+    ) -> MobileAppRelease:
+        """Applique une modification à une version déjà chargée (mémoire ou PostgreSQL)."""
+        if not ctx.has_permission(Permission.PLATFORM_ADMIN):
+            raise PermissionError("Accès réservé aux administrateurs plateforme (publication APK globale).")
         if is_published is not None:
             rel.is_published = bool(is_published)
             if not rel.is_published:
@@ -235,7 +332,11 @@ class MobileReleasesService:
         if release_notes is not None:
             rel.release_notes = InputSanitizer.sanitize_text(release_notes, 1500)
         rel.updated_at = datetime.now(timezone.utc).isoformat()
+        self._releases[rel.id] = rel
         return rel
+
+    def get_release(self, release_id: str) -> MobileAppRelease | None:
+        return self._releases.get(release_id)
 
     def resolve_download_file(self, release_id: str) -> tuple[MobileAppRelease, pathlib.Path]:
         rel = self._releases.get(release_id)
