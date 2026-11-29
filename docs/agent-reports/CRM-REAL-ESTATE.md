@@ -9,7 +9,7 @@
   - `926528c` — `docs(crm): rapport de preuves CRM-REAL-ESTATE et PR prête`
   - `5f8a193` — `docs(crm): préciser le blocage d'ouverture de PR (token absent)`
   - `6ffdcb5` — `test(crm): scénarios bout en bout et isolation multi-agence`
-  - commit suivant — mise à jour de ce rapport (scénarios E2E, isolation, inventaire)
+  - `fcfd6f2` — `docs(crm): preuves E2E, isolation multi-agence et inventaire à jour`
 
 ## 0. Cartographie des entités CRM (biens / mandats / acquéreurs / vendeurs)
 
