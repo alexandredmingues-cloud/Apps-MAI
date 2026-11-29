@@ -2,13 +2,17 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
+      # Rôle de migration/propriétaire uniquement : l'application ne s'y connecte pas.
       POSTGRES_USER: monty
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monty_dev_password}
       POSTGRES_DB: monty_saas
+      MONTY_APP_PASSWORD: ${MONTY_APP_PASSWORD:-monty_app_dev_password}
+      MONTY_SERVICE_PASSWORD: ${MONTY_SERVICE_PASSWORD:-monty_service_dev_password}
     ports:
       - "5432:5432"
     volumes:
       - monty_pg_data:/var/lib/postgresql/data
+      - ./backend/scripts/init_db_roles.sql:/docker-entrypoint-initdb.d/10_init_db_roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U monty -d monty_saas"]
       interval: 5s
@@ -32,7 +36,12 @@ services:
       - path: ./backend/.env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://monty:${POSTGRES_PASSWORD:-monty_dev_password}@postgres:5432/monty_saas
+      # Runtime applicatif : rôle dédié NOSUPERUSER NOBYPASSRLS (RLS effective).
+      DATABASE_URL: postgresql+asyncpg://monty_app:${MONTY_APP_PASSWORD:-monty_app_dev_password}@postgres:5432/monty_saas
+      # Pool service (webhooks Stripe, fulfillment) : rôle BYPASSRLS séparé.
+      SERVICE_DATABASE_URL: postgresql+asyncpg://monty_service:${MONTY_SERVICE_PASSWORD:-monty_service_dev_password}@postgres:5432/monty_saas
+      # Migrations : rôle propriétaire, jamais utilisé par l'API.
+      DATABASE_URL_SYNC: postgresql+psycopg://monty:${POSTGRES_PASSWORD:-monty_dev_password}@postgres:5432/monty_saas
       REDIS_URL: redis://redis:6379/0
       ALLOWED_ORIGINS: http://localhost:3000
     ports:
@@ -57,7 +66,8 @@ services:
       - path: ./backend/.env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://monty:${POSTGRES_PASSWORD:-monty_dev_password}@postgres:5432/monty_saas
+      DATABASE_URL: postgresql+asyncpg://monty_app:${MONTY_APP_PASSWORD:-monty_app_dev_password}@postgres:5432/monty_saas
+      SERVICE_DATABASE_URL: postgresql+asyncpg://monty_service:${MONTY_SERVICE_PASSWORD:-monty_service_dev_password}@postgres:5432/monty_saas
       REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:

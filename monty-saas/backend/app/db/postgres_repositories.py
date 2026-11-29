@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
 from app.core.rgpd import (
     LEGAL_BASIS_CONSENT,
     build_rgpd_portability_export,
@@ -24,7 +24,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.session import mark_service_session, tenant_db_session
+from app.db.session import get_service_session_factory, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
 from app.domain.country_packs import CountryCode, get_country_pack
 from app.domain.crm_service import (
@@ -337,6 +337,10 @@ class PostgresAuthRepository:
         ctx.require_permission(Permission.TEAM_MANAGE)
         if role == MontyRole.SUPER_ADMIN:
             raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        if not can_assign_role(ctx.role, role):
+            raise PermissionError(
+                f"Le rôle {ctx.role.value} ne peut pas attribuer le rôle {role.value}."
+            )
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120) or clean_email.split("@")[0]
         if "@" not in clean_email:
@@ -1435,10 +1439,10 @@ class PostgresBillingRepository:
         subscription_id: str,
     ) -> bool:
         plan = SAAS_PLANS.get(plan_code, SAAS_PLANS["AGENCY"])
-        async with self._sf() as session:
+        # Table sous FORCE RLS : le webhook écrit via le pool `SERVICE` (rôle PostgreSQL dédié).
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
             async with session.begin():
-                # Table sous FORCE RLS : le webhook écrit avec le rôle de service.
-                await mark_service_session(session)
                 inserted = (
                     await session.execute(
                         text(

@@ -1,0 +1,49 @@
+"""CI : les DSN de déploiement ne doivent pas utiliser un rôle privilégié (audit SECURITY §14)."""
+
+from __future__ import annotations
+
+import pathlib
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+COMPOSE = REPO_ROOT / "monty-saas" / "docker-compose.yml"
+RENDER = REPO_ROOT / "render.yaml"
+INIT_SCRIPT = REPO_ROOT / "monty-saas" / "backend" / "scripts" / "init_db_roles.sql"
+
+
+class RuntimeRoleConfigurationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.compose = COMPOSE.read_text(encoding="utf-8")
+        self.render = RENDER.read_text(encoding="utf-8")
+
+    def test_compose_runtime_uses_the_unprivileged_app_role(self) -> None:
+        self.assertIn("DATABASE_URL: postgresql+asyncpg://monty_app:", self.compose)
+        self.assertNotIn("DATABASE_URL: postgresql+asyncpg://monty:", self.compose)
+
+    def test_compose_worker_uses_the_unprivileged_app_role(self) -> None:
+        worker_block = self.compose[self.compose.index("  worker:") : self.compose.index("  frontend:")]
+        self.assertIn("DATABASE_URL: postgresql+asyncpg://monty_app:", worker_block)
+        self.assertIn("SERVICE_DATABASE_URL: postgresql+asyncpg://monty_service:", worker_block)
+
+    def test_compose_separates_migration_and_service_roles(self) -> None:
+        self.assertIn("DATABASE_URL_SYNC: postgresql+psycopg://monty:", self.compose)
+        self.assertIn("SERVICE_DATABASE_URL: postgresql+asyncpg://monty_service:", self.compose)
+        self.assertIn("init_db_roles.sql", self.compose)
+
+    def test_render_declares_the_three_connection_secrets(self) -> None:
+        for key in ("DATABASE_URL", "SERVICE_DATABASE_URL", "DATABASE_URL_SYNC"):
+            self.assertIn(f"- key: {key}", self.render)
+        self.assertIn('if [ -n "$DATABASE_URL_SYNC" ]', self.render)
+
+    def test_init_script_hardens_the_roles(self) -> None:
+        script = INIT_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("CREATE ROLE monty_app LOGIN NOSUPERUSER NOBYPASSRLS", script)
+        self.assertIn("CREATE ROLE monty_service LOGIN NOSUPERUSER BYPASSRLS", script)
+        self.assertIn("CREATE ROLE monty_auth NOLOGIN NOSUPERUSER BYPASSRLS", script)
+        self.assertIn("REVOKE monty_service FROM monty_app", script)
+        self.assertIn("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC", script)
+        self.assertIn("MONTY_APP_PASSWORD", script)
+
+
+if __name__ == "__main__":
+    unittest.main()

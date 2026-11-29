@@ -143,3 +143,34 @@ class TenantContext:
         if self.role in (MontyRole.DIRECTOR, MontyRole.ADMIN):
             return True
         return self.user_id == author_user_id
+
+
+ROLE_RANK: dict[MontyRole, int] = {
+    MontyRole.SUPER_ADMIN: 100,
+    MontyRole.DIRECTOR: 40,
+    MontyRole.ADMIN: 30,
+    MontyRole.AGENT: 20,
+    MontyRole.BUYER: 10,
+    MontyRole.SELLER: 10,
+    MontyRole.ASSISTANT: 10,
+}
+
+
+def role_rank(role: MontyRole | str) -> int:
+    """Rang hiérarchique d'un rôle (miroir SQL de `monty_role_rank()`)."""
+    try:
+        return ROLE_RANK[MontyRole(role)]
+    except ValueError:
+        return 0
+
+
+def can_assign_role(actor: MontyRole, target: MontyRole) -> bool:
+    """Un acteur ne peut attribuer qu'un rôle strictement inférieur au sien, jamais SUPER_ADMIN.
+
+    DIRECTOR (40) peut nommer ADMIN/AGENT/BUYER ; ADMIN (30) ne peut nommer que AGENT/BUYER.
+    """
+    if target == MontyRole.SUPER_ADMIN:
+        return False
+    if actor == MontyRole.SUPER_ADMIN:
+        return True
+    return role_rank(actor) > role_rank(target)

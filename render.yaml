@@ -5,7 +5,7 @@ services:
     rootDir: monty-saas/backend
     plan: starter
     buildCommand: pip install -r requirements.txt
-    startCommand: sh -c 'if [ -n "$DATABASE_URL" ]; then alembic upgrade head; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
+    startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ]; then alembic upgrade head; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
     healthCheckPath: /api/v1/health
     disk:
       name: monty-storage
@@ -22,7 +22,14 @@ services:
         generateValue: true
       - key: ALLOWED_ORIGINS
         value: https://apps-mai-1.onrender.com,https://monty-site.onrender.com
+      # Runtime : DSN du rôle monty_app (NOSUPERUSER NOBYPASSRLS) — jamais le rôle de migration.
       - key: DATABASE_URL
+        sync: false
+      # Pool service (webhooks/fulfillment) : DSN du rôle monty_service (BYPASSRLS).
+      - key: SERVICE_DATABASE_URL
+        sync: false
+      # Migrations uniquement : DSN du rôle propriétaire (CREATEROLE pour 0021).
+      - key: DATABASE_URL_SYNC
         sync: false
       - key: REDIS_URL
         sync: false

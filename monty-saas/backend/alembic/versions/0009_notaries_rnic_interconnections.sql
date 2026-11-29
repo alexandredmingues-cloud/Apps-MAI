@@ -235,7 +235,6 @@ CREATE OR REPLACE FUNCTION monty_submit_public_lead(
   created_at timestamptz
 ) AS $$
 DECLARE
-  v_previous_role text;
   v_agency_id uuid;
   v_user_id uuid;
   v_contact_id uuid;
@@ -246,9 +245,6 @@ DECLARE
   v_phone_last9 varchar(12);
   v_task_title varchar(200);
 BEGIN
-  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée du contexte.
-  v_previous_role := current_setting('app.current_role', true);
-  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
   IF p_rgpd_consent_granted IS NOT TRUE THEN
     RAISE EXCEPTION 'Consentement RGPD explicite obligatoire (Art. 6.1.a).';
   END IF;
@@ -343,7 +339,6 @@ BEGIN
   RETURNING id, public_inbound_leads.agency_id, public_inbound_leads.crm_contact_id, public_inbound_leads.created_at
   INTO v_lead_id, v_agency_id, v_contact_id, v_created_at;
 
-  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_lead_id, v_agency_id, v_contact_id, v_created_at;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
@@ -362,15 +357,11 @@ CREATE OR REPLACE FUNCTION monty_auth_register_client(
   role varchar(30)
 ) AS $$
 DECLARE
-  v_previous_role text;
   v_uid uuid;
   v_aid uuid;
   v_aname varchar(120);
   v_clean_role varchar(30);
 BEGIN
-  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée du contexte.
-  v_previous_role := current_setting('app.current_role', true);
-  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
   v_clean_role := upper(trim(COALESCE(p_role, 'BUYER')));
   IF v_clean_role NOT IN ('BUYER', 'SELLER') THEN
     RAISE EXCEPTION 'Rôle client autorisé uniquement : BUYER ou SELLER.';
@@ -399,7 +390,6 @@ BEGIN
   INSERT INTO agency_memberships (agency_id, user_id, role, status)
   VALUES (v_aid, v_uid, v_clean_role, 'ACTIVE');
 
-  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_uid, v_aid, v_aname, v_clean_role;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

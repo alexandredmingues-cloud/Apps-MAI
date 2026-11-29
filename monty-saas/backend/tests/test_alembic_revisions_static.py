@@ -112,7 +112,8 @@ class MigrationFunctionContractTests(unittest.TestCase):
             contact_insert = body[body.index("INSERT INTO crm_contacts") : body.index("RETURNING id INTO v_contact_id")]
             self.assertNotIn("\n        city,", contact_insert, f"{sql_file}: colonne crm_contacts.city inexistante")
 
-    def test_security_definer_functions_elevate_context_for_force_rls(self) -> None:
+    def test_security_definer_functions_do_not_trust_the_super_admin_guc(self) -> None:
+        """[P0-3] L'ancre de confiance est le propriétaire BYPASSRLS, pas `app.current_role`."""
         for sql_file, function_name in (
             ("0004_v2_crm_marketplace_sync.sql", "monty_auth_register_agency"),
             ("0004_v2_crm_marketplace_sync.sql", "monty_auth_lookup_login"),
@@ -121,8 +122,9 @@ class MigrationFunctionContractTests(unittest.TestCase):
             ("0009_notaries_rnic_interconnections.sql", "monty_submit_public_lead"),
         ):
             body = _function_sql(sql_file, function_name)
-            self.assertIn("set_config('app.current_role', 'SUPER_ADMIN', true)", body, function_name)
-            self.assertIn("COALESCE(v_previous_role, '')", body, function_name)
+            self.assertIn("SECURITY DEFINER", body, function_name)
+            self.assertNotIn("set_config('app.current_role'", body, function_name)
+            self.assertNotIn("v_previous_role", body, function_name)
 
     def test_0015_reapplies_all_hardened_functions(self) -> None:
         module = _load_module(VERSIONS_DIR / "0015_harden_auth_and_lead_functions.py")
@@ -153,7 +155,7 @@ class RlsServicePoliciesMigrationTests(unittest.TestCase):
         self.assertEqual(self.module.down_revision, "0015_harden_functions")
         extracted = self.module._extract_function("0004_v2_crm_marketplace_sync.sql", "monty_auth_lookup_login")
         self.assertTrue(extracted.endswith("$$ LANGUAGE plpgsql SECURITY DEFINER;"))
-        self.assertIn("set_config('app.current_role', 'SUPER_ADMIN', true)", extracted)
+        self.assertNotIn("set_config('app.current_role'", extracted)
 
     def test_forces_rls_on_every_target_table(self) -> None:
         for table in self.TABLES:
@@ -185,6 +187,83 @@ class RlsServicePoliciesMigrationTests(unittest.TestCase):
             self.assertIn(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY;", downgrade, table)
         self.assertIn("DROP FUNCTION IF EXISTS monty_is_service_role();", downgrade)
         self.assertIn("DROP COLUMN IF EXISTS agency_id", downgrade)
+
+
+class RlsRoleHardeningMigrationTests(unittest.TestCase):
+    """0021 : rôles dédiés, service non falsifiable, policies d'écriture hiérarchiques."""
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0021_rls_role_hardening.py")
+        self.sql = (VERSIONS_DIR / "0021_rls_role_hardening.sql").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_0020(self) -> None:
+        self.assertEqual(self.module.revision, "0021_rls_role_hardening")
+        self.assertEqual(self.module.down_revision, "0020_rls_service_policies")
+
+    def test_creates_the_three_dedicated_roles(self) -> None:
+        self.assertIn("CREATE ROLE monty_app LOGIN NOSUPERUSER NOBYPASSRLS", self.sql)
+        self.assertIn("CREATE ROLE monty_service LOGIN NOSUPERUSER BYPASSRLS", self.sql)
+        self.assertIn("CREATE ROLE monty_auth NOLOGIN NOSUPERUSER BYPASSRLS", self.sql)
+        self.assertIn("REVOKE monty_service FROM monty_app", self.sql)
+        self.assertIn("REVOKE monty_auth FROM monty_app", self.sql)
+
+    def test_service_helper_no_longer_reads_a_guc(self) -> None:
+        helper = self.sql[self.sql.index("FUNCTION monty_is_service_role()") : self.sql.index("monty_role_rank(p_role text)")]
+        self.assertIn("current_user = 'monty_service'", helper)
+        self.assertIn("pg_has_role", helper)
+        self.assertNotIn("current_setting", helper)
+
+    def test_role_rank_matches_the_python_scale(self) -> None:
+        for role, rank in (("DIRECTOR", 40), ("ADMIN", 30), ("AGENT", 20), ("BUYER", 10)):
+            self.assertIn(f"WHEN '{role}'", self.sql)
+        self.assertIn("WHEN 'SUPER_ADMIN' THEN 100", self.sql)
+        from app.core.rbac import MontyRole, role_rank
+
+        self.assertEqual(role_rank(MontyRole.DIRECTOR), 40)
+        self.assertEqual(role_rank(MontyRole.ADMIN), 30)
+
+    def test_sensitive_writes_are_service_only(self) -> None:
+        for table in ("seller_pack_orders", "rnic_access_passes", "stripe_webhook_events"):
+            insert_policy = self.sql[
+                self.sql.index(f"CREATE POLICY tenant_insert_{table} ON {table}") :
+            ]
+            insert_policy = insert_policy[: insert_policy.index(";")]
+            self.assertIn("monty_is_service_role()", insert_policy, table)
+            self.assertNotIn("monty_current_agency_id", insert_policy, table)
+
+    def test_memberships_and_invites_use_the_rank_helper(self) -> None:
+        for table in ("agency_memberships", "agency_invites"):
+            for command in ("insert", "update", "delete"):
+                marker = f"CREATE POLICY tenant_{command}_{table} ON {table}"
+                self.assertIn(marker, self.sql, f"{table}/{command}")
+        for command in ("insert", "update"):
+            block = self.sql[self.sql.index(f"CREATE POLICY tenant_{command}_agency_memberships") :]
+            block = block[: block.index(";")]
+            self.assertIn("monty_role_rank(monty_current_role()) > monty_role_rank(role)", block)
+            self.assertIn("upper(role) <> 'SUPER_ADMIN'", block)
+        self.assertIn("user_id <> monty_current_user_id()", self.sql)
+
+    def test_no_policy_trusts_the_super_admin_guc(self) -> None:
+        policies = self.sql[self.sql.index("-- 2. seller_pack_orders") : self.sql.index("-- 7. Privilèges")]
+        self.assertNotIn("monty_is_super_admin()", policies)
+
+    def test_public_privileges_are_revoked(self) -> None:
+        self.assertIn("REVOKE ALL ON SCHEMA public FROM PUBLIC", self.sql)
+        self.assertIn("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC", self.sql)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app", self.sql)
+
+    def test_auth_functions_are_reowned_and_execute_is_restricted(self) -> None:
+        self.assertIn("ALTER FUNCTION %s OWNER TO monty_auth", self.sql)
+        self.assertIn("REVOKE ALL ON FUNCTION %s FROM PUBLIC", self.sql)
+        self.assertIn("GRANT EXECUTE ON FUNCTION %s TO monty_app, monty_service", self.sql)
+
+    def test_downgrade_restores_0020_semantics_without_dropping_roles(self) -> None:
+        source = (VERSIONS_DIR / "0021_rls_role_hardening.py").read_text(encoding="utf-8")
+        downgrade = source[source.index("_DOWNGRADE_SQL"):]
+        self.assertIn("current_setting('app.current_role'", downgrade)
+        self.assertIn("DROP FUNCTION IF EXISTS monty_role_rank(text)", downgrade)
+        self.assertNotIn("DROP ROLE", downgrade)
+        self.assertNotIn("GRANT ALL ON ALL TABLES IN SCHEMA public TO PUBLIC", downgrade)
 
 
 class MigrationParentResolutionTests(unittest.TestCase):

@@ -68,6 +68,7 @@ class Settings:
     firebase_project_id: str = ""
     platform_admin_user_ids: tuple[str, ...] = ()
     local_llm_allow_private_hosts: bool = False
+    service_database_url: str = ""
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -109,6 +110,7 @@ def load_settings() -> Settings:
     return Settings(
         environment=env,
         database_url=os.environ.get("DATABASE_URL", "").strip(),
+        service_database_url=os.environ.get("SERVICE_DATABASE_URL", "").strip(),
         redis_url=os.environ.get("REDIS_URL", "").strip(),
         jwt_secret=os.environ.get("JWT_SECRET", "").strip(),
         jwt_ttl_minutes=int(os.environ.get("JWT_TTL_MINUTES", "60")),

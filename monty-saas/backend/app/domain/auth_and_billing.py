@@ -7,7 +7,7 @@ import secrets
 import uuid
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
 from app.core.security import (
     InputSanitizer,
     create_access_token,
@@ -320,6 +320,10 @@ class AuthService:
         ctx.require_permission(Permission.TEAM_MANAGE)
         if role == MontyRole.SUPER_ADMIN:
             raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        if not can_assign_role(ctx.role, role):
+            raise PermissionError(
+                f"Le rôle {ctx.role.value} ne peut pas attribuer le rôle {role.value}."
+            )
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120)
         if "@" not in clean_email:

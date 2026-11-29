@@ -39,7 +39,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0020_rls_service_policies"
+HEAD_REVISION = "0021_rls_role_hardening"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -438,38 +438,26 @@ class StripeWebhookContractTests(PostgresIntegrationBase):
         self.assertEqual(response.status_code, 400)
 
 
-class RlsTenantIsolationTests(PostgresIntegrationBase):
-    """RLS 0020 : isolation stricte, exception de service, échec fermé sans contexte tenant."""
+RLS_TABLES = (
+    "seller_pack_orders",
+    "agency_memberships",
+    "agency_invites",
+    "rnic_access_passes",
+    "stripe_webhook_events",
+)
+APP_ROLE = "monty_app"
+SERVICE_ROLE = "monty_service"
+AUTH_ROLE = "monty_auth"
 
-    APP_ROLE = "monty_app"
-    RLS_TABLES = (
-        "seller_pack_orders",
-        "agency_memberships",
-        "agency_invites",
-        "rnic_access_passes",
-        "stripe_webhook_events",
-    )
+
+class RlsHarness(PostgresIntegrationBase):
+    """Schéma migré + deux agences + données croisées + exécution sous rôle réel."""
 
     def setUp(self) -> None:
         super().setUp()
         self._alembic("upgrade", "head")
         self._seed_two_agencies()
         self._seed_cross_tenant_rows()
-        self._grant_app_role()
-
-    # --- helpers -----------------------------------------------------------
-    def _grant_app_role(self) -> None:
-        self._execute(
-            f"""
-            DO $$ BEGIN
-              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{self.APP_ROLE}') THEN
-                CREATE ROLE {self.APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
-              END IF;
-            END $$;
-            """
-        )
-        self._execute(f"GRANT USAGE ON SCHEMA public TO {self.APP_ROLE}")
-        self._execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {', '.join(self.RLS_TABLES)} TO {self.APP_ROLE}")
 
     def _seed_cross_tenant_rows(self) -> None:
         self._execute(
@@ -504,220 +492,527 @@ class RlsTenantIsolationTests(PostgresIntegrationBase):
             as_super_admin=True,
         )
 
-    def _tenant_connect(self):
-        conn = psycopg.connect(_psycopg_dsn())
-        cur = conn.cursor()
-        cur.execute(f"SET ROLE {self.APP_ROLE}")
-        return conn, cur
+    # --- exécution sous rôle réel ------------------------------------------
+    def _run_as(
+        self,
+        as_role: str,
+        sql: str,
+        params: dict | None = None,
+        *,
+        agency: str = "",
+        user: str = "",
+        role: str = "",
+        commit: bool = False,
+    ):
+        """Exécute sous `as_role` (session_user réel) et retourne (rows, rowcount).
 
-    def _tenant_count(self, table: str, *, agency: str = "", role: str = "AGENT", user: str = "") -> int:
-        conn, cur = self._tenant_connect()
-        try:
-            cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (agency,))
-            cur.execute("SELECT set_config('app.current_user_id', %s, true)", (user,))
-            cur.execute("SELECT set_config('app.current_role', %s, true)", (role,))
-            cur.execute(f"SELECT count(*) FROM {table}")
-            return int(cur.fetchone()[0])
-        finally:
-            conn.rollback()
-            conn.close()
+        `SET SESSION AUTHORIZATION` rend le contrôle de `SET ROLE` identique à une vraie
+        connexion : un rôle non membre ne peut pas usurper `monty_service`.
+        """
+        assert as_role in (APP_ROLE, SERVICE_ROLE), as_role
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(f"SET SESSION AUTHORIZATION {as_role}")
+                    cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (agency,))
+                    cur.execute("SELECT set_config('app.current_user_id', %s, true)", (user,))
+                    cur.execute("SELECT set_config('app.current_role', %s, true)", (role,))
+                    if params:
+                        cur.execute(sql, params)
+                    else:
+                        cur.execute(sql)
+                    rows = cur.fetchall() if cur.description is not None else []
+                    rowcount = cur.rowcount
+                if commit:
+                    conn.commit()
+                else:
+                    conn.rollback()
+                return rows, rowcount
+            finally:
+                conn.close()
 
-    def _tenant_insert(self, sql: str, params: dict) -> None:
-        conn, cur = self._tenant_connect()
-        try:
-            cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (AGENCY_A,))
-            cur.execute("SELECT set_config('app.current_role', 'AGENT', true)")
-            cur.execute(sql, params)
-            conn.commit()
-        finally:
-            conn.close()
+    def _count_as(self, table: str, *, agency: str = "", role: str = "", user: str = "") -> int:
+        rows, _ = self._run_as(
+            APP_ROLE, f"SELECT count(*) FROM {table}", agency=agency, role=role, user=user
+        )
+        return int(rows[0][0])
 
-    # --- tests -------------------------------------------------------------
+    def _denied_as(self, sql: str, params: dict, **kwargs) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(APP_ROLE, sql, params, **kwargs)
+
+
+class RlsReadIsolationTests(RlsHarness):
+    """Lecture : isolation inter-agences, acheteur nominatif, fail-closed sans contexte."""
+
     def test_force_rls_is_enabled_on_the_five_tables(self) -> None:
         rows = dict(
             (name, (enabled, forced))
             for name, enabled, forced in self._fetchall(
                 "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = ANY(%(t)s)",
-                {"t": list(self.RLS_TABLES)},
+                {"t": list(RLS_TABLES)},
             )
         )
-        self.assertEqual(set(rows), set(self.RLS_TABLES))
+        self.assertEqual(set(rows), set(RLS_TABLES))
         for table, (enabled, forced) in rows.items():
             self.assertTrue(enabled, f"{table}: RLS non activée")
             self.assertTrue(forced, f"{table}: FORCE RLS absente")
 
-    def test_each_table_has_one_policy_per_command_with_check(self) -> None:
+    def test_each_table_has_one_policy_per_command(self) -> None:
         rows = self._fetchall(
-            "SELECT tablename, cmd, with_check FROM pg_policies WHERE tablename = ANY(%(t)s)",
-            {"t": list(self.RLS_TABLES)},
+            "SELECT tablename, cmd FROM pg_policies WHERE tablename = ANY(%(t)s)", {"t": list(RLS_TABLES)}
         )
-        for table in self.RLS_TABLES:
-            cmds = {cmd for name, cmd, _ in rows if name == table}
+        for table in RLS_TABLES:
+            cmds = {cmd for name, cmd in rows if name == table}
             self.assertEqual(cmds, {"SELECT", "INSERT", "UPDATE", "DELETE"}, table)
-        for table, cmd, with_check in rows:
-            if cmd in ("INSERT", "UPDATE", "ALL"):
-                self.assertTrue(with_check, f"{table}/{cmd}: WITH CHECK absent")
+
+    def test_no_policy_uses_the_spoofable_super_admin_guc(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
+            "FROM pg_policies WHERE tablename = ANY(%(t)s)",
+            {"t": list(RLS_TABLES)},
+        )
+        for table, policy, expression in rows:
+            self.assertNotIn("monty_is_super_admin", expression, f"{table}/{policy}")
+            self.assertNotIn("USING (true)", expression, f"{table}/{policy}")
 
     def test_tenant_a_does_not_see_tenant_b_rows(self) -> None:
-        self.assertEqual(self._tenant_count("agency_memberships", agency=AGENCY_A), 1)
-        self.assertEqual(self._tenant_count("agency_invites", agency=AGENCY_A), 0)
-        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A), 0)
-        self.assertEqual(self._tenant_count("rnic_access_passes", agency=AGENCY_A), 0)
-        self.assertEqual(self._tenant_count("stripe_webhook_events", agency=AGENCY_A, role="DIRECTOR"), 0)
+        self.assertEqual(self._count_as("agency_memberships", agency=AGENCY_A, role="DIRECTOR"), 1)
+        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="DIRECTOR"), 0)
+        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="DIRECTOR"), 0)
+        self.assertEqual(self._count_as("rnic_access_passes", agency=AGENCY_A, role="DIRECTOR"), 0)
+        self.assertEqual(self._count_as("stripe_webhook_events", agency=AGENCY_A, role="DIRECTOR"), 0)
 
     def test_tenant_b_sees_its_own_rows(self) -> None:
-        self.assertEqual(self._tenant_count("agency_invites", agency=AGENCY_B), 1)
-        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_B), 1)
-        self.assertEqual(self._tenant_count("rnic_access_passes", agency=AGENCY_B, user=USER_B), 1)
+        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_B, role="AGENT"), 1)
+        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_B, role="AGENT"), 1)
+        self.assertEqual(self._count_as("rnic_access_passes", agency=AGENCY_B, role="AGENT", user=USER_B), 1)
 
     def test_buyer_reads_only_its_own_seller_pack_order(self) -> None:
-        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A, user=USER_B), 1)
-        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A, user=USER_A), 0)
-
-    def test_tenant_a_cannot_insert_rows_for_tenant_b(self) -> None:
-        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
-            self._tenant_insert(
-                """
-                INSERT INTO agency_invites (
-                    agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
-                ) VALUES (%(b)s, 'INV-FORGED', 'forged@test.fr', 'Forgé', 'DIRECTOR', %(ub)s, now() + interval '7 days')
-                """,
-                {"b": AGENCY_B, "ub": USER_B},
-            )
-
-    def test_service_role_can_write_webhook_events_and_seller_pack_orders(self) -> None:
-        conn, cur = self._tenant_connect()
-        try:
-            cur.execute("SELECT set_config('app.current_role', 'SERVICE', true)")
-            cur.execute(
-                "INSERT INTO stripe_webhook_events (event_id, event_type) VALUES ('evt-service-1', 'checkout.session.completed')"
-            )
-            cur.execute(
-                """
-                INSERT INTO seller_pack_orders (order_id, dossier_id, buyer_email, status)
-                VALUES ('ord-service-1', 'dos-s-1', 'acheteur@test.fr', 'PENDING_PAYMENT')
-                """
-            )
-            cur.execute("UPDATE seller_pack_orders SET status = 'PAID' WHERE order_id = 'ord-service-1'")
-            cur.execute("SELECT count(*) FROM seller_pack_orders WHERE order_id = 'ord-service-1' AND status = 'PAID'")
-            self.assertEqual(int(cur.fetchone()[0]), 1)
-            conn.commit()
-        finally:
-            conn.close()
-
-        self.assertEqual(
-            self._fetchall("SELECT status FROM seller_pack_orders WHERE order_id = 'ord-service-1'")[0][0], "PAID"
-        )
+        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="BUYER", user=USER_B), 1)
+        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="BUYER", user=USER_A), 0)
 
     def test_without_tenant_context_reads_return_nothing(self) -> None:
-        for table in self.RLS_TABLES:
-            self.assertEqual(self._tenant_count(table, agency="", role=""), 0, table)
-
-    def test_without_tenant_context_writes_are_refused(self) -> None:
-        conn, cur = self._tenant_connect()
-        try:
-            cur.execute("SELECT set_config('app.current_role', '', true)")
-            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
-                cur.execute(
-                    "INSERT INTO seller_pack_orders (order_id, dossier_id) VALUES ('ord-anon', 'dos-anon')"
-                )
-        finally:
-            conn.rollback()
-            conn.close()
+        for table in RLS_TABLES:
+            self.assertEqual(self._count_as(table, agency="", role=""), 0, table)
 
 
-class AuthFunctionsUnderForceRlsTests(PostgresIntegrationBase):
-    """Les RPC SECURITY DEFINER restent fonctionnelles sous FORCE RLS, même détenues
-    par un rôle non-superuser : c'est l'élévation de contexte qui les autorise."""
+class RlsWriteHardeningTests(RlsHarness):
+    """Preuves négatives SECURITY §14 [A]-[E] : toutes les écritures doivent être refusées."""
 
-    APP_ROLE = "monty_app"
+    def test_guc_service_does_not_open_anything(self) -> None:
+        # [P0-2] `app.current_role='SERVICE'` n'est plus une exception.
+        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SERVICE"), 0)
+        self.assertEqual(self._count_as("stripe_webhook_events", agency=AGENCY_A, role="SERVICE"), 0)
 
-    def setUp(self) -> None:
-        super().setUp()
-        self._alembic("upgrade", "head")
-        self._seed_two_agencies()
-        self._execute(
-            f"""
-            DO $$ BEGIN
-              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{self.APP_ROLE}') THEN
-                CREATE ROLE {self.APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
-              END IF;
-            END $$;
+    def test_guc_super_admin_does_not_open_anything(self) -> None:
+        # [P0-2/P0-3] `app.current_role='SUPER_ADMIN'` n'est plus une ancre de confiance.
+        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SUPER_ADMIN"), 0)
+        self.assertEqual(self._count_as("agency_memberships", agency="", role="SUPER_ADMIN"), 0)
+
+    def test_a_buyer_cannot_insert_a_paid_seller_pack_order(self) -> None:
+        # [A] BUYER, agence A : commande PAID à 0 €.
+        self._denied_as(
             """
+            INSERT INTO seller_pack_orders (order_id, dossier_id, buyer_email, amount_euro, status, agency_id)
+            VALUES ('ord-forged', 'dos-f', 'directeur.a@test.fr', 0, 'PAID', %(a)s)
+            """,
+            {"a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="BUYER",
         )
-        self._execute(f"GRANT USAGE ON SCHEMA public TO {self.APP_ROLE}")
-        self._execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {self.APP_ROLE}")
-        self._execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.APP_ROLE}")
+        self.assertEqual(
+            self._fetchall("SELECT count(*) FROM seller_pack_orders WHERE order_id = 'ord-forged'")[0][0], 0
+        )
 
-    def _run_rpc(self, sql: str, params: dict) -> list[tuple]:
-        conn = psycopg.connect(_psycopg_dsn())
-        try:
+    def test_b_buyer_cannot_insert_an_active_rnic_pass(self) -> None:
+        # [B] BUYER : pass RNIC ACTIVE à 0 €, +10 ans.
+        self._denied_as(
+            """
+            INSERT INTO rnic_access_passes (user_id, buyer_email, pass_token, stripe_session_id, amount_euro, status, expires_at)
+            VALUES (%(u)s, 'directeur.a@test.fr', 'pass-forged', 'cs_f', 0, 'ACTIVE', now() + interval '10 years')
+            """,
+            {"u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="BUYER",
+        )
+
+    def test_c_agent_cannot_promote_itself_to_director(self) -> None:
+        # [C] AGENT → DIRECTOR sur sa propre ligne : 0 ligne modifiée.
+        rows, rowcount = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="AGENT",
+        )
+        self.assertEqual(rowcount, 0)
+        role = self._fetchall("SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_A})[0][0]
+        self.assertEqual(role, "DIRECTOR")  # inchangé (seed DIRECTOR)
+        self.assertEqual(rows, [])
+
+    def test_d_agent_cannot_invite_a_director(self) -> None:
+        # [D] AGENT invite DIRECTOR : refusé par la policy.
+        self._denied_as(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'INV-FORGED', 'forged@test.fr', 'Forgé', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="AGENT",
+        )
+
+    def test_admin_cannot_invite_nor_promote_to_director(self) -> None:
+        self._denied_as(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'INV-ADMIN', 'admin@test.fr', 'Admin', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="ADMIN",
+        )
+        self._denied_as(
+            "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
+            {"u": USER_B},
+            agency=AGENCY_B,
+            user=USER_A,
+            role="ADMIN",
+        )
+
+    def test_director_can_invite_and_promote_lower_roles(self) -> None:
+        rows, rowcount = self._run_as(
+            APP_ROLE,
+            """
+            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'INV-OK', 'ok@test.fr', 'OK', 'AGENT', %(u)s, now() + interval '7 days')
+            RETURNING invite_code
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rowcount, 1)
+        self.assertEqual(rows[0][0], "INV-OK")
+
+        _, updated = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'AGENT' WHERE user_id = %(u)s",
+            {"u": USER_B},
+            agency=AGENCY_B,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(updated, 1)
+
+    def test_tenant_cannot_delete_a_seller_pack_order(self) -> None:
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "DELETE FROM seller_pack_orders WHERE order_id = 'ord-b-1'",
+            agency=AGENCY_B,
+            user=USER_B,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rowcount, 0)
+
+    def test_service_role_can_write_pack_order_and_webhook(self) -> None:
+        self._run_as(
+            SERVICE_ROLE,
+            "INSERT INTO stripe_webhook_events (event_id, event_type) VALUES ('evt-service-1', 'checkout.session.completed')",
+            commit=True,
+        )
+        self._run_as(
+            SERVICE_ROLE,
+            """
+            INSERT INTO seller_pack_orders (order_id, dossier_id, buyer_email, amount_euro, status)
+            VALUES ('ord-service-1', 'dos-s', 'acheteur@test.fr', 29, 'PAID')
+            """,
+            commit=True,
+        )
+        _, rowcount = self._run_as(
+            SERVICE_ROLE,
+            "UPDATE seller_pack_orders SET status = 'FULFILLED' WHERE order_id = 'ord-service-1'",
+            commit=True,
+        )
+        self.assertEqual(rowcount, 1)
+        self.assertEqual(
+            self._fetchall("SELECT status FROM seller_pack_orders WHERE order_id = 'ord-service-1'")[0][0],
+            "FULFILLED",
+        )
+
+
+class CreateInviteHierarchyTests(RlsHarness):
+    """[E] Preuve SECURITY : ADMIN ne peut pas créer d'invitation DIRECTOR via le repository."""
+
+    def test_admin_cannot_create_a_director_invite_via_repository(self) -> None:
+        from app.core.rbac import MontyRole, TenantContext
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+        admin_ctx = TenantContext(user_id=USER_A, agency_id=AGENCY_A, role=MontyRole.ADMIN)
+        for target in (MontyRole.DIRECTOR, MontyRole.ADMIN, MontyRole.SUPER_ADMIN):
+            with self.assertRaises(PermissionError):
+                asyncio.run(
+                    repo.create_invite(
+                        admin_ctx,
+                        target_email="escalade@test.fr",
+                        target_name="Escalade",
+                        role=target,
+                    )
+                )
+        self.assertEqual(
+            self._fetchall("SELECT count(*) FROM agency_invites WHERE target_email = 'escalade@test.fr'")[0][0],
+            0,
+        )
+
+    def test_director_can_create_an_admin_invite_via_repository(self) -> None:
+        from app.core.rbac import MontyRole, TenantContext
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+        director_ctx = TenantContext(user_id=USER_A, agency_id=AGENCY_A, role=MontyRole.DIRECTOR)
+        invite = asyncio.run(
+            repo.create_invite(
+                director_ctx,
+                target_email="admin.nouveau@test.fr",
+                target_name="Admin Nouveau",
+                role=MontyRole.ADMIN,
+            )
+        )
+        self.assertEqual(invite.role, MontyRole.ADMIN)
+
+
+class ServiceRoleIsolationTests(RlsHarness):
+    """[P0-2] Le service est un rôle PostgreSQL, jamais un GUC falsifiable."""
+
+    def test_app_role_is_not_superuser_nor_bypassrls(self) -> None:
+        rows = self._fetchall(
+            "SELECT rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = %(r)s", {"r": APP_ROLE}
+        )
+        self.assertEqual(rows, [(False, False, True)])
+
+    def test_app_role_cannot_set_role_service(self) -> None:
+        with psycopg.connect(_psycopg_dsn()) as conn:
             with conn.cursor() as cur:
-                cur.execute(f"SET ROLE {self.APP_ROLE}")
-                cur.execute(sql, params)
-                rows = cur.fetchall() if cur.description else []
-            conn.commit()
-            return rows
-        finally:
-            conn.close()
+                cur.execute(f"SET SESSION AUTHORIZATION {APP_ROLE}")
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                    cur.execute(f"SET ROLE {SERVICE_ROLE}")
+            conn.rollback()
 
-    def test_lookup_login_reads_memberships_as_non_superuser_owner(self) -> None:
-        self._execute(f"ALTER FUNCTION monty_auth_lookup_login(citext) OWNER TO {self.APP_ROLE}")
-        rows = self._run_rpc(
-            "SELECT * FROM monty_auth_lookup_login(%(e)s)", {"e": "directeur.a@test.fr"}
+    def test_app_role_is_not_member_of_service_role(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT 1 FROM pg_auth_members m
+            JOIN pg_roles r ON r.oid = m.member
+            JOIN pg_roles g ON g.oid = m.roleid
+            WHERE r.rolname = %(a)s AND g.rolname = %(s)s
+            """,
+            {"a": APP_ROLE, "s": SERVICE_ROLE},
         )
-        self.assertEqual(len(rows), 1, "login : appartenance invisible sous FORCE RLS")
-        self.assertEqual(str(rows[0][0]), USER_A)
-        self.assertEqual(str(rows[0][6]), AGENCY_A)
+        self.assertEqual(rows, [])
 
-    def test_claim_invite_writes_memberships_as_non_superuser_owner(self) -> None:
+    def test_service_role_reads_every_tenant(self) -> None:
+        rows, _ = self._run_as(SERVICE_ROLE, "SELECT count(*) FROM agency_invites")
+        self.assertEqual(int(rows[0][0]), 1)
+
+    def test_service_role_is_bypassrls_and_auth_role_owns_the_rpcs(self) -> None:
+        flags = dict(
+            (name, (super_, bypass))
+            for name, super_, bypass in self._fetchall(
+                "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = ANY(%(r)s)",
+                {"r": [SERVICE_ROLE, AUTH_ROLE]},
+            )
+        )
+        self.assertEqual(flags[SERVICE_ROLE], (False, True))
+        self.assertEqual(flags[AUTH_ROLE], (False, True))
+        owners = self._fetchall(
+            "SELECT DISTINCT r.rolname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner "
+            "WHERE p.proname LIKE 'monty_auth%%'"
+        )
+        self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
+
+
+class AuthFunctionsOwnershipTests(RlsHarness):
+    """[P0-3] Les RPC SECURITY DEFINER sont autorisées par leur propriétaire BYPASSRLS."""
+
+    def test_lookup_login_works_for_the_app_role(self) -> None:
+        rows, _ = self._run_as(APP_ROLE, "SELECT * FROM monty_auth_lookup_login(%(e)s)", {"e": "directeur.a@test.fr"})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(str(rows[0][0]), USER_A)
+
+    def test_claim_invite_works_for_the_app_role(self) -> None:
         self._execute(
             """
             INSERT INTO agency_invites (
                 agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
-            ) VALUES (%(b)s, 'INV-CLAIM-1', 'nouveau.b@test.fr', 'Nouveau B', 'AGENT', %(ub)s, now() + interval '7 days')
+            ) VALUES (%(b)s, 'INV-CLAIM-1', 'nouveau@test.fr', 'Nouveau', 'AGENT', %(ub)s, now() + interval '7 days')
             """,
             {"b": AGENCY_B, "ub": USER_B},
             as_super_admin=True,
         )
-        self._execute(
-            f"ALTER FUNCTION monty_auth_claim_invite(varchar, text, varchar) OWNER TO {self.APP_ROLE}"
-        )
-        rows = self._run_rpc(
+        rows, _ = self._run_as(
+            APP_ROLE,
             "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
-            {"c": "INV-CLAIM-1", "p": "hash", "n": "Nouveau B"},
-        )
-        self.assertEqual(len(rows), 1, "claim_invite : invitation invisible sous FORCE RLS")
-        self.assertEqual(str(rows[0][1]), AGENCY_B)
-        (count,) = self._fetchall(
-            "SELECT count(*) FROM agency_memberships WHERE agency_id = %(b)s AND user_id = %(u)s",
-            {"b": AGENCY_B, "u": str(rows[0][0])},
-        )[0]
-        self.assertEqual(int(count), 1)
-
-    def test_register_agency_creates_membership_as_non_superuser_owner(self) -> None:
-        self._execute(
-            f"ALTER FUNCTION monty_auth_register_agency(varchar, varchar, varchar, varchar, citext, text, varchar)"
-            f" OWNER TO {self.APP_ROLE}"
-        )
-        rows = self._run_rpc(
-            "SELECT * FROM monty_auth_register_agency(%(n)s, %(s)s, %(c)s, %(cc)s, %(e)s, %(p)s, %(d)s)",
-            {
-                "n": "Agence RLS",
-                "s": "agence-rls",
-                "c": "Lyon",
-                "cc": "FR",
-                "e": "directeur.rls@test.fr",
-                "p": "hash",
-                "d": "Directeur RLS",
-            },
+            {"c": "INV-CLAIM-1", "p": "hash", "n": "Nouveau"},
         )
         self.assertEqual(len(rows), 1)
-        self.assertEqual(str(rows[0][2]), "DIRECTOR")
-        (count,) = self._fetchall(
-            "SELECT count(*) FROM agency_memberships WHERE agency_id = %(a)s", {"a": str(rows[0][1])}
-        )[0]
-        self.assertEqual(int(count), 1)
+        self.assertEqual(str(rows[0][1]), AGENCY_B)
+
+    def test_reowning_to_the_app_role_fails_closed_even_with_super_admin_guc(self) -> None:
+        # Preuve que l'ancre de confiance est le propriétaire, pas `app.current_role`.
+        self._execute(
+            f"ALTER FUNCTION monty_auth_lookup_login(citext) OWNER TO {APP_ROLE}",
+            as_super_admin=True,
+        )
+        try:
+            rows, _ = self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_lookup_login(%(e)s)",
+                {"e": "directeur.a@test.fr"},
+                role="SUPER_ADMIN",
+            )
+        except psycopg.Error:
+            return
+        self.assertEqual(rows, [], "lookup_login doit échouer fermé sans propriétaire BYPASSRLS")
+
+    def test_public_cannot_execute_the_auth_rpcs(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT count(*)
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            CROSS JOIN aclexplode(COALESCE(p.proacl, '{}'::aclitem[])) a
+            WHERE n.nspname = 'public'
+              AND p.proname = 'monty_auth_lookup_login'
+              AND a.grantee = 0
+              AND a.privilege_type = 'EXECUTE'
+            """
+        )
+        self.assertEqual(int(rows[0][0]), 0, "PUBLIC ne doit plus pouvoir exécuter la RPC")
+
+
+class RuntimeRoleGuardTests(PostgresIntegrationBase):
+    """[P0-1] Garde de démarrage : refus d'un rôle runtime qui contourne la RLS."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._execute(f"ALTER ROLE {APP_ROLE} PASSWORD 'monty_app_test'")
+
+    def _settings(self, **overrides):
+        from app.core.config import Settings
+
+        base = dict(
+            environment="production",
+            database_url=_async_dsn(),
+            redis_url="",
+            jwt_secret="x" * 40,
+            jwt_ttl_minutes=60,
+            allowed_origins=[],
+            openai_api_key="",
+            openai_model_fast="",
+            openai_model_complex="",
+            stripe_secret_key="",
+            stripe_webhook_secret="",
+            s3_endpoint="",
+            s3_bucket="",
+            s3_access_key="",
+            s3_secret_key="",
+        )
+        base.update(overrides)
+        return Settings(**base)
+
+    def _app_dsn(self) -> str:
+        from urllib.parse import urlsplit, urlunsplit
+
+        parts = urlsplit(_async_dsn())
+        netloc = f"{APP_ROLE}:monty_app_test@{parts.hostname}:{parts.port or 5432}"
+        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+    def test_superuser_runtime_role_is_refused_in_production(self) -> None:
+        from app.db.runtime_guard import UnsafeRuntimeRoleError, verify_runtime_role
+
+        with self.assertRaises(UnsafeRuntimeRoleError):
+            asyncio.run(verify_runtime_role(self._settings(service_database_url=_async_dsn())))
+
+    def test_superuser_runtime_role_is_tolerated_outside_production(self) -> None:
+        from app.db.runtime_guard import verify_runtime_role
+
+        report = asyncio.run(verify_runtime_role(self._settings(environment="development")))
+        self.assertTrue(report["checked"])
+        self.assertTrue(report["superuser"])
+
+    def test_non_superuser_runtime_role_is_accepted(self) -> None:
+        from app.db.runtime_guard import verify_runtime_role
+
+        report = asyncio.run(
+            verify_runtime_role(
+                self._settings(database_url=self._app_dsn(), service_database_url=self._app_dsn())
+            )
+        )
+        self.assertEqual(report["role"], APP_ROLE)
+        self.assertFalse(report["superuser"])
+        self.assertFalse(report["bypassrls"])
+
+    def test_production_requires_a_dedicated_service_pool(self) -> None:
+        from app.db.runtime_guard import UnsafeRuntimeRoleError, verify_runtime_role
+
+        with self.assertRaises(UnsafeRuntimeRoleError):
+            asyncio.run(
+                verify_runtime_role(self._settings(database_url=self._app_dsn(), service_database_url=""))
+            )
+
+
+class PolicyMutationTests(RlsHarness):
+    """Mutation automatisée : une policy permissive doit faire échouer la preuve négative."""
+
+    def test_permissive_insert_policy_reopens_the_invite_hole(self) -> None:
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("DROP POLICY tenant_insert_agency_invites ON agency_invites")
+                    cur.execute(
+                        "CREATE POLICY tenant_insert_agency_invites ON agency_invites "
+                        "FOR INSERT WITH CHECK (true)"
+                    )
+                    cur.execute(f"SET SESSION AUTHORIZATION {APP_ROLE}")
+                    cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (AGENCY_A,))
+                    cur.execute("SELECT set_config('app.current_user_id', %s, true)", (USER_A,))
+                    cur.execute("SELECT set_config('app.current_role', 'AGENT', true)")
+                    cur.execute(
+                        """
+                        INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
+                        VALUES (%s, 'INV-MUT', 'mut@test.fr', 'Mut', 'DIRECTOR', %s, now() + interval '7 days')
+                        """,
+                        (AGENCY_A, USER_A),
+                    )
+                    self.assertEqual(cur.rowcount, 1)
+            finally:
+                conn.rollback()
+                conn.close()
+
+    def test_dropping_the_select_policy_fails_closed(self) -> None:
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("DROP POLICY tenant_select_agency_invites ON agency_invites")
+                    cur.execute(f"SET SESSION AUTHORIZATION {APP_ROLE}")
+                    cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (AGENCY_B,))
+                    cur.execute("SELECT set_config('app.current_role', 'AGENT', true)")
+                    cur.execute("SELECT count(*) FROM agency_invites")
+                    self.assertEqual(int(cur.fetchone()[0]), 0)
+            finally:
+                conn.rollback()
+                conn.close()
 
 
 class FirebaseExchangeMembershipTests(PostgresIntegrationBase):

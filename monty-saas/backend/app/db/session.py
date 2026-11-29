@@ -66,25 +66,29 @@ async def tenant_db_session(
             yield session
 
 
-async def mark_service_session(session: AsyncSession) -> None:
-    """Pose `app.current_role='SERVICE'` dans la transaction courante (FORCE RLS)."""
-    await session.execute(text("SELECT set_config('app.current_role', 'SERVICE', true)"))
+def get_service_session_factory(
+    fallback: async_sessionmaker[AsyncSession] | None = None,
+) -> async_sessionmaker[AsyncSession] | None:
+    """Factory du pool `SERVICE` (rôle PostgreSQL `monty_service`, BYPASSRLS).
+
+    Le service n'est pas un GUC : il repose sur un rôle PostgreSQL distinct, donc il
+    n'est pas falsifiable par `set_config('app.current_role', 'SERVICE')`.
+    Hors production, à défaut de `SERVICE_DATABASE_URL`, on retombe sur le pool applicatif
+    (utile en dev avec un rôle superuser) ; en production le garde de démarrage exige la
+    configuration explicite.
+    """
+    url = normalize_async_pg_url(load_settings().service_database_url)
+    if url:
+        return _cached_session_factory(url)
+    return fallback
 
 
 @asynccontextmanager
 async def service_db_session(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[AsyncSession]:
-    """
-    Session hors tenant pour les traitements serveur (webhooks Stripe, fulfillment).
-
-    Les tables concernées sont sous FORCE ROW LEVEL SECURITY : sans contexte, elles sont
-    fermées même pour le propriétaire. Le rôle `SERVICE` est l'exception explicite
-    accordée par la policy `monty_is_service_role()`.
-    """
-    async with session_factory() as session:
+    """Session serveur (webhooks Stripe, fulfillment, passes RNIC) hors contexte tenant."""
+    factory = get_service_session_factory(session_factory) or session_factory
+    async with factory() as session:
         async with session.begin():
-            await session.execute(text("SELECT set_config('app.current_agency_id', '', true)"))
-            await session.execute(text("SELECT set_config('app.current_user_id', '', true)"))
-            await session.execute(text("SELECT set_config('app.current_role', 'SERVICE', true)"))
             yield session

@@ -93,7 +93,6 @@ CREATE OR REPLACE FUNCTION monty_submit_public_lead(
   created_at timestamptz
 ) AS $$
 DECLARE
-  v_previous_role text;
   v_agency_id uuid;
   v_user_id uuid;
   v_contact_id uuid;
@@ -104,9 +103,6 @@ DECLARE
   v_phone_last9 varchar(12);
   v_task_title varchar(200);
 BEGIN
-  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée pour l'ingestion publique.
-  v_previous_role := current_setting('app.current_role', true);
-  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
   IF p_rgpd_consent_granted IS NOT TRUE THEN
     RAISE EXCEPTION 'Consentement RGPD explicite obligatoire (Art. 6.1.a).';
   END IF;
@@ -191,7 +187,6 @@ BEGIN
   RETURNING id, public_inbound_leads.agency_id, public_inbound_leads.crm_contact_id, public_inbound_leads.created_at
   INTO v_lead_id, v_agency_id, v_contact_id, v_created_at;
 
-  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_lead_id, v_agency_id, v_contact_id, v_created_at;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

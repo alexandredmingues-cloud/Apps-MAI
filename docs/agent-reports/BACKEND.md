@@ -456,3 +456,96 @@ python -m unittest discover -s tests               -> Ran 178 tests, OK (skipped
   (aucune réutilisation de préfixe existant).
 - Le downgrade supprime la colonne `seller_pack_orders.agency_id` (donnée dérivée, reconstructible
   depuis `seller_dossiers`) : à ne lancer qu'en environnement de test.
+
+## 11. Réparation RLS après l'audit SECURITY §14 (migration `0021_rls_role_hardening`)
+
+Audit source : `docs/agent-reports/SECURITY.md` §14 (commit `f65984f`, branche `agent/security-rls-auth`),
+verdict **FAIL** sur `0020_rls_service_policies`. Correction : nouvelle révision
+`0021_rls_role_hardening` (`down_revision = "0020_rls_service_policies"`), 0020 conservée telle quelle
+pour ne pas réécrire une migration déjà poussée et auditée.
+
+### 11.1 P0 — points bloquants
+
+| # | Faille auditée | Correction livrée | Preuve |
+|---|---|---|---|
+| P0-1 | Rôle runtime `monty` **superuser** dans docker-compose/render ⇒ RLS sans effet | Rôle `monty_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, DML seulement) utilisé dans `DATABASE_URL` backend **et** worker ; rôle de migration séparé (`DATABASE_URL_SYNC` = `monty`) ; `SERVICE_DATABASE_URL` = `monty_service`. Garde `app/db/runtime_guard.py` branché sur le `lifespan` FastAPI : refuse de démarrer en production si `rolsuper` ou `rolbypassrls`, et si `SERVICE_DATABASE_URL` manque | `RuntimeRoleGuardTests` (4 tests), `RuntimeRoleConfigurationTests` (5 tests), `pg_roles` : `monty_app` = `(f, f, t)` |
+| P0-2 | `monty_is_service_role()` lisait `app.current_role='SERVICE'` (falsifiable) | `monty_is_service_role()` = `current_user = 'monty_service' OR pg_has_role(...)` ; rôle `monty_service` (BYPASSRLS) avec pool/engine dédié ; `REVOKE monty_service FROM monty_app` ; `service_db_session()` ne pose plus aucun GUC | GUC `SERVICE` ⇒ 0 ligne (avant : 2 invitations) ; `SET ROLE monty_service` depuis `monty_app` ⇒ `permission denied` ; `ServiceRoleIsolationTests` (5 tests) |
+| P0-3 | Élévation `set_config('app.current_role','SUPER_ADMIN')` comme ancre de confiance | Élévation supprimée des 5 RPC (0004/0008/0009) ; fonctions appartenant à `monty_auth` (NOLOGIN BYPASSRLS) ; `REVOKE ALL ... FROM PUBLIC` + `GRANT EXECUTE TO monty_app, monty_service` | `pg_proc.proowner` = `monty_auth` ; ré-attribuer la fonction à `monty_app` ⇒ login échoue fermé même avec GUC `SUPER_ADMIN` (`AuthFunctionsOwnershipTests`, 4 tests) |
+| P0-4 | `create_invite` sans contrôle de rang (ADMIN → DIRECTOR) | `can_assign_role()` / `role_rank()` dans `app/core/rbac.py`, appliqués dans `PostgresAuthRepository.create_invite` **et** `AuthService.create_invite` (403 côté API) | `test_role_hierarchy_prevents_privilege_escalation`, `CreateInviteHierarchyTests` (2 tests) : ADMIN→DIRECTOR/ADMIN/SUPER_ADMIN refusés, DIRECTOR→ADMIN accepté |
+
+### 11.2 P1 — durcissement des écritures
+
+| Table | Avant (0020) | Après (0021) |
+|---|---|---|
+| `seller_pack_orders` | INSERT/UPDATE tenant-scopés : un BUYER créait une commande `PAID` à 0 € | INSERT/UPDATE/DELETE **service uniquement** ; `CHECK (amount_euro >= 0)` ; SELECT acheteur/agence/service |
+| `rnic_access_passes` | INSERT/UPDATE par le titulaire : pass `ACTIVE` à 0 € + 10 ans | INSERT/UPDATE/DELETE **service uniquement** ; SELECT self ou service |
+| `agency_memberships` | écriture libre dans l'agence (AGENT se promeut DIRECTOR) | INSERT/UPDATE/DELETE : rang ≥ ADMIN, `role <> 'SUPER_ADMIN'`, rang strictement supérieur au rôle attribué, `user_id <> current_user` (pas d'auto-promotion) |
+| `agency_invites` | invitation DIRECTOR possible par un AGENT | INSERT/UPDATE/DELETE : rang ≥ ADMIN, `role <> 'SUPER_ADMIN'`, rang strictement supérieur au rôle invité |
+| `stripe_webhook_events` | service **ou** GUC SUPER_ADMIN | service uniquement |
+| toutes | `monty_is_super_admin()` (GUC) dans les policies | retiré des 5 tables (le GUC `SUPER_ADMIN` n'ouvre plus rien) |
+
+`REVOKE ALL ON SCHEMA public / ALL TABLES / ALL SEQUENCES FROM PUBLIC`, grants DML explicites à
+`monty_app`, `ALTER DEFAULT PRIVILEGES` pour les tables futures, et `scripts/init_db_roles.sql`
+(secrets via `MONTY_APP_PASSWORD` / `MONTY_SERVICE_PASSWORD`, idempotent) : les rôles et grants ne
+dépendent plus des tests.
+
+### 11.3 Preuves négatives [A]–[E] (rôle `monty_app` réel, `SET SESSION AUTHORIZATION`)
+
+```
+[A] BUYER, agence A : INSERT seller_pack_orders (PAID, 0 €)
+    avant : INSERT 0 1        après : ERROR new row violates row-level security policy
+[B] BUYER, self      : INSERT rnic_access_passes (ACTIVE, 0 €, +10 ans)
+    avant : INSERT 0 1        après : ERROR new row violates row-level security policy
+[C] AGENT, agence A  : UPDATE agency_memberships SET role='DIRECTOR'
+    avant : UPDATE 1          après : UPDATE 0
+[D] AGENT, agence A  : INSERT agency_invites (role='DIRECTOR')
+    avant : INSERT 0 1        après : ERROR new row violates row-level security policy
+[E] ADMIN (repo)     : PostgresAuthRepository.create_invite(role=DIRECTOR)
+    avant : invite DIRECTOR   après : PermissionError, 0 ligne en base
+Contrôles positifs   : DIRECTOR invite AGENT -> INSERT 0 1 ; monty_service écrit commande/webhook -> OK
+```
+
+### 11.4 Tests ajoutés / modifiés
+
+| Fichier | Contenu | Résultat |
+|---|---|---|
+| `test_postgres_migrations_integration.py::RlsReadIsolationTests` | FORCE RLS, 4 policies/commande, aucune policy `USING (true)` ni `monty_is_super_admin`, isolation A/B, acheteur, fail-closed | 6 OK |
+| `…::RlsWriteHardeningTests` | [A]–[E] + GUC `SERVICE`/`SUPER_ADMIN` inertes + contrôles positifs DIRECTOR/service | 11 OK |
+| `…::ServiceRoleIsolationTests` | flags `monty_app`, non-membre de `monty_service`, `SET ROLE` refusé, service lit tous les tenants | 5 OK |
+| `…::AuthFunctionsOwnershipTests` | RPC utilisables par `monty_app`, propriétaire `monty_auth`, ré-attribution ⇒ échec fermé, PUBLIC sans EXECUTE | 4 OK |
+| `…::RuntimeRoleGuardTests` | superuser refusé en production, toléré en dev, `monty_app` accepté, service DSN obligatoire | 4 OK |
+| `…::PolicyMutationTests` | mutation automatisée : policy INSERT permissive ⇒ l'insertion interdite passe ; policy SELECT supprimée ⇒ fail-closed | 2 OK |
+| `…::CreateInviteHierarchyTests` | [E] via repository + contrôle positif DIRECTOR→ADMIN | 2 OK |
+| `test_alembic_revisions_static.py` | 0021 : rôles, helper sans GUC, rang, écritures service-only, grants PUBLIC, downgrade | 10 OK |
+| `test_deployment_runtime_roles.py` | compose/worker/render/init script utilisent `monty_app` / `monty_service` / `monty` (migrations) | 5 OK |
+| `test_v2_security_persistence.py` | `role_rank`/`can_assign_role` + refus ADMIN→DIRECTOR côté domaine | 1 OK |
+
+### 11.5 Commandes et résultats
+
+```
+python -m alembic upgrade head                  -> exit 0 (… 0020 -> 0021_rls_role_hardening)
+python -m alembic downgrade base                -> exit 0
+python -m alembic upgrade head                  -> exit 0
+python -m alembic downgrade -1                  -> exit 0 (retour 0020)
+python -m alembic upgrade head                  -> exit 0
+python -m compileall -q app tests               -> exit 0
+python -m unittest discover -s tests            -> Ran 210 tests, OK (skipped=2)
+```
+
+### 11.6 Limites et prérequis (à arbitrer avec Manus)
+
+- **Prérequis de déploiement** : `0021` crée des rôles et pose `BYPASSRLS`, opérations réservées à un
+  **superuser**. Sur un PostgreSQL managé sans superuser, lancer `scripts/init_db_roles.sql` avec le
+  rôle administrateur du fournisseur, puis `GRANT monty_auth TO <rôle de migration>` avant `alembic upgrade`.
+  La migration échoue alors avec un message explicite (jamais silencieusement).
+  L'alternative « contexte signé HMAC » demandée par la mission n'est **pas** implémentée : elle n'est
+  nécessaire que si la création de rôles est impossible, ce qui n'est pas le cas du déploiement de
+  référence (PostgreSQL 16/17 auto-hébergé et Render Postgres). Décision à valider par Manus.
+- **Mots de passe** : `0021` crée les rôles sans mot de passe ; `scripts/init_db_roles.sql` les pose.
+  Un déploiement qui migre avant d'initialiser les rôles doit exécuter le script avant de démarrer l'API.
+- **GUC `SUPER_ADMIN` hors périmètre** : les policies des tables de 0001 (CRM, dossiers, etc.) utilisent
+  encore `monty_is_super_admin()`. Elles ne sont pas couvertes par cet incrément ; avec `monty_app`
+  non-superuser elles restent soumises à la RLS, mais l'élévation plateforme repose toujours sur un GUC.
+  Recommandation : généraliser l'approche rang/rôle PG (ticket à ouvrir).
+- **Downgrade 0021** : restaure la sémantique 0020 (service via GUC) mais **ne supprime pas** les rôles
+  (infrastructure de cluster partagée) ni ne réintroduit les privilèges `PUBLIC`.

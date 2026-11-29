@@ -17,7 +17,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import load_settings  # noqa: E402
-from app.core.rbac import MontyRole, TenantContext  # noqa: E402
+from app.core.rbac import MontyRole, TenantContext, can_assign_role, role_rank  # noqa: E402
 from app.core.security import create_access_token, decode_access_token  # noqa: E402
 from app.domain.auth_and_billing import AuthService, BillingService  # noqa: E402
 from app.domain.country_packs import CountryCode  # noqa: E402
@@ -82,7 +82,28 @@ class V2SecurityAndConfigTests(unittest.TestCase):
 
 
 class V2AuthAndInvitesTests(unittest.TestCase):
-    def test_register_login_and_team_invites(self) -> None:
+    def test_role_hierarchy_prevents_privilege_escalation(self) -> None:
+        """[P0-4] ADMIN ne peut pas inviter DIRECTOR/ADMIN ; DIRECTOR peut nommer ADMIN."""
+        self.assertEqual(role_rank(MontyRole.DIRECTOR), 40)
+        self.assertGreater(role_rank(MontyRole.ADMIN), role_rank(MontyRole.AGENT))
+        self.assertTrue(can_assign_role(MontyRole.DIRECTOR, MontyRole.ADMIN))
+        self.assertFalse(can_assign_role(MontyRole.ADMIN, MontyRole.DIRECTOR))
+        self.assertFalse(can_assign_role(MontyRole.ADMIN, MontyRole.ADMIN))
+        self.assertFalse(can_assign_role(MontyRole.AGENT, MontyRole.DIRECTOR))
+        self.assertFalse(can_assign_role(MontyRole.DIRECTOR, MontyRole.SUPER_ADMIN))
+        self.assertFalse(can_assign_role(MontyRole.SUPER_ADMIN, MontyRole.SUPER_ADMIN))
+
+        auth = AuthService()
+        admin_ctx = TenantContext(user_id="usr-admin", agency_id="agency-france-reseau", role=MontyRole.ADMIN)
+        for target in (MontyRole.DIRECTOR, MontyRole.ADMIN, MontyRole.SUPER_ADMIN):
+            with self.assertRaises(PermissionError):
+                auth.create_invite(admin_ctx, target_email="esc@monty.fr", target_name="X", role=target)
+        invite = auth.create_invite(
+            admin_ctx, target_email="agent.ok@monty.fr", target_name="Agent OK", role=MontyRole.AGENT
+        )
+        self.assertEqual(invite.role, MontyRole.AGENT)
+
+def test_register_login_and_team_invites(self) -> None:
         auth = AuthService()
         settings = load_settings()
         reg = auth.register_agency_director(
