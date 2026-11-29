@@ -19,6 +19,12 @@ from app.domain.mobile_releases_service import (  # noqa: E402
 )
 
 
+STAGED_APK = BACKEND_DIR / "storage" / "apk" / "monty-immo-v1.0.apk"
+# L'APK signé de production n'est pas versionné (binaire lourd) : les tests qui en dépendent
+# ne peuvent s'exécuter que si l'artefact a été déposé sur le runner.
+APK_FIXTURE_AVAILABLE = STAGED_APK.exists()
+
+
 def _make_unsigned_apk_zip(*, include_manifest: bool = True, include_dex: bool = True) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
@@ -31,6 +37,7 @@ def _make_unsigned_apk_zip(*, include_manifest: bool = True, include_dex: bool =
 
 
 class MobileReleasesAndApkTests(unittest.TestCase):
+    @unittest.skipUnless(APK_FIXTURE_AVAILABLE, "APK signé de production absent du runner (non versionné)")
     def test_staged_production_apk_is_present_signed_and_verifiable(self) -> None:
         svc = MobileReleasesService()
         latest = svc.get_latest_published()
@@ -71,10 +78,9 @@ class MobileReleasesAndApkTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("non signé", err)
 
+    @unittest.skipUnless(APK_FIXTURE_AVAILABLE, "APK signé de production absent du runner (non versionné)")
     def test_admin_upload_publish_recommend_and_download_counter(self) -> None:
-        staged_apk = BACKEND_DIR / "storage" / "apk" / "monty-immo-v1.0.apk"
-        self.assertTrue(staged_apk.exists())
-        real_apk_bytes = staged_apk.read_bytes()
+        real_apk_bytes = STAGED_APK.read_bytes()
 
         admin_ctx = TenantContext(
             user_id="usr-admin",

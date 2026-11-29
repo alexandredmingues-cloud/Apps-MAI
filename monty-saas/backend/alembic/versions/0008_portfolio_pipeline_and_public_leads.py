@@ -6,7 +6,7 @@ import pathlib
 
 from alembic import op
 
-revision = "0008_portfolio_pipeline_and_public_leads"
+revision = "0008_portfolio_leads"
 down_revision = "0007_v2_dedup_and_kill_switch"
 branch_labels = None
 depends_on = None

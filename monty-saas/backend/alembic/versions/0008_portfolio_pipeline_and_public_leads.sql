@@ -93,6 +93,7 @@ CREATE OR REPLACE FUNCTION monty_submit_public_lead(
   created_at timestamptz
 ) AS $$
 DECLARE
+  v_previous_role text;
   v_agency_id uuid;
   v_user_id uuid;
   v_contact_id uuid;
@@ -103,6 +104,9 @@ DECLARE
   v_phone_last9 varchar(12);
   v_task_title varchar(200);
 BEGIN
+  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée pour l'ingestion publique.
+  v_previous_role := current_setting('app.current_role', true);
+  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
   IF p_rgpd_consent_granted IS NOT TRUE THEN
     RAISE EXCEPTION 'Consentement RGPD explicite obligatoire (Art. 6.1.a).';
   END IF;
@@ -117,11 +121,11 @@ BEGIN
     SELECT id INTO v_agency_id
     FROM agencies
     WHERE country_code = COALESCE(NULLIF(p_country_code, ''), 'FR')
-    ORDER BY created_at ASC
+    ORDER BY agencies.created_at ASC
     LIMIT 1;
   END IF;
   IF v_agency_id IS NULL THEN
-    SELECT id INTO v_agency_id FROM agencies ORDER BY created_at ASC LIMIT 1;
+    SELECT id INTO v_agency_id FROM agencies ORDER BY agencies.created_at ASC LIMIT 1;
   END IF;
 
   v_display_name := COALESCE(NULLIF(trim(p_full_name), ''), split_part(p_email::text, '@', 1), 'Prospect Web');
@@ -132,7 +136,7 @@ BEGIN
     SELECT user_id INTO v_user_id
     FROM agency_memberships
     WHERE agency_memberships.agency_id = v_agency_id AND status = 'ACTIVE'
-    ORDER BY CASE role WHEN 'DIRECTOR' THEN 1 WHEN 'ADMIN' THEN 2 WHEN 'AGENT' THEN 3 ELSE 4 END, created_at ASC
+    ORDER BY CASE role WHEN 'DIRECTOR' THEN 1 WHEN 'ADMIN' THEN 2 WHEN 'AGENT' THEN 3 ELSE 4 END, agency_memberships.created_at ASC
     LIMIT 1;
 
     IF v_user_id IS NOT NULL THEN
@@ -140,13 +144,13 @@ BEGIN
         agency_id, created_by_user_id, assigned_to_user_id,
         full_name, email, phone, phone_normalized_last9,
         contact_type, status, priority, source, country_code,
-        city, budget_max, sector, desired_rooms_min, project_timeline,
+        budget_max, sector, desired_rooms_min, project_timeline,
         rgpd_consent_granted, rgpd_consent_date, rgpd_legal_basis, rgpd_retention_until
       ) VALUES (
         v_agency_id, v_user_id, v_user_id,
         v_display_name, p_email, COALESCE(p_phone, ''), v_phone_last9,
         v_contact_role, 'Nouveau', 'Élevé', 'Site Web Monty', COALESCE(NULLIF(p_country_code, ''), 'FR'),
-        COALESCE(p_city, ''), GREATEST(0, COALESCE(p_budget_euro, 0)), COALESCE(p_city, ''),
+        GREATEST(0, COALESCE(p_budget_euro, 0)), COALESCE(p_city, ''),
         GREATEST(1, COALESCE(p_min_rooms, 1)), COALESCE(p_horizon, ''),
         true, CURRENT_DATE, 'Consentement explicite (Art. 6.1.a)', (CURRENT_DATE + INTERVAL '36 months')::date
       )
@@ -187,6 +191,7 @@ BEGIN
   RETURNING id, public_inbound_leads.agency_id, public_inbound_leads.crm_contact_id, public_inbound_leads.created_at
   INTO v_lead_id, v_agency_id, v_contact_id, v_created_at;
 
+  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_lead_id, v_agency_id, v_contact_id, v_created_at;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

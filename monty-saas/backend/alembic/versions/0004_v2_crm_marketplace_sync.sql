@@ -74,9 +74,13 @@ CREATE OR REPLACE FUNCTION monty_auth_register_agency(
   p_display_name varchar(120)
 ) RETURNS TABLE(user_id uuid, agency_id uuid, role varchar(30)) AS $$
 DECLARE
+  v_previous_role text;
   v_agency_id uuid;
   v_user_id uuid;
 BEGIN
+  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée du contexte.
+  v_previous_role := current_setting('app.current_role', true);
+  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
   INSERT INTO agencies (name, slug, city, country_code, default_locale, plan_code, subscription_status, seat_limit)
   VALUES (
     p_agency_name,
@@ -97,6 +101,7 @@ BEGIN
   INSERT INTO agency_memberships (agency_id, user_id, role, status)
   VALUES (v_agency_id, v_user_id, 'DIRECTOR', 'ACTIVE');
 
+  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_user_id, v_agency_id, 'DIRECTOR'::varchar(30);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

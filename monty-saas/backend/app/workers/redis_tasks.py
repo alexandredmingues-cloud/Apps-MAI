@@ -12,6 +12,50 @@ from app.domain.csv_import_export import import_contacts_from_csv
 
 logger = logging.getLogger("monty.workers")
 
+_SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000"
+
+
+def _system_ctx(agency_id: str = _SYSTEM_USER_ID) -> TenantContext:
+    """Contexte système : les jobs planifiés ne sont rattachés à aucune agence appelante."""
+    return TenantContext(user_id=_SYSTEM_USER_ID, agency_id=agency_id, role=MontyRole.SUPER_ADMIN)
+
+
+async def _discover_agency_ids(sf) -> list[str]:
+    """Énumère les agences sous contexte SUPER_ADMIN : sans cela, le RLS FORCE renvoie zéro ligne."""
+    from sqlalchemy import text
+    from app.db.session import tenant_db_session
+
+    async with tenant_db_session(sf, _system_ctx()) as session:
+        rows = (await session.execute(text("SELECT id::text FROM agencies ORDER BY created_at ASC"))).scalars().all()
+    return [str(aid) for aid in rows]
+
+
+async def _first_active_actor(sf, agency_id: str) -> tuple[str, str] | None:
+    from sqlalchemy import text
+    from app.db.session import tenant_db_session
+
+    async with tenant_db_session(sf, _system_ctx(agency_id)) as session:
+        row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT user_id::text AS user_id, role
+                    FROM agency_memberships
+                    WHERE agency_id = CAST(:aid AS uuid) AND status = 'ACTIVE'
+                    ORDER BY CASE role
+                      WHEN 'DIRECTOR' THEN 1
+                      WHEN 'ADMIN' THEN 2
+                      WHEN 'AGENT' THEN 3
+                      ELSE 4
+                    END, created_at ASC
+                    LIMIT 1
+                    """
+                ),
+                {"aid": agency_id},
+            )
+        ).mappings().first()
+    return (str(row["user_id"]), str(row["role"])) if row is not None else None
+
 
 async def run_csv_excel_import_job(
     ctx: dict[str, Any],
@@ -120,12 +164,7 @@ async def run_rgpd_retention_sweep(
         if sf is not None:
             repo = PostgresCrmRepository(sf)
             if agency_ids is None:
-                async with sf() as session:
-                    async with session.begin():
-                        target_agencies = [
-                            str(aid)
-                            for aid in (await session.execute(text("SELECT id::text FROM agencies"))).scalars().all()
-                        ]
+                target_agencies = await _discover_agency_ids(sf)
             else:
                 target_agencies = list(agency_ids)
 
@@ -243,45 +282,20 @@ async def run_authorized_feeds_sync_job(
         sf = get_session_factory(settings.database_url)
         if sf is not None:
             repo = PostgresV2OpsRepository(sf)
-            async with sf() as session:
-                async with session.begin():
-                    if agency_ids is None:
-                        target_agencies = [
-                            str(aid)
-                            for aid in (await session.execute(text("SELECT id::text FROM agencies"))).scalars().all()
-                        ]
-                    else:
-                        target_agencies = list(agency_ids)
+            if agency_ids is None:
+                target_agencies = await _discover_agency_ids(sf)
+            else:
+                target_agencies = list(agency_ids)
 
             reports: list[dict[str, Any]] = []
             for aid in target_agencies:
-                async with sf() as session:
-                    async with session.begin():
-                        actor_row = (
-                            await session.execute(
-                                text(
-                                    """
-                                    SELECT user_id::text, role
-                                    FROM agency_memberships
-                                    WHERE agency_id = CAST(:aid AS uuid) AND status = 'ACTIVE'
-                                    ORDER BY CASE role
-                                      WHEN 'DIRECTOR' THEN 1
-                                      WHEN 'ADMIN' THEN 2
-                                      WHEN 'AGENT' THEN 3
-                                      ELSE 4
-                                    END
-                                    LIMIT 1
-                                    """
-                                ),
-                                {"aid": aid},
-                            )
-                        ).mappings().first()
-                if actor_row is None:
+                actor = await _first_active_actor(sf, aid)
+                if actor is None:
                     continue
                 tenant = TenantContext(
-                    user_id=str(actor_row["user_id"]),
+                    user_id=actor[0],
                     agency_id=aid,
-                    role=MontyRole(str(actor_row["role"])),
+                    role=MontyRole(actor[1]),
                 )
                 feeds = await repo.list_feeds(tenant)
                 for feed in feeds:

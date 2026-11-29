@@ -88,6 +88,24 @@ class ObjectStorageAdapter:
         )
         self._local_root.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def normalize_object_key(object_key: str) -> str:
+        """Normalise une clé objet en chemin relatif sûr (refuse absolu, `..`, NUL et séparateurs Windows)."""
+        if not object_key or "\x00" in object_key:
+            raise ValueError("Chemin objet invalide.")
+        key = object_key.replace("\\", "/").strip().lstrip("/")
+        parts = key.split("/")
+        if not key or any(part in ("", ".", "..") for part in parts):
+            raise ValueError("Chemin objet invalide.")
+        return key
+
+    def _local_path(self, clean_key: str) -> pathlib.Path:
+        root = self._local_root.resolve()
+        target = (root / clean_key).resolve()
+        if target == root or not target.is_relative_to(root):
+            raise ValueError("Chemin objet invalide.")
+        return target
+
     @property
     def active_backend(self) -> str:
         if self._settings.supabase_url and self._settings.supabase_service_role_key:
@@ -108,11 +126,12 @@ class ObjectStorageAdapter:
         method: str = "GET",
         expires_in_seconds: int = 900,
     ) -> StoredObjectInfo:
-        clean_key = object_key.lstrip("/")
+        clean_key = self.normalize_object_key(object_key)
         backend = self.active_backend
         if backend == "supabase":
             bucket = self._settings.supabase_storage_bucket
-            endpoint = f"{self._settings.supabase_url}/storage/v1/object/sign/{bucket}/{clean_key}"
+            encoded_key = urllib.parse.quote(clean_key, safe="/")
+            endpoint = f"{self._settings.supabase_url}/storage/v1/object/sign/{bucket}/{encoded_key}"
             try:
                 req = urllib.request.Request(
                     endpoint,
@@ -144,7 +163,7 @@ class ObjectStorageAdapter:
             return StoredObjectInfo(
                 backend="supabase",
                 object_key=clean_key,
-                signed_url=f"{self._settings.supabase_url}/storage/v1/object/authenticated/{bucket}/{clean_key}",
+                signed_url=f"{self._settings.supabase_url}/storage/v1/object/authenticated/{bucket}/{encoded_key}",
                 expires_in_seconds=expires_in_seconds,
             )
 
@@ -166,9 +185,7 @@ class ObjectStorageAdapter:
                 expires_in_seconds=expires_in_seconds,
             )
 
-        local_target = (self._local_root / clean_key).resolve()
-        if not str(local_target).startswith(str(self._local_root.resolve())):
-            raise ValueError("Chemin objet invalide.")
+        local_target = self._local_path(clean_key)
         return StoredObjectInfo(
             backend="local",
             object_key=clean_key,
@@ -184,11 +201,12 @@ class ObjectStorageAdapter:
         raw_bytes: bytes,
         content_type: str = "application/octet-stream",
     ) -> StoredObjectInfo:
-        clean_key = object_key.lstrip("/")
+        clean_key = self.normalize_object_key(object_key)
         backend = self.active_backend
         if backend == "supabase":
             bucket = self._settings.supabase_storage_bucket
-            url = f"{self._settings.supabase_url}/storage/v1/object/{bucket}/{clean_key}"
+            encoded_key = urllib.parse.quote(clean_key, safe="/")
+            url = f"{self._settings.supabase_url}/storage/v1/object/{bucket}/{encoded_key}"
             try:
                 req = urllib.request.Request(
                     url,
@@ -231,9 +249,7 @@ class ObjectStorageAdapter:
                 pass
 
         # Fallback disque local sécurisé
-        local_target = (self._local_root / clean_key).resolve()
-        if not str(local_target).startswith(str(self._local_root.resolve())):
-            raise ValueError("Chemin objet invalide.")
+        local_target = self._local_path(clean_key)
         local_target.parent.mkdir(parents=True, exist_ok=True)
         local_target.write_bytes(raw_bytes)
         return StoredObjectInfo(

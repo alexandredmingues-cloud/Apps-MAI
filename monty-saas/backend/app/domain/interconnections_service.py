@@ -2,11 +2,40 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import pathlib
 from typing import Any
 import uuid
 
 from app.core.rbac import MontyRole, Permission, TenantContext
 from app.core.security import InputSanitizer
+
+ALLOWED_DOCUMENT_MIME_TYPES = frozenset(
+    {
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+)
+
+
+def sanitize_document_file_name(raw_file_name: str) -> str:
+    """Réduit un nom de fichier à son basename : neutralise `../`, séparateurs Windows et caractères de contrôle."""
+    candidate = (raw_file_name or "").replace("\\", "/")
+    name = pathlib.PurePosixPath(candidate).name
+    name = InputSanitizer.sanitize_text(name, 200)
+    if not name or name in {".", ".."}:
+        raise ValueError("Nom de fichier obligatoire.")
+    return name
+
+
+def sanitize_document_mime_type(raw_mime_type: str) -> str:
+    mime = (InputSanitizer.sanitize_text(raw_mime_type, 100) or "application/pdf").lower()
+    if mime not in ALLOWED_DOCUMENT_MIME_TYPES:
+        raise ValueError(f"Type MIME non autorisé pour une pièce justificative : {mime}.")
+    return mime
 
 
 @dataclass
@@ -294,8 +323,9 @@ class InterconnectionsService:
     ) -> ClientDocumentRecord:
         self._require_portal_or_pro(ctx)
         clean_title = InputSanitizer.sanitize_text(title, 180)
-        clean_file = InputSanitizer.sanitize_text(file_name, 200)
-        if not clean_title or not clean_file:
+        clean_file = sanitize_document_file_name(file_name)
+        clean_mime = sanitize_document_mime_type(mime_type)
+        if not clean_title:
             raise ValueError("Titre et nom de fichier obligatoires.")
         rec = ClientDocumentRecord(
             id=f"doc-{uuid.uuid4().hex[:10]}",
@@ -304,7 +334,7 @@ class InterconnectionsService:
             title=clean_title,
             doc_category=InputSanitizer.sanitize_text(doc_category, 48).upper() or "DOSSIER",
             file_name=clean_file,
-            mime_type=InputSanitizer.sanitize_text(mime_type, 100) or "application/pdf",
+            mime_type=clean_mime,
             file_size_bytes=max(0, int(file_size_bytes)),
             notes=InputSanitizer.sanitize_text(notes, 600),
             status="DEPOSE",

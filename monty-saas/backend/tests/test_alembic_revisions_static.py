@@ -1,0 +1,141 @@
+"""Tests statiques de cohérence des révisions Alembic et des fonctions SQL sensibles.
+
+Ces tests ne nécessitent pas de base : ils verrouillent les invariants qui ont cassé
+le déploiement (identifiants de révision > VARCHAR(32), downgrade incomplet, fonction
+PL/pgSQL référençant une colonne inexistante ou ambiguë).
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
+ALEMBIC_VERSION_NUM_LEN = 32
+
+
+def _revision_modules() -> list[pathlib.Path]:
+    return sorted(p for p in VERSIONS_DIR.glob("0*.py"))
+
+
+def _module_constants(path: pathlib.Path) -> dict[str, object]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    values: dict[str, object] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                values[node.targets[0].id] = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError):
+                continue
+    return values
+
+
+def _load_module(path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(f"_migration_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _function_sql(sql_file: str, function_name: str) -> str:
+    text = (VERSIONS_DIR / sql_file).read_text(encoding="utf-8")
+    start = text.index(f"CREATE OR REPLACE FUNCTION {function_name}(")
+    terminator = "$$ LANGUAGE plpgsql SECURITY DEFINER;"
+    end = text.index(terminator, start) + len(terminator)
+    return text[start:end]
+
+
+class AlembicRevisionChainTests(unittest.TestCase):
+    def test_every_revision_id_fits_default_version_num_column(self) -> None:
+        for path in _revision_modules():
+            revision = _module_constants(path).get("revision")
+            self.assertIsInstance(revision, str, path.name)
+            self.assertLessEqual(len(revision), ALEMBIC_VERSION_NUM_LEN, f"{path.name} → {revision}")
+
+    def test_chain_is_linear_and_has_single_head(self) -> None:
+        modules = [_module_constants(p) for p in _revision_modules()]
+        revisions = {m["revision"]: m.get("down_revision") for m in modules}
+        parents = [down for down in revisions.values() if down is not None]
+        self.assertEqual(len(parents), len(set(parents)), "plusieurs révisions partagent le même parent")
+        heads = set(revisions) - set(parents)
+        self.assertEqual(len(heads), 1, f"têtes multiples détectées : {sorted(heads)}")
+        for down in parents:
+            self.assertIn(down, revisions, f"parent inconnu : {down}")
+
+    def test_legacy_revision_ids_that_fit_are_preserved(self) -> None:
+        # Renommer une révision déjà persistée casserait `alembic upgrade` sur les bases existantes.
+        legacy_ids = {
+            "0001_initial_multi_tenant_rls",
+            "0002_dual_audience_news_hub",
+            "0003_multi_country_jurisdiction",
+            "0004_v2_crm_marketplace_sync",
+            "0005_dvf_cache_and_v2_ops",
+            "0006_authorized_listing_feeds",
+            "0007_v2_dedup_and_kill_switch",
+            "0011_monty_price_index",
+        }
+        revisions = {_module_constants(p)["revision"] for p in _revision_modules()}
+        self.assertTrue(legacy_ids <= revisions, f"identifiants historiques disparus : {sorted(legacy_ids - revisions)}")
+
+    def test_revision_files_match_sql_files(self) -> None:
+        # 0013 rejoue des définitions extraites des fichiers SQL existants : pas de SQL propre.
+        python_only = {"0013_harden_auth_and_lead_functions.py"}
+        for path in _revision_modules():
+            if path.name in python_only:
+                continue
+            self.assertTrue(path.with_suffix(".sql").exists(), f"SQL manquant pour {path.name}")
+
+
+class MigrationFunctionContractTests(unittest.TestCase):
+    def test_0009_downgrade_restores_constraint_and_function(self) -> None:
+        module = _load_module(VERSIONS_DIR / "0009_notaries_rnic_interconnections.py")
+        restored = module._previous_submit_public_lead_sql()
+        self.assertIn("CREATE OR REPLACE FUNCTION monty_submit_public_lead(", restored)
+        self.assertNotIn("agency_notifications", restored, "la version 0008 ne doit pas notifier")
+        self.assertTrue(restored.rstrip().endswith("$$ LANGUAGE plpgsql SECURITY DEFINER;"))
+
+        source = (VERSIONS_DIR / "0009_notaries_rnic_interconnections.py").read_text(encoding="utf-8")
+        self.assertIn("public_inbound_leads_lead_kind_check", source)
+        self.assertIn("'BUYER_CONCIERGE', 'SEARCH_ALERT', 'SELLER_VALUATION'", source)
+        self.assertIn("NO FORCE ROW LEVEL SECURITY", source)
+
+    def test_public_lead_function_has_no_ambiguous_or_missing_columns(self) -> None:
+        for sql_file in (
+            "0008_portfolio_pipeline_and_public_leads.sql",
+            "0009_notaries_rnic_interconnections.sql",
+        ):
+            body = _function_sql(sql_file, "monty_submit_public_lead")
+            self.assertNotIn("ORDER BY created_at", body, f"{sql_file}: ORDER BY created_at ambigu")
+            self.assertNotIn("END, created_at ASC", body, f"{sql_file}: ORDER BY ambigu dans memberships")
+            contact_insert = body[body.index("INSERT INTO crm_contacts") : body.index("RETURNING id INTO v_contact_id")]
+            self.assertNotIn("\n        city,", contact_insert, f"{sql_file}: colonne crm_contacts.city inexistante")
+
+    def test_security_definer_functions_elevate_context_for_force_rls(self) -> None:
+        for sql_file, function_name in (
+            ("0004_v2_crm_marketplace_sync.sql", "monty_auth_register_agency"),
+            ("0009_notaries_rnic_interconnections.sql", "monty_auth_register_client"),
+            ("0009_notaries_rnic_interconnections.sql", "monty_submit_public_lead"),
+        ):
+            body = _function_sql(sql_file, function_name)
+            self.assertIn("set_config('app.current_role', 'SUPER_ADMIN', true)", body, function_name)
+            self.assertIn("COALESCE(v_previous_role, '')", body, function_name)
+
+    def test_0013_reapplies_all_hardened_functions(self) -> None:
+        module = _load_module(VERSIONS_DIR / "0013_harden_auth_and_lead_functions.py")
+        self.assertEqual(module.down_revision, "0012_v3_seller_orders")
+        for sql_file, function_name in module._FUNCTION_SOURCES:
+            extracted = module._extract_function(sql_file, function_name)
+            self.assertIn(f"FUNCTION {function_name}(", extracted)
+            self.assertIn("SECURITY DEFINER", extracted)
+
+
+if __name__ == "__main__":
+    unittest.main()
