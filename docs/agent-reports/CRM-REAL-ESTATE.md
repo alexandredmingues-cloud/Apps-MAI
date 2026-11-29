@@ -6,7 +6,8 @@
 - Date : 2026-11-29
 - Commits :
   - `0145adc` — `fix(crm): fiabiliser matching acquéreurs/biens et durcir services CRM`
-  - second commit docs : ce rapport (voir `git log --oneline -3`)
+  - `926528c` — `docs(crm): rapport de preuves CRM-REAL-ESTATE et PR prête`
+  - commit suivant — mise à jour du blocage PR dans ce rapport
 
 ## 0. Cartographie des entités CRM (biens / mandats / acquéreurs / vendeurs)
 
@@ -209,7 +210,7 @@ Vérifié de bout en bout avec données de test (voir tests ci-dessus). Constats
 ## 9. BLOCAGES POUR MANUS
 
 - [ ] Aucun blocage technique sur le périmètre autorisé.
-- [ ] **Push / PR** : `GITHUB_TOKEN` absent de l'environnement et `gh` non authentifié. La branche est poussée en `git push` si les credentials du remote sont disponibles ; sinon, pousser `agent/crm-real-estate` et ouvrir une PR **en brouillon** depuis cette branche vers `main` avec le titre/corps du §8.
+- [ ] **PR** : la branche est poussée (`926528c`), mais `GITHUB_TOKEN` est absent et `gh` n'est pas authentifié (`gh auth status` → not logged in) ; l'ouverture automatique de PR a échoué. **Action Manus** : ouvrir une PR **en brouillon** `agent/crm-real-estate` → `main` avec le titre/corps du §8.
 - [ ] **Hors périmètre (à arbitrer)** :
   - ajouter `PATCH /crm/contacts/{id}` (édition budget/ville/typologie) — `app/api/v1/crm_router.py` appartient à BACKEND/INTEGRATION ;
   - lier visites et offres à `crm_contacts` (FK `contact_id`) — migration Alembic réservée BACKEND ;
