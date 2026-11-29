@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "migration/flutter-multiplatform-2026-11"
+      - "agent/flutter-multiplatform"
     paths:
       - "monty-saas/mobile/**"
       - ".github/workflows/flutter-multiplatform.yml"
@@ -40,8 +41,6 @@ jobs:
         with:
           flutter-version: '3.41.2'
           cache: true
-      - name: Generate native platform scaffolding
-        run: flutter create --platforms=android,ios,web --project-name=mon_agent_mobile .
       - name: Flutter version
         run: flutter --version
       - name: Resolve dependencies
@@ -78,8 +77,6 @@ jobs:
         with:
           flutter-version: '3.41.2'
           cache: true
-      - name: Generate iOS platform scaffolding
-        run: flutter create --platforms=ios --project-name=mon_agent_mobile .
       - name: Resolve dependencies
         run: flutter pub get
       - name: Analyze and test
