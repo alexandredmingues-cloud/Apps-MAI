@@ -549,3 +549,40 @@ python -m unittest discover -s tests            -> Ran 210 tests, OK (skipped=2)
   Recommandation : généraliser l'approche rang/rôle PG (ticket à ouvrir).
 - **Downgrade 0021** : restaure la sémantique 0020 (service via GUC) mais **ne supprime pas** les rôles
   (infrastructure de cluster partagée) ni ne réintroduit les privilèges `PUBLIC`.
+
+### 11.7 Vérification GitHub (2026-11-29) — état des tâches et alerte d'intégration
+
+Vérifications faites via l'API REST (`/branches`, `/pulls/24`, `/commits/{sha}/check-runs`, `/issues/29`) :
+
+| Élément | Valeur observée | Verdict |
+|---|---|---|
+| `refs/heads/agent/backend-api-storage` | `b3672a12434ab952a5c264d232a2ddb6b9596284` | ✅ identique au local |
+| `main` | `341a4816e8fde1bc9e481758b6adf59f0b288ddd` | ✅ inchangée |
+| PR #24 (BACKEND → main) | `open`, `draft`, head = `b3672a1`, 8 commits, `unstable` | ✅ à jour, non fusionnée |
+| Checks du commit `b3672a1` | Backend FastAPI & Domain **success**, Frontend **success**, Android `in_progress` | ✅ backend vert |
+| PR #4 (`migration/flutter-multiplatform-2026-11`) | head `b808623`, non touchée | ✅ |
+
+Points de vigilance de l'issue #29 (vérification quotidienne) : **déjà couverts** dans cette branche.
+1. `safe_agency = body.agency_id.strip()` n'existe plus : `router.py` L584 appelle
+   `_resolve_firebase_agency(eff_role, body.agency_id, memberships)` (agence dérivée des
+   appartenances ACTIVE), avec le test négatif `test_spoofed_agency_is_refused`.
+2. `test_advisor_claim_can_take_director_role` n'existe plus ; `_resolve_firebase_role` plafonne
+   `advisor` à `AGENT`.
+
+**ALERTE — divergence du graphe Alembic (à arbitrer par Manus, hors de mon périmètre)**
+
+Deux lignées de migrations incompatibles coexistent sur le dépôt :
+
+| Branche | Lignée |
+|---|---|
+| `agent/backend-api-storage` (cette PR #24) | `0015_harden_functions` → `0020_rls_service_policies` → **`0021_rls_role_hardening`** |
+| `fix/p0-signed-rls-context-2026-11-28` (PR #11 → #12 → #13 → #15/#16/#17) | `0019_rls_remaining_tables` → `0020_security_definer_privileges` → `0021_signed_rls_context` → `0022_security_definer_search_path` |
+
+Les révisions `0019_rls_remaining_tables`, `0020_security_definer_privileges`,
+`0021_signed_rls_context`, `0022_security_definer_search_path` **n'existent pas** dans ma branche,
+et mes `0020_rls_service_policies` / `0021_rls_role_hardening` **n'existent pas** dans la leur.
+Fusionner les deux produirait plusieurs têtes Alembic (`upgrade head` en erreur) et deux approches
+concurrentes du contexte RLS (rôles PostgreSQL vs contexte signé HMAC).
+
+Recommandation : décider **une** lignée de référence (ou une révision de fusion explicite
+`merge_heads`), puis renuméroter l'autre. Je n'ai touché ni `main`, ni les branches d'un autre agent.
