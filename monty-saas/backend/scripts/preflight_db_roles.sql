@@ -19,12 +19,12 @@ BEGIN
     v_missing := v_missing || 'monty_app (LOGIN, NOSUPERUSER, NOBYPASSRLS)';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM pg_roles WHERE rolname = 'monty_service' AND rolcanlogin AND rolbypassrls
+    SELECT 1 FROM pg_roles WHERE rolname = 'monty_service' AND rolcanlogin AND NOT rolsuper AND rolbypassrls AND rolpassword IS NOT NULL
   ) THEN
     v_missing := v_missing || 'monty_service (LOGIN, BYPASSRLS)';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM pg_roles WHERE rolname = 'monty_auth' AND NOT rolcanlogin AND rolbypassrls
+    SELECT 1 FROM pg_roles WHERE rolname = 'monty_auth' AND NOT rolcanlogin AND NOT rolsuper AND rolbypassrls
   ) THEN
     v_missing := v_missing || 'monty_auth (NOLOGIN, BYPASSRLS)';
   END IF;
