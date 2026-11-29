@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import re
+import unicodedata
 import secrets
 import time
 from collections import deque
@@ -103,6 +104,7 @@ def decode_access_token(
 
 class InputSanitizer:
     VALID_ID_REGEX = re.compile(r"^[a-zA-Z0-9_\-]{1,128}$")
+    SAFE_FILE_NAME_REGEX = re.compile(r"[^A-Za-z0-9._-]+")
     CONTROL_CHARS_REGEX = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\uFEFF]")
     HTML_SCRIPT_REGEX = re.compile(r"(?is)<\s*/?\s*(script|iframe|object|embed|style)[^>]*>|javascript\s*:|on\w+\s*=")
     PROMPT_INJECTION_REGEX = re.compile(
@@ -117,6 +119,21 @@ class InputSanitizer:
         cleaned = cls.CONTROL_CHARS_REGEX.sub("", value)
         cleaned = cls.HTML_SCRIPT_REGEX.sub("", cleaned)
         return cleaned.strip()[:max_length]
+
+    @classmethod
+    def safe_file_name(cls, value: str, max_length: int = 200, fallback: str = "document") -> str:
+        """Réduit un nom de fichier au basename sûr (aucun séparateur, aucun `..`)."""
+        cleaned = cls.sanitize_text(value, max_length * 2)
+        base = cleaned.replace("\\", "/").split("/")[-1].strip().strip(".")
+        base = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
+        base = cls.SAFE_FILE_NAME_REGEX.sub("_", base)
+        base = re.sub(r"_+", "_", base).strip("._-")
+        if not base:
+            return fallback
+        stem, dot, ext = base.rpartition(".")
+        if dot and stem:
+            return f"{stem[: max(1, max_length - len(ext) - 1)]}.{ext[:16]}"
+        return base[:max_length]
 
     @classmethod
     def sanitize_ai_prompt_input(cls, value: str, max_length: int = 1200) -> str:

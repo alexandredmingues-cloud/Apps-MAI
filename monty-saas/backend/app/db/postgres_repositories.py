@@ -300,8 +300,7 @@ class PostgresAuthRepository:
         ttl_hours: int = 72,
     ) -> InviteRecord:
         ctx.require_permission(Permission.TEAM_MANAGE)
-        if role == MontyRole.SUPER_ADMIN:
-            raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        ctx.assert_can_grant_role(role)
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120) or clean_email.split("@")[0]
         if "@" not in clean_email:

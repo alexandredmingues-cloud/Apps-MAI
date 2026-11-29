@@ -283,6 +283,23 @@ async def create_seller_pack_checkout(
 
     order_id = InputSanitizer.sanitize_text(body.order_id, 96) or f"sp_{secrets.token_hex(8)}"
     amount_euro = max(5, int(settings.seller_pack_price_euro))
+    caller_user_id = ctx.user_id if ctx else ""
+
+    existing_order = (
+        await PostgresV3OrchestratorRepository(sf).get_seller_pack_order(order_id)
+        if sf is not None
+        else _seller_pack_orders.get(order_id)
+    )
+    if existing_order is not None:
+        existing_owner = str(existing_order.get("buyer_user_id") or "")
+        existing_status = str(existing_order.get("status") or "PENDING_PAYMENT")
+        if existing_status in ("PAID", "DELIVERED") or (
+            existing_owner != caller_user_id and (existing_owner or caller_user_id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Référence de commande déjà utilisée par un autre acheteur.",
+            )
 
     if not settings.stripe_secret_key:
         raise HTTPException(
@@ -359,6 +376,7 @@ async def create_seller_pack_checkout(
 async def verify_seller_pack_order(
     order_id: str = Query(min_length=2, max_length=96),
     session_id: str = Query(default="", max_length=160),
+    authorization: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict:
@@ -367,12 +385,18 @@ async def verify_seller_pack_order(
         if sf is not None
         else _seller_pack_orders.get(order_id)
     )
+    ctx = _resolve_optional_tenant(authorization, settings)
+    # Le dossier interne n'est communiqué qu'au propriétaire de la commande (session Stripe ou jeton du même acheteur).
+    is_owner = bool(order) and (
+        (bool(session_id) and str(order.get("stripe_session_id") or "") == session_id)
+        or (bool(ctx) and str(order.get("buyer_user_id") or "") == ctx.user_id)
+    )
     if order and str(order.get("status")) in ("PAID", "DELIVERED"):
         return {
             "order_id": order_id,
             "paid": True,
             "status": str(order.get("status")),
-            "dossier_id": str(order.get("dossier_id", "")),
+            "dossier_id": str(order.get("dossier_id", "")) if is_owner else "",
         }
     if session_id and settings.stripe_secret_key:
         try:
@@ -403,7 +427,7 @@ async def verify_seller_pack_order(
         "order_id": order_id,
         "paid": False,
         "status": str(order.get("status")) if order else "PENDING_PAYMENT",
-        "dossier_id": str(order.get("dossier_id", "")) if order else "",
+        "dossier_id": str(order.get("dossier_id", "")) if is_owner else "",
     }
 
 

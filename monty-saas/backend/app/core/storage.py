@@ -88,6 +88,18 @@ class ObjectStorageAdapter:
         )
         self._local_root.mkdir(parents=True, exist_ok=True)
 
+
+    def _resolve_local_path(self, clean_key: str) -> pathlib.Path:
+        """Résout une clé objet sous la racine locale en refusant toute traversée (CWE-22)."""
+        parts = [part for part in clean_key.replace("\\", "/").split("/") if part]
+        if any(part in (".", "..") for part in parts):
+            raise ValueError("Chemin objet invalide.")
+        root = self._local_root.resolve()
+        target = (root / pathlib.Path(*parts)).resolve()
+        if not target.is_relative_to(root) or target == root:
+            raise ValueError("Chemin objet invalide.")
+        return target
+
     @property
     def active_backend(self) -> str:
         if self._settings.supabase_url and self._settings.supabase_service_role_key:
@@ -166,9 +178,7 @@ class ObjectStorageAdapter:
                 expires_in_seconds=expires_in_seconds,
             )
 
-        local_target = (self._local_root / clean_key).resolve()
-        if not str(local_target).startswith(str(self._local_root.resolve())):
-            raise ValueError("Chemin objet invalide.")
+        local_target = self._resolve_local_path(clean_key)
         return StoredObjectInfo(
             backend="local",
             object_key=clean_key,
@@ -231,9 +241,7 @@ class ObjectStorageAdapter:
                 pass
 
         # Fallback disque local sécurisé
-        local_target = (self._local_root / clean_key).resolve()
-        if not str(local_target).startswith(str(self._local_root.resolve())):
-            raise ValueError("Chemin objet invalide.")
+        local_target = self._resolve_local_path(clean_key)
         local_target.parent.mkdir(parents=True, exist_ok=True)
         local_target.write_bytes(raw_bytes)
         return StoredObjectInfo(

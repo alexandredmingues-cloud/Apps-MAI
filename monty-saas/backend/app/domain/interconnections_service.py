@@ -294,7 +294,7 @@ class InterconnectionsService:
     ) -> ClientDocumentRecord:
         self._require_portal_or_pro(ctx)
         clean_title = InputSanitizer.sanitize_text(title, 180)
-        clean_file = InputSanitizer.sanitize_text(file_name, 200)
+        clean_file = InputSanitizer.safe_file_name(file_name, 200)
         if not clean_title or not clean_file:
             raise ValueError("Titre et nom de fichier obligatoires.")
         rec = ClientDocumentRecord(

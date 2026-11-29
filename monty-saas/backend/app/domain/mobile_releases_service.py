@@ -142,8 +142,8 @@ class MobileReleasesService:
         )
 
     def admin_list_releases(self, ctx: TenantContext) -> list[MobileAppRelease]:
-        if not (ctx.has_permission(Permission.AGENCY_MANAGE) or ctx.has_permission(Permission.PLATFORM_ADMIN)):
-            raise PermissionError("Accès réservé aux administrateurs.")
+        if not ctx.has_permission(Permission.PLATFORM_ADMIN):
+            raise PermissionError("Accès réservé aux administrateurs plateforme (publication APK globale).")
         return sorted(self._releases.values(), key=lambda r: (r.version_code, r.created_at), reverse=True)
 
     def register_uploaded_apk(
@@ -160,8 +160,8 @@ class MobileReleasesService:
         publish_now: bool = True,
         mark_recommended: bool = True,
     ) -> MobileAppRelease:
-        if not (ctx.has_permission(Permission.AGENCY_MANAGE) or ctx.has_permission(Permission.PLATFORM_ADMIN)):
-            raise PermissionError("Seul un administrateur peut publier un APK mobile.")
+        if not ctx.has_permission(Permission.PLATFORM_ADMIN):
+            raise PermissionError("Seul un administrateur plateforme peut publier un APK mobile global.")
 
         safe_name = pathlib.Path(file_name).name
         if not safe_name.endswith(".apk"):
@@ -216,8 +216,8 @@ class MobileReleasesService:
         is_recommended: bool | None = None,
         release_notes: str | None = None,
     ) -> MobileAppRelease:
-        if not (ctx.has_permission(Permission.AGENCY_MANAGE) or ctx.has_permission(Permission.PLATFORM_ADMIN)):
-            raise PermissionError("Accès réservé aux administrateurs.")
+        if not ctx.has_permission(Permission.PLATFORM_ADMIN):
+            raise PermissionError("Accès réservé aux administrateurs plateforme (publication APK globale).")
         rel = self._releases.get(release_id)
         if rel is None:
             raise ValueError("Version mobile introuvable.")

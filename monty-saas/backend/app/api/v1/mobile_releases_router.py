@@ -13,6 +13,7 @@ from app.core.rbac import Permission, TenantContext
 from app.core.storage import ObjectStorageAdapter
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.mobile_releases_service import MobileAppRelease, mobile_releases_service
+from app.domain.monty_ai_core import is_platform_admin
 
 mobile_releases_router = APIRouter(tags=["Phase 28 — Distribution APK Mobile"])
 
@@ -46,6 +47,15 @@ def _release_dto(rel: MobileAppRelease, *, storage: ObjectStorageAdapter | None 
     else:
         dto["storage_backend"] = "local"
     return dto
+
+
+def _require_platform_release_admin(ctx: TenantContext, settings: Settings) -> None:
+    """La distribution APK est globale : seuls les administrateurs plateforme listés peuvent la modifier."""
+    if not is_platform_admin(ctx, settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Publication APK globale réservée aux administrateurs plateforme (PLATFORM_ADMIN_USER_IDS).",
+        )
 
 
 @mobile_releases_router.get("/mobile/releases/latest")
@@ -117,10 +127,11 @@ async def download_mobile_apk(
 
 @mobile_releases_router.get("/admin/mobile/releases")
 async def admin_list_mobile_releases(
-    ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
+    ctx: TenantContext = Depends(require_permission(Permission.PLATFORM_ADMIN)),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
+    _require_platform_release_admin(ctx, settings)
     storage = ObjectStorageAdapter(settings)
     items = (
         await PostgresV3OrchestratorRepository(sf).list_mobile_releases(published_only=False)
@@ -149,10 +160,11 @@ class UploadApkBase64Request(BaseModel):
 @mobile_releases_router.post("/admin/mobile/releases/upload", status_code=status.HTTP_201_CREATED)
 async def admin_upload_mobile_apk(
     body: UploadApkBase64Request,
-    ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
+    ctx: TenantContext = Depends(require_permission(Permission.PLATFORM_ADMIN)),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
+    _require_platform_release_admin(ctx, settings)
     try:
         raw_bytes = base64.b64decode(body.content_base64, validate=True)
     except Exception as exc:
@@ -198,10 +210,11 @@ async def admin_upload_mobile_apk_binary(
     release_notes: str = "",
     publish_now: bool = True,
     mark_recommended: bool = True,
-    ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
+    ctx: TenantContext = Depends(require_permission(Permission.PLATFORM_ADMIN)),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
+    _require_platform_release_admin(ctx, settings)
     raw_bytes = await request.body()
     try:
         rel = mobile_releases_service.register_uploaded_apk(
@@ -242,10 +255,11 @@ class UpdateMobileReleaseRequest(BaseModel):
 async def admin_update_mobile_release(
     release_id: str,
     body: UpdateMobileReleaseRequest,
-    ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
+    ctx: TenantContext = Depends(require_permission(Permission.PLATFORM_ADMIN)),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
+    _require_platform_release_admin(ctx, settings)
     try:
         rel = mobile_releases_service.admin_update_release(
             ctx,
