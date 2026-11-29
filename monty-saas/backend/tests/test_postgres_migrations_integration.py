@@ -1584,6 +1584,75 @@ class UpgradeFunctionBodyTests(PostgresIntegrationBase):
         self.assertEqual(rows[0][1], _code_hash("LEGACY-CODE"))
 
 
+class RlsSecretProvisioningTests(PostgresIntegrationBase):
+    """[§16 P0-3] `scripts/provision_rls_context_secret.py` aligne API et base."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._execute("DELETE FROM monty_private.rls_context_secrets", as_super_admin=True)
+
+    def _run_script(self, secret: str):
+        env = dict(os.environ)
+        env["DATABASE_URL_SYNC"] = _sync_dsn()
+        env["RLS_CONTEXT_SECRET"] = secret
+        env.pop("ENVIRONMENT", None)
+        return subprocess.run(
+            [sys.executable, "scripts/provision_rls_context_secret.py"],
+            cwd=BACKEND_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+    def test_provisions_the_secret_used_by_the_api(self) -> None:
+        result = self._run_script(TEST_RLS_SECRET)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self._fetchall("SELECT secret FROM monty_private.rls_context_secrets")
+        self.assertEqual(rows[0][0], TEST_RLS_SECRET)
+        # La valeur provisionnée est bien celle qu'utilise l'application.
+        from app.core.config import load_settings
+
+        self.assertEqual(load_settings().effective_rls_context_secret, TEST_RLS_SECRET)
+
+    def test_is_idempotent(self) -> None:
+        self.assertEqual(self._run_script(TEST_RLS_SECRET).returncode, 0)
+        self.assertEqual(self._run_script(TEST_RLS_SECRET).returncode, 0)
+        rows = self._fetchall("SELECT count(*) FROM monty_private.rls_context_secrets")
+        self.assertEqual(rows[0][0], 1)
+
+    def test_rejects_a_short_secret(self) -> None:
+        result = self._run_script("too-short")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("32", result.stderr)
+        rows = self._fetchall("SELECT count(*) FROM monty_private.rls_context_secrets")
+        self.assertEqual(rows[0][0], 0)
+
+    def test_never_uses_an_ephemeral_secret(self) -> None:
+        from app.core.config import Settings
+
+        settings = Settings(
+            environment="development",
+            database_url="",
+            redis_url="",
+            jwt_secret="",
+            jwt_ttl_minutes=60,
+            allowed_origins=[],
+            openai_api_key="",
+            openai_model_fast="",
+            openai_model_complex="",
+            stripe_secret_key="",
+            stripe_webhook_secret="",
+            s3_endpoint="",
+            s3_bucket="",
+            s3_access_key="",
+            s3_secret_key="",
+        )
+        with self.assertRaises(RuntimeError):
+            settings.effective_rls_context_secret
+
+
 class RlsContextSecretGuardTests(PostgresIntegrationBase):
     """[§16 P0-3] Sans secret HMAC, le démarrage production est refusé."""
 

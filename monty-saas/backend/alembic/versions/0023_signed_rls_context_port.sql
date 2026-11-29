@@ -26,6 +26,20 @@ CREATE TABLE IF NOT EXISTS monty_private.rls_context_secrets (
 REVOKE ALL ON monty_private.rls_context_secrets FROM PUBLIC;
 
 -- Le propriétaire est le rôle des RPC SECURITY DEFINER : lui seul peut lire le secret.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'monty_auth') THEN
+    RAISE EXCEPTION
+      '0023: rôle monty_auth absent — exécuter scripts/init_db_roles.sql avant les migrations.';
+  END IF;
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = session_user)
+     AND NOT pg_has_role(session_user, 'monty_auth', 'MEMBER') THEN
+    RAISE EXCEPTION
+      '0023: le rôle de migration doit être superuser ou membre de monty_auth '
+      '(GRANT monty_auth TO <role_de_migration>) pour transférer monty_private.';
+  END IF;
+END $$;
+
 ALTER SCHEMA monty_private OWNER TO monty_auth;
 ALTER TABLE monty_private.rls_context_secrets OWNER TO monty_auth;
 

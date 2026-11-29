@@ -685,11 +685,9 @@ Nouveaux tests : `InviteCodeConfidentialityTests` (9), `RoleRankSpoofingTests` (
 - Une invitation créée avant 0022 dont le code en clair a été effacé reste réclamable (le hash est
   conservé) ; en revanche un downgrade 0022→0021 ne peut pas la réclamer (le code en clair n'existe
   plus) — comportement voulu (fail-closed).
-- Les GUC `app.current_user_id`/`app.current_agency_id` restent posés par l'application : leur
-  falsification par injection SQL permettrait d'agir *en tant qu'un autre membre*, mais **sans
-  gagner de rang** (le rang est lu dans `agency_memberships`). La correction complète (contexte
-  signé HMAC) est portée par la lignée `fix/p0-signed-rls-context-2026-11-28` ; décision
-  d'intégration toujours en attente (§11.7).
+- ~~Les GUC `app.current_user_id`/`app.current_agency_id` restent posés par l'application~~ →
+  **résolu en §13** (migration `0023`) : le contexte est signé (HMAC) et les GUC ne sont plus lus
+  par aucune fonction d'autorisation.
 
 ---
 
@@ -783,3 +781,27 @@ Nouveaux tests : `AccountTakeoverTests` (3), `ClaimEmailRequiredTests` (4),
 - Les tables hors 0020/0022 restent protégées par les helpers (donc signées) mais leur granularité
   de rôle n'a pas été revue dans ce lot.
 - Le downgrade 0023→0022 réintroduit les GUC falsifiables (état antérieur assumé).
+
+### 13.8 Clôture des points ouverts (§13.7)
+
+1. **Provisionnement du secret, outillé et testé** — `scripts/provision_rls_context_secret.py`
+   (idempotent) lit le secret via `load_settings().effective_rls_context_secret` et appelle
+   `monty_set_rls_context_secret()` : API et base partagent la même valeur par construction.
+   Branché au démarrage (`Dockerfile`, `render.yaml`) après `alembic upgrade head`.
+2. **Pas de secret éphémère** — `effective_rls_context_secret` ne retombe plus sur le secret
+   aléatoire de process : hors production il utilise `JWT_SECRET`, sinon il lève. Un secret
+   éphémère rendrait les jetons invérifiables entre instances uvicorn et worker.
+3. **Déploiement** — `RLS_CONTEXT_SECRET` ajouté à `render.yaml` (`sync: false`) et à
+   `monty-saas/docker-compose.yml` (backend + worker, défaut de dev explicite).
+4. **Droits du rôle de migration** — `0023` vérifie avant `ALTER OWNER` que le rôle de migration
+   est superuser ou membre de `monty_auth`, avec un message actionnable ; `init_db_roles.sql`
+   documente le `GRANT monty_auth TO <role_de_migration>`.
+5. **Arbitrage SUPER_ADMIN (tranché)** — un jeton **signé** `SUPER_ADMIN` vaut rang 100 : il n'est
+   émis que par l'API (`PLATFORM_ADMIN_USER_IDS` / contexte système des workers). Un GUC
+   `app.current_role='SUPER_ADMIN'` vaut 0 (testé). Les workers dépendent de ce rang pour
+   `_discover_agency_ids` et `_first_active_actor` (vérifié sous `monty_app`).
+
+Tests ajoutés : `RlsSecretProvisioningTests` (4 : provisionnement, idempotence, secret trop court,
+absence de secret éphémère).
+
+Total après clôture : `Ran 272 tests, OK (skipped=2)`.

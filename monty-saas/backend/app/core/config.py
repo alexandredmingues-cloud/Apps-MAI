@@ -99,7 +99,13 @@ class Settings:
             return self.rls_context_secret
         if self.is_production:
             raise RuntimeError("RLS_CONTEXT_SECRET doit être configuré en production.")
-        return self.effective_jwt_secret
+        if self.jwt_secret:
+            return self.jwt_secret
+        # Jamais de secret éphémère : le jeton doit rester vérifiable par la base et par
+        # tous les process (worker, plusieurs instances uvicorn).
+        raise RuntimeError(
+            "RLS_CONTEXT_SECRET (ou JWT_SECRET hors production) doit être configuré."
+        )
 
     @property
     def is_production(self) -> bool:

@@ -5,7 +5,7 @@ services:
     rootDir: monty-saas/backend
     plan: starter
     buildCommand: pip install -r requirements.txt
-    startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ]; then alembic upgrade head; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
+    startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ] || [ -n "$DATABASE_URL" ]; then alembic upgrade head && python scripts/provision_rls_context_secret.py; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
     healthCheckPath: /api/v1/health
     disk:
       name: monty-storage
@@ -30,6 +30,11 @@ services:
         sync: false
       # Migrations uniquement : DSN du rôle propriétaire (CREATEROLE pour 0021).
       - key: DATABASE_URL_SYNC
+        sync: false
+      # Secret HMAC du contexte RLS signé (migration 0023) : >= 32 caractères, distinct de
+      # JWT_SECRET. Il est aussi provisionné en base par scripts/provision_rls_context_secret.py
+      # au démarrage ; en production l'API refuse de démarrer sans lui.
+      - key: RLS_CONTEXT_SECRET
         sync: false
       - key: REDIS_URL
         sync: false
