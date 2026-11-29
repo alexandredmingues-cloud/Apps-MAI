@@ -365,13 +365,21 @@ simulé (mémoire vidée, application reconstruite), version toujours annoncée 
 base avec sa `object_key`, téléchargement `302` vers le bucket et SHA-256 identique,
 dépublication après redémarrage.
 
-**Limite assumée** : cet environnement n'a ni Docker ni serveur PostgreSQL (pas de
-privilèges root), donc les deux tests PostgreSQL sont *skipped* ici avec un message
-explicite. Ils s'exécutent dans le job CI `backend-postgres`, qui démarre un service
-`postgres:16`, applique `alembic upgrade head`, vérifie que la tête est
-`0014_mobile_release_object_key`, exécute `scripts/verify_rls_postgres.sql` sur une base
-réelle, puis lance les deux suites. La preuve « redémarrage » est donc produite par la CI,
-pas affirmée.
+**Preuve obtenue en CI (PostgreSQL 16 réel)**, job `backend-postgres` de la PR #20 :
+
+```
+Running upgrade 0013_rls_hardening_service_sessions -> 0014_mobile_release_object_key
+0014_mobile_release_object_key (head)
+RLS PostgreSQL : toutes les assertions ont réussi.
+12 passed, 1 warning in 5.97s
+```
+
+Ces 12 tests sont les 10 tests de `test_apk_release_chain.py` plus les 2 tests
+PostgreSQL. Ils couvrent donc, sur une base réelle : publication, redémarrage,
+`object_key` relue depuis la base, `/latest` servi depuis la base, téléchargement
+`302` vers le bucket, SHA-256 identique, dépublication après redémarrage. En local
+(pas de serveur PostgreSQL), ces 2 tests sont explicitement *skipped* — la preuve
+« redémarrage » vient de la CI, pas d'une affirmation.
 
 ---
 
