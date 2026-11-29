@@ -1,18 +1,17 @@
 -- =============================================================================
--- STATUT : SUPERSEDED par la migration backend `0021_rls_role_hardening`
---          (commit b3672a1, branche agent/backend-api-storage).
---          Les policies durcies sont implémentées dans 0021 :
+-- STATUT : SUPERSEDED par `0021_rls_role_hardening` (b3672a1) puis
+--          `0022_rls_residual_fixes` (e4f4127, branche agent/backend-api-storage).
+--          Les policies durcies sont implémentées dans 0021/0022 :
 --            * rôles monty_app / monty_service / monty_auth ;
 --            * monty_is_service_role() basé sur current_user (plus de GUC SERVICE) ;
---            * monty_role_rank() et écritures memberships/invites hiérarchiques ;
---            * seller_pack_orders / rnic_access_passes / stripe_webhook_events
---              en écriture service-only ;
+--            * monty_current_role_rank() dérivé de agency_memberships (0022) ;
+--            * invite_code_hash (sha256), invite_code effacé, SELECT restreint (0022) ;
+--            * écritures memberships/invites hiérarchiques, seller/rnic/stripe service-only ;
 --            * REVOKE PUBLIC + grants explicites.
 --          Ce fichier reste une référence historique : NE PAS l'appliquer sur une
---          base au niveau >= 0021.
---          Résidus connus à corriger en 0022 : voir docs/agent-reports/SECURITY.md §15
---          (lecture des codes d'invitation par les rôles tenant, rang encore basé sur
---          app.current_role, upgrade 0020→0021 qui conserve les anciens corps de RPC).
+--          base au niveau >= 0022.
+--          Résidus connus (account takeover d'un compte existant, e-mail optionnel,
+--          identité GUC) : voir docs/agent-reports/SECURITY.md §16.
 -- =============================================================================
 -- MON-AGENT — Propositions RLS (SECURITY) — NE PAS EXÉCUTER TEL QUEL EN PROD
 -- =============================================================================

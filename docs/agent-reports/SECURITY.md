@@ -304,12 +304,12 @@ Il inclut un helper `monty_is_service_role()` (basé sur `app.current_role='SERV
 des requêtes de vérification post-migration et une procédure de rollback d'urgence.
 **Aucune migration Alembic n'a été modifiée** (propriété BACKEND).
 
-> **Mise à jour 2026-11-29** : `0020_rls_service_policies` (`481e95c`) → re-audit **§14 : FAIL**
-> (rôle runtime superuser, GUC `SERVICE` spoofable, écritures trop larges). `0021_rls_role_hardening`
-> (`b3672a1`) corrige les P0 (rôles `monty_app`/`monty_service`/`monty_auth`, garde runtime,
-> `can_assign_role`, écritures service-only) mais le re-audit **§15 reste FAIL** : lecture des
-> codes d'invitation par les rôles tenant, rang encore basé sur `app.current_role`, upgrade
-> 0020→0021 conservant les anciens corps de RPC. `RLS_PROPOSALS.sql` est marqué superseded.
+> **Mise à jour 2026-11-29** : `0020` (`481e95c`) → **§14 FAIL** ; `0021` (`b3672a1`) corrige les
+> P0 de §14 mais **§15 FAIL** (codes d'invitation lisibles, rang GUC, upgrade conservant
+> `set_config`) ; `0022_rls_residual_fixes` (`e4f4127`) corrige les codes hachés/SELECT, le rang
+> rôle GUC, les RPC et les P1, mais le re-audit **§16 reste FAIL** : claim d'un compte existant →
+> JWT pour ce compte, e-mail optionnel, rang encore spoofable via `app.current_user_id`.
+> `RLS_PROPOSALS.sql` est superseded par 0021/0022.
 
 Priorité BACKEND recommandée :
 1. `agency_memberships`, `agency_invites` : **`FORCE ROW LEVEL SECURITY`** (tables d'autorisation).
@@ -400,6 +400,8 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
   écritures tenant-scopées non role/payment-scopées, `create_invite` sans `can_assign_role`).
 - RLS 0021 `b3672a1` : **FAIL** (§15 : lecture/claim d'invitation DIRECTOR par un rôle tenant,
   rang encore basé sur `app.current_role`, upgrade 0020→0021 conservant `set_config`).
+- RLS 0022 `e4f4127` : **FAIL** (§16 : claim d'un compte existant → JWT pour ce compte,
+  e-mail optionnel, rang encore spoofable via `app.current_user_id`).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -509,6 +511,12 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   (injection SQL) → DIRECTOR ; (c) l'upgrade 0020→0021 conserve `set_config('SUPER_ADMIN')`
   dans les corps de RPC ; (d) un ADMIN peut démettre/supprimer un DIRECTOR ; (e) un BUYER lit
   les commandes des autres acheteurs. Corrections P0/P1 listées §15.
+- [x] **RLS 0022 — FAIL (re-audit §16)** : codes hachés/SELECT restreint/claim hash-expiration-
+  usage unique-compte membre, rang rôle GUC, RPC sans `set_config`, P1 4-6 OK ; mais (a) claim
+  d'une invitation pour un e-mail existant d'une autre agence → JWT `sub` = compte existant
+  (takeover) ; (b) `p_email` optionnel → claim sans e-mail ; (c) `monty_current_role_rank` lit
+  `app.current_user_id` (spoof → rang 40, invitation ADMIN) ; (d) downgrade 0022 rend les
+  invitations ouvertes non réclamables (docstring inexact). Corrections P0/P1 §16.
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
@@ -914,3 +922,148 @@ Upgrade avec b3672a1 (0021) :
 la lecture/claim d'un code d'invitation `DIRECTOR` par un rôle tenant, et le rang encore basé
 sur `app.current_role`. L'upgrade 0020→0021 ne remplace pas les anciens corps de RPC. Ces points
 doivent être corrigés avant merge.
+
+---
+
+## 16. Re-audit final RLS — migration `0022_rls_residual_fixes` (`e4f4127`) — verdict FAIL
+
+**Commit audité** : `e4f4127f8ad95d360546aa75370824062304872b` sur
+`origin/agent/backend-api-storage` (parent `12b3899`, après `b3672a1`).
+**Méthode** : worktree détaché `/tmp/rls-audit3`, PostgreSQL 17.12. Base `monty_test`
+(head 0022, rôles réels) + base scratch `monty_rls_upgrade3` (upgrade réel 0020→head).
+Rôle applicatif réel `monty_app`, service `monty_service`, auth `monty_auth`.
+Aucune modification de la branche BACKEND.
+
+### Verdict par point
+
+| # | Point | Verdict | Preuve |
+|---|---|---|---|
+| 1 | P0-1 codes d'invitation | ⚠️ **FAIL partiel** | `invite_code_hash` (sha256, 64 hex), `invite_code` NULL au repos, SELECT AGENT/BUYER/ASSISTANT = 0, DIRECTOR = 2 lignes sans code, claim vérifie hash/expiration/usage unique/compte déjà membre. **Mais** `p_email` est optionnel (claim 3 args sans e-mail → DIRECTOR) et le claim d'une invitation pour l'e-mail d'un **compte existant d'une autre agence** renvoie ce compte (`user_id` existant) et le repository émet un JWT `sub` = ce compte → **account takeover**. |
+| 2 | P0-2 rang non spoofable | ✅ **PASS sur le test demandé** | `SET app.current_role='SUPER_ADMIN'` + AGENT → DIRECTOR refusé ; BUYER + GUC DIRECTOR → ADMIN refusé ; `monty_role_rank_for_policy()` = 20 pour AGENT, 30 pour ADMIN, 0 sans contexte. **Résidu** : le helper lit `app.current_user_id`/`app.current_agency_id` ; en les positionnant sur le DIRECTOR, le rang devient 40 et une invitation ADMIN passe (voir résidus). |
+| 3 | P0-3 upgrade 0020→head | ✅ **PASS** | Base scratch migrée depuis `481e95c` (0020) puis head : les 5 RPC ont `set_config=0`, `SUPER_ADMIN=0`, owner `monty_auth` ; `lookup_login`, `claim_invite`, `register_agency`, `register_client`, `submit_public_lead` fonctionnent. |
+| 4 | P1 4-6 | ✅ **PASS** | ADMIN → DIRECTOR : UPDATE 0 / DELETE 0 ; BUYER ne voit que sa commande (`ord-a-buyer1`, pas `ORD-A-OTHER`) ; BUYER ne voit que sa propre appartenance. |
+| 5 | Non-régression | ✅ **PASS** | 245 tests OK/2 skips ; 46/46 ciblés ; flux invitation complet (hash, code retourné une fois, claim avec e-mail), login, register agency/client, lead public, upgrade 5 RPC. |
+| 6 | Résidu `monty_is_super_admin()` hors 0022 | ✅ **PASS** | Documenté comme ticket séparé (BACKEND.md §12.4) ; 0 policy des 5 tables n'utilise `monty_is_super_admin` ; les 5 tables sont couvertes par 0022. |
+
+### Preuves — tests
+
+```
+python -m unittest discover -s tests -v
+Ran 245 tests — OK (skipped=2)
+
+InviteCodeConfidentialityTests (9) + RoleRankSpoofingTests (4) + UpgradeFunctionBodyTests (2)
++ RlsReadIsolationTests (8) + RlsWriteHardeningTests (13) + AuthFunctionsOwnershipTests (5)
++ test_deployment_runtime_roles (5)
+Ran 46 tests — OK
+```
+
+### Preuves — codes d'invitation au repos / SELECT
+
+```
+at rest : target_email | role | code_null=t | hash_len=64 (3 invitations)
+AGENT  (agence A) -> count(agency_invites) = 0
+BUYER  (agence A) -> count(agency_invites) = 0
+DIRECTOR (agence A) -> 2 invitations, count(invite_code) = 0
+```
+
+### Preuves — claim sans e-mail
+
+```
+SET SESSION AUTHORIZATION monty_app;
+SELECT ... FROM monty_auth_claim_invite('INV-DIR-A-1-plaintext-code','hash','NoEmail');
+-> user_id=..., agency_id=A, role=DIRECTOR, email=nouveau.dir@test.fr
+```
+
+Le test `test_agent_cannot_claim_a_director_invite_on_its_own_email` ne couvre que le cas
+« déjà membre actif de la même agence » ; un AGENT/BUYER qui obtient un code `DIRECTOR`
+(fuite, transfert, log) peut le réclamer pour un nouvel e-mail, surtout sans e-mail : la
+fonction ne vérifie pas le rôle du demandeur. La confidentialité du code est la seule barrière.
+
+### Preuves — account takeover d'un compte existant
+
+```
+DIRECTOR A crée une invitation ADMIN pour agent.b@test.fr (compte AGENT de l'agence B)
+claim_invite(code, ..., email='agent.b@test.fr') ->
+  session_user_id = dddddddd-... (USER_B)
+  session_agency = A, role = ADMIN
+  jwt_sub = dddddddd-... , jwt_aid = A, jwt_role = ADMIN
+```
+
+### Preuves — identité GUC (rang)
+
+```
+monty_app, agence A, app.current_user_id = USER_A (DIRECTOR), app.current_role = BUYER
+  monty_role_rank_for_policy() -> 40
+  INSERT agency_invites (role='ADMIN') -> INSERT 0 1
+  (USER_A UUID lisible dans users, table sans RLS)
+```
+
+### Preuves — P0-2 explicite
+
+```
+GUC SUPER_ADMIN + AGENT -> INSERT DIRECTOR : RLS violation
+GUC DIRECTOR + BUYER   -> INSERT ADMIN    : RLS violation
+```
+
+### Preuves — P1
+
+```
+ADMIN -> UPDATE DIRECTOR : UPDATE 0 ; DELETE DIRECTOR : DELETE 0
+BUYER  -> SELECT seller_pack_orders : seulement ord-a-buyer1 (pas ORD-A-OTHER)
+BUYER  -> SELECT agency_memberships : seulement sa propre ligne
+```
+
+### Preuves — upgrade 0020 → head
+
+```
+Base 0020 (481e95c) : 5 RPC body set_config = t
+Upgrade head (e4f4127) : 5 RPC owner=monty_auth, set_config = f, SUPER_ADMIN = f
+RPC : register_agency=DIRECTOR ; lookup_login=1 ; claim_invite=AGENT ;
+      register_client=BUYER ; submit_public_lead=lead_id
+```
+
+### Résidus et corrections
+
+**P0 — bloquant**
+1. **Account takeover** : si `target_email` correspond à un compte existant (même d'une autre
+   agence), `claim_invite` ajoute l'appartenance et renvoie ce `user_id` ; le repository émet
+   un JWT `sub=user_id` sans vérifier le mot de passe du compte existant. Un porteur du code
+   obtient une session pour ce compte. Correctif : si l'e-mail existe, exiger l'authentification
+   de ce compte (mot de passe ou session déjà authentifiée avec le même `sub`) avant d'ajouter
+   l'appartenance et d'émettre le JWT ; sinon refuser. Test : compte existant en B, invitation
+   en A → claim refusé ou login requis, aucun JWT pour le compte.
+2. **E-mail optionnel** : `p_email citext DEFAULT NULL` et `ClaimInviteRequest.email=""` →
+   un claim 3 args sans e-mail réussit. Rendre `p_email` obligatoire (pas de défaut) et le champ
+   API requis ; test : invitation valide sans e-mail → refus.
+3. **Identité GUC** : `monty_current_role_rank()` lit `app.current_user_id`/`app.current_agency_id`.
+   Un `SET app.current_user_id = <DIRECTOR>` (injection SQL ; UUID lisible dans `users` sans RLS)
+   donne le rang 40 et permet une invitation ADMIN. Utiliser un contexte signé (HMAC) ou une
+   identité non GUC ; au minimum, RLS sur `users` et plafonner le rang si l'identité n'est pas
+   le sujet authentifié. Test : `app.current_user_id=DIRECTOR` + invitation ADMIN → refus.
+
+**P1 — durcissement**
+4. **Downgrade 0022** : le downgrade recrée `monty_auth_claim_invite(varchar,text,varchar)` qui
+   lit `invite_code` (NULL après 0022) ; les invitations ouvertes ne sont **pas** réclamables via
+   le hash, contrairement au docstring. Soit garder la lecture du hash dans le downgrade, soit
+   documenter que les invitations ouvertes doivent être réémises ; test de downgrade.
+5. `agency_invites` DELETE : un ADMIN peut supprimer une invitation DIRECTOR (DoS) ; ajouter
+   `monty_role_rank_for_policy() > monty_role_rank(role)` au `USING`.
+6. `users`/`agencies`/CRM : `monty_is_super_admin()` GUC encore présent ; ticket séparé
+   (BACKEND.md §12.4), n'invalide pas les 5 tables.
+
+### Chiffrage du risque
+
+- **Critique** : account takeover d'un compte existant via une invitation (JWT `sub` = victime).
+- **Élevé** : identité GUC (`app.current_user_id`) → rang 40 → invitation ADMIN (injection SQL +
+  UUID lisible dans `users`).
+- **Moyen** : e-mail optionnel (second facteur contournable) ; downgrade 0022 (invitations
+  ouvertes non réclamables).
+- **Faible** : ADMIN peut supprimer une invitation DIRECTOR (DoS) ; GUC `monty_is_super_admin`
+  hors 0022 (ticket).
+
+### Conclusion
+
+**FAIL.** 0022 corrige l'essentiel des résidus §15 (hash/effacement/SELECT, rang rôle GUC, RPC
+sans `set_config`, P1 4-6) et les tests explicites passent, mais le flux de claim permet toujours
+un **account takeover** d'un compte existant et le rang reste spoofable via l'identité GUC ;
+l'e-mail est optionnel. Ces points doivent être corrigés avant merge.
