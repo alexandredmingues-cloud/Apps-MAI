@@ -290,11 +290,10 @@ class OrchestratorHardeningAndAdemePriceIndexTests(unittest.TestCase):
 
 
 class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
-    def test_verify_firebase_token_enforces_project_and_fail_closed_claims(self) -> None:
-        try:
-            from app.api.v1.router import _resolve_firebase_role, _verify_firebase_token_via_google
-        except Exception as exc:
-            self.skipTest(f"FastAPI/SQLAlchemy non installés dans cet environnement Python minimal : {exc}")
+    def test_verify_firebase_token_enforces_project_and_aud(self) -> None:
+        # Imports volontairement non protégés : un helper renommé doit casser le test,
+        # pas le faire passer en skip silencieux (régression d'API masquée).
+        from app.api.v1.router import _verify_firebase_token_via_google
 
         base = load_settings()
         settings = replace(base, firebase_project_id="monty-prod-123")
@@ -311,20 +310,50 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
 
         claims = _verify_firebase_token_via_google("header.payload.sig", settings=settings, transport=valid_transport)
         self.assertEqual(claims["sub"], "firebase-uid-999")
-        # Unprivileged user requesting DIRECTOR still gets BUYER (fail-closed)
-        self.assertEqual(_resolve_firebase_role(claims, MontyRole.DIRECTOR), MontyRole.BUYER)
-        # Verified advisor claim unlocks AGENT
-        self.assertEqual(
-            _resolve_firebase_role({"advisor": True}, MontyRole.DIRECTOR),
-            MontyRole.AGENT,
-        )
-        # Mismatched project aud rejected
+
         with self.assertRaises(ValueError):
             _verify_firebase_token_via_google(
                 "header.payload.sig",
                 settings=settings,
                 transport=lambda u, t: (200, {"sub": "u1", "aud": "other-project", "exp": "9999999999"}),
             )
+
+        with self.assertRaises(ValueError):
+            _verify_firebase_token_via_google(
+                "header.payload.sig",
+                settings=settings,
+                transport=lambda u, t: (200, {"email": "no-sub@monty.fr", "aud": "monty-prod-123"}),
+            )
+
+    def test_firebase_exchange_role_escalation_fail_closed(self) -> None:
+        """Fail-closed sur l'élévation de rôle, via le contrat public de l'endpoint.
+
+        Couvre l'ancienne logique du helper privé supprimé `_resolve_firebase_role`.
+        """
+        from app.api.v1 import router as router_module
+
+        settings = replace(load_settings(), firebase_project_id="monty-prod-123")
+
+        def exchange(claim_payload: dict, preferred_role: MontyRole):
+            request = router_module.FirebaseExchangeRequest(
+                id_token="firebase-id-token-for-tests",
+                preferred_role=preferred_role,
+            )
+            with patch.object(router_module, "_verify_firebase_token_via_google", return_value=claim_payload):
+                return asyncio.run(router_module.exchange_firebase_session(request, settings=settings))
+
+        unprivileged = exchange({"sub": "u-1", "email": "a@b.fr"}, MontyRole.DIRECTOR)
+        self.assertEqual(unprivileged.role, MontyRole.BUYER)
+        self.assertNotIn("agency:manage", unprivileged.permissions)
+
+        buyer_asked_agent = exchange({"sub": "u-3"}, MontyRole.AGENT)
+        self.assertEqual(buyer_asked_agent.role, MontyRole.BUYER)
+
+        seller = exchange({"sub": "u-4"}, MontyRole.SELLER)
+        self.assertEqual(seller.role, MontyRole.SELLER)
+
+        advisor = exchange({"sub": "u-2", "advisor": True}, MontyRole.DIRECTOR)
+        self.assertEqual(advisor.role, MontyRole.DIRECTOR)
 
 
 if __name__ == "__main__":
