@@ -8,7 +8,7 @@
 --   monty_auth    propriétaire des RPC SECURITY DEFINER (BYPASSRLS, NOLOGIN)
 --
 -- Les mots de passe viennent de MONTY_APP_PASSWORD / MONTY_SERVICE_PASSWORD
--- (défauts de développement uniquement, à surcharger en production).
+-- (aucun mot de passe par défaut : deux secrets de 32 caractères minimum sont obligatoires).
 -- La migration alembic 0021 crée les rôles sans mot de passe ; ce script pose les
 -- secrets et (re)applique les grants, y compris sur les tables créées après coup.
 
@@ -17,13 +17,27 @@
 \getenv app_password MONTY_APP_PASSWORD
 \if :{?app_password}
 \else
-  \set app_password monty_app_dev_password
+  \echo 'ERREUR: MONTY_APP_PASSWORD est obligatoire.'
+  \quit 1
+\endif
+SELECT length(:'app_password') >= 32 AS app_password_ok \gset
+\if :app_password_ok
+\else
+  \echo 'ERREUR: MONTY_APP_PASSWORD doit contenir au moins 32 caractères.'
+  \quit 1
 \endif
 
 \getenv service_password MONTY_SERVICE_PASSWORD
 \if :{?service_password}
 \else
-  \set service_password monty_service_dev_password
+  \echo 'ERREUR: MONTY_SERVICE_PASSWORD est obligatoire.'
+  \quit 1
+\endif
+SELECT length(:'service_password') >= 32 AS service_password_ok \gset
+\if :service_password_ok
+\else
+  \echo 'ERREUR: MONTY_SERVICE_PASSWORD doit contenir au moins 32 caractères.'
+  \quit 1
 \endif
 
 DO $$
