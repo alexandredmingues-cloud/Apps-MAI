@@ -17,11 +17,12 @@ après `git fetch` sont ci-dessous.
 | #24 | `agent/backend-api-storage` | `5300a64` | `main` (`341a481`) | **Socle backend RLS/Firebase** : `0015_harden_functions`, `0020`→`0024`, contexte RLS signé, cap du rang, claim authentifié, scripts rôles/secret. |
 | #21 | `security/firebase-role-resolution` | `7eb1fad` | `main` | **Source Firebase/role resolution + hardening** : test réel de la garde d'élévation, throttling, login timing, HTTP hardening, storage fail-fast, APK, `0013`/`0014`. |
 | #5 | `fix/step2-production-hardening-2026-11-27` | `5e2b2b3` | `brand/mon-agent-identity-2026` (`06a5580`) | **Source legacy** : session revalidation (`0015`), RLS force/payment (`0016`/`0017`), mobile version uniqueness (`0018`), RNIC/billing. Base **brand**, pas `main`. |
-| #23 | `agent/security-rls-auth` | `9218485` (distant) / `42c7694` (local §18) | `main` | **Couche SECURITY** : Firestore rules/tests, auth Java, RBAC/JWT/SSRF, tests sécurité, rapports §14→§18, propositions RLS. Aucune migration. |
+| #23 | `agent/security-rls-auth` | `bc74dcf` (plan) / `ac58b56` (Firestore/CI) | `main` | **Couche SECURITY** : Firestore rules/tests (entitlements server-owned), auth Java, RBAC/JWT/SSRF, tests sécurité, rapports §14→§19, propositions RLS, CI émulateur. Aucune migration. |
 
-> La PR #23 affichait un corps « RLS PASS » alors que sa tête distante `9218485` est le
-> commit §17 FAIL. Le commit local `42c7694` (§18 PASS) doit être poussé en fast-forward
-> pour aligner la PR.
+> La PR #23 a été réécrite par un acteur concurrent : `ac58b56` = `42c7694` (§18 PASS)
+> + 4 commits Firestore/CI (entitlements server-owned, tests émulateur, CI Android/lint).
+> Le plan de convergence est rebasé en `bc74dcf` et poussé en fast-forward ; il préserve
+> ces 4 commits. Le corps de PR doit être rafraîchi par Manus.
 
 ## 2. Architecture cible
 
@@ -52,7 +53,8 @@ Règles d'architecture :
 3. **Le rang est plafonné par le rôle signé** (`0024`) : un advisor AGENT avec une
    membership DIRECTOR vaut 20, pas 40.
 4. **Firestore reflète la même isolation** : `firestore.rules` + `firestore.test.js`
-   (émulateur) ; pas de rôle client auto-attribué.
+   (émulateur) ; pas de rôle client auto-attribué ; **plan/entitlements server-owned**
+   (un client ne peut pas activer un plan payant ni modifier son entitlement).
 5. **Séparation des rôles PostgreSQL** : `monty_app` (NOSUPERUSER NOBYPASSRLS),
    `monty_service`/`monty_auth` (BYPASSRLS, service/migration), secret HMAC dans
    `monty_private`, advisory lock des migrations.
@@ -69,8 +71,8 @@ Fichiers modifiés par chaque PR (base `main`, sauf #5 base `brand`) :
 | #24 + #5 | 7 | **9** |
 | #24 + #23 | 6 | **1** (`auth_and_billing.py`) |
 | #21 + #5 | 11 | **13** |
-| #21 + #23 | 3 | **2** (`rbac.py`, `auth_and_billing.py`) |
-| #5 + #23 | 0 | **0** |
+| #21 + #23 | 4 | **3** (`monty-ci.yml`, `rbac.py`, `auth_and_billing.py`) |
+| #5 + #23 | 1 | **1** (`monty-ci.yml`) |
 
 Fichiers uniques à porter (hors doublons) :
 
@@ -159,7 +161,8 @@ Branche d'intégration dédiée (INTEGRATION), **jamais `main`** :
 3. **Porter #5** : `0015` → `0026`, `0018` → `0028`, `notaries_rnic_router.py`, tests
    session/billing/RLS. Ne pas merger la base brand ni `0016`/`0017`.
 4. **Merge #23 en dernier** : Firestore rules/tests, auth Java, RBAC/JWT/SSRF, docs.
-   Résoudre `auth_and_billing.py` (1 conflit avec #24) et `rbac.py` (avec #21).
+   Résoudre `auth_and_billing.py` (1 conflit avec #24), `rbac.py` et `monty-ci.yml`
+   (avec #21), `monty-ci.yml` (avec #5).
 5. **Gates** puis PR d'intégration en brouillon. #5/#21/#24 deviennent superseded ;
    #23 est mise à jour ; **#4 Flutter n'est pas touchée**.
 
@@ -190,7 +193,8 @@ Propriétaires :
 | `app/api/v1/billing_router.py` | #21/#5 ; vérifier RLS payment #24. |
 | `app/api/v1/mobile_releases_router.py` / `mobile_releases_service.py` | #21 object key + #5 unicité version ; ordre 0027→0028. |
 | `render.yaml` | #24 service/RLS secret + #5 ; garder les 3 pools. |
-| `firestore.rules` / `firestore.test.js` / Java auth | #23 ; pas de conflit backend. |
+| `firestore.rules` / `firestore.test.js` / Java auth | #23 ; pas de conflit backend ; conserver les tests entitlements server-owned. |
+| `.github/workflows/monty-ci.yml` | #23 (émulateur Firestore + Android/lint) + #21/#5 CI ; merge manuel, garder les jobs des trois. |
 | `AGENTS.md`, CI, docs | #21/#23/#24 ; merge documentaire. |
 
 ## 7. Gates de vérification
@@ -207,15 +211,16 @@ Propriétaires :
 4. Firebase : advisor plafonné AGENT ; agence spoofée refusée ; client confiné ;
    aucun JWT pour un compte non authentifié.
 5. Firestore : `npm test` (émulateur) ; agence A ne lit/écrit pas B ; rôles staff/
-   advisor ; pas d'auto-élévation.
+   advisor ; pas d'auto-élévation ; **plan/entitlements server-owned** (rejet d'une
+   activation payante côté client).
 6. PR #4 Flutter : **0 fichier modifié** ; `main` : **0 commit direct**.
 
 ## 8. Blocages / actions Manus
 
 - [ ] **Têtes de PR obsolètes** : l'API GitHub renvoie `ac58b56` (#23) et `88f7eb2`
   (#24) alors que les branches réelles sont `9218485` et `5300a64`. Rafraîchir les PR.
-- [ ] **#23** : pousser le commit §18 `42c7694` (fast-forward) et ce plan ; le corps
-  « RLS PASS » doit correspondre à la tête.
+- [ ] **#23** : `bc74dcf` est poussé (fast-forward) ; il contient §18 + ce plan et
+  préserve `ac58b56` (Firestore/CI). Rafraîchir le corps de PR côté Manus.
 - [ ] **#5** : ne pas merger la base `brand` ; extraire uniquement `0015`, `0018`,
   `notaries_rnic_router.py` et les tests. Décider du sort de `0013_brand`/`0014` (PR
   marque séparée).

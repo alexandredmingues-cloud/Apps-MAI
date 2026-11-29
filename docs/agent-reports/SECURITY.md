@@ -414,7 +414,7 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
   fail-fast, advisory lock, upgrade/downgrade, 288 tests OK/2 skips, 0 GUC brut).
 - Convergence #5/#21/#23/#24 : plan `docs/agent-reports/CONVERGENCE_FIREBASE_RLS.md` ;
   #24 socle, #21 porté, #5 source-only, #23 dernier ; chaîne 0025–0028 ; conflits
-  12/9/1/13/2/0. Aucune fusion, `main` et PR #4 intactes.
+  12/9/1/13/3/1. Aucune fusion, `main` et PR #4 intactes.
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -542,7 +542,7 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
 - [ ] **Convergence #5/#21/#23/#24** : plan `docs/agent-reports/CONVERGENCE_FIREBASE_RLS.md` ;
   #24 socle (0020–0024), #21 porté (Firebase/hardening, 0025/0027), #5 source-only (session/
   mobile, 0026/0028, base brand non mergée), #23 dernier (Firestore/Java/docs). Conflits
-  backend 12+9+13 ; chaîne unique 0012→0015→0020–0024→0025–0028. **INTEGRATION/BACKEND**
+  backend 12+9+13 et CI ; chaîne unique 0012→0015→0020–0024→0025–0028. **INTEGRATION/BACKEND**
   doit créer la branche et la PR brouillon ; `main` et PR #4 intactes.
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
@@ -1384,10 +1384,10 @@ sans toucher à `main` ni à la PR #4 Flutter. Plan détaillé :
 | #24 | `5300a64` | main | Socle backend RLS/Firebase : `0020`–`0024`, contexte signé, cap du rang, claim authentifié. |
 | #21 | `7eb1fad` | main | Firebase role resolution + hardening (throttling, login timing, HTTP, storage, APK), `0013`/`0014`. |
 | #5 | `5e2b2b3` | brand | Legacy : session revalidation, RLS force/payment, mobile version, RNIC/billing, `0015`–`0018`. |
-| #23 | `9218485` distant / `42c7694` local | main | Firestore rules/tests, auth Java, RBAC/JWT/SSRF, rapports §14→§18 ; aucune migration. |
+| #23 | `bc74dcf` / `ac58b56` | main | Firestore rules/tests (entitlements server-owned), auth Java, RBAC/JWT/SSRF, rapports §14→§19, CI émulateur ; aucune migration. |
 
 Conflits de fusion réels : #24+#21 = **12**, #24+#5 = **9**, #24+#23 = **1**,
-#21+#5 = **13**, #21+#23 = **2**, #5+#23 = **0**.
+#21+#5 = **13**, #21+#23 = **3**, #5+#23 = **1** (CI).
 
 ### Décision de convergence
 
@@ -1400,7 +1400,7 @@ Conflits de fusion réels : #24+#21 = **12**, #24+#5 = **9**, #24+#23 = **1**,
    `0018` → `0028`, `notaries_rnic_router.py` et les tests. Ne pas porter `0016`/`0017`
    (doublons/supersédés).
 4. **#23 est mergée en dernier** : Firestore/Java/docs ; résoudre
-   `auth_and_billing.py` et `rbac.py`.
+   `auth_and_billing.py`, `rbac.py` et `monty-ci.yml`.
 5. **Chaîne Alembic cible** : `0012 → 0015_harden_functions → 0020 → 0021 → 0022 →
    0023 → 0024 → 0025_rls_foundation_other_tables → 0026_auth_session_revalidation →
    0027_mobile_release_object_key → 0028_mobile_release_version_uniqueness`.
@@ -1417,7 +1417,8 @@ Conflits de fusion réels : #24+#21 = **12**, #24+#5 = **9**, #24+#23 = **1**,
   toutes les tables tenant.
 - Firebase : advisor plafonné AGENT ; agence spoofée refusée ; client confiné ; aucun
   JWT pour un compte non authentifié.
-- Firestore : isolation A/B, rôles staff/advisor, pas d'auto-élévation.
+- Firestore : isolation A/B, rôles staff/advisor, pas d'auto-élévation ; plan/entitlements
+  server-owned (rejet d'une activation payante côté client).
 
 ### Statut
 
