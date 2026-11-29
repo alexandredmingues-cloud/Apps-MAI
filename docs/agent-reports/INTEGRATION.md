@@ -287,7 +287,7 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 - [x] **PR de cette branche** : PR **#22** ouverte en brouillon, sans fusion. Aucune action requise, sinon la revue et la décision de Manus.
 
 
-## 9. Rafraîchissement n°3 — 2026-11-29
+## 9. Rafraîchissement n°5 — 2026-11-29
 
 ### 9.1 Contexte vérifié
 
@@ -296,27 +296,29 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 - 45 branches distantes, 20 PR ouvertes, toutes en brouillon sauf #1 et #2.
 - Les cinq agents ont livré du code et une PR ; FLUTTER a ouvert #27 empilée sur PR #4.
 - Deux nouveaux commits sont arrivés pendant l'analyse : BACKEND `e736179` et CRM `6505ce9`.
+- Puis SECURITY `5e26ad2` (tests d'isolation + revue P1) et FLUTTER `88773b6` (réseau/session/accessibilité) ont été intégrés.
+- Enfin QA `e977478` (tests frontend, validation P1 sur `e736179`, relance complète) a été intégré.
 
 ### 9.2 Matrice des branches agent
 
 | Agent | Tip | Commits devant `main` | Fichiers | Diffstat | PR | Tests locaux |
 |---|---|---|---|---|---|---|
-| SECURITY | `3f2f87f` | 2 | 11 | +1278 / -19 | #23 | 113 tests : 111 OK, 2 KO APK, 1 skip |
+| SECURITY | `5e26ad2` | 3 | 12 | +1908 / -19 | #23 | 120 tests : 118 OK, 2 KO APK, 1 skip |
 | BACKEND | `e736179` | 4 | 26 | +1607 / -90 | #24 | 139 OK, 3 skip |
-| FLUTTER | `04fc355` | 44 (41 PR #4 + 3) | 140 | +11091 / -164 | #27 (base PR #4) | Backend 102 OK ; CI Flutter OK |
+| FLUTTER | `88773b6` | 46 (41 PR #4 + 5) | 140 | +11633 / -164 | #27 (base PR #4) | Backend 102 OK ; CI Flutter en cours |
 | CRM-REAL-ESTATE | `6505ce9` | 7 | 16 | +1408 / -74 | #25 | 118 tests : 115 OK, 2 KO APK, 1 skip |
-| QA-PERFORMANCE | `3daefc3` | 8 | 10 | +1034 / -32 | #26 | 104 tests : 1 erreur P1, 1 skip, 1 xfail |
-| INTEGRATION | `a60954a` + ce rapport | 5 | 8 | +1045 / -0 (à `a60954a`) | #22 | Vérifications documentaires OK |
+| QA-PERFORMANCE | `e977478` | 10 | 16 | +4095 / -464 | #26 | 102 backend : 1 KO P1, 1 skip, 1 xfail ; frontend 38 OK ; Firestore 10/10 ; Android 15/15 |
+| INTEGRATION | `8a82c7f` + ce rapport | 6 | 8 | +1054 / -0 (à `8a82c7f`) | #22 | Vérifications documentaires OK |
 
 ### 9.3 Nouvelles PR #23 à #27
 
 | PR | Head | Base | Commits | Fichiers / diff | Observation |
 |---|---|---|---|---|---|
-| #23 | `agent/security-rls-auth` | `main` | 2 | 11 / +1278/-19 | Durcissement Firestore, RBAC, JWT, SSRF |
+| #23 | `agent/security-rls-auth` | `main` | 3 | 12 / +1908/-19 | Durcissement Firestore, RBAC, JWT, SSRF, RLS proposées |
 | #24 | `agent/backend-api-storage` | `main` | 4 | 26 / +1607/-90 | Migrations, RLS, stockage, workers, P1 |
 | #25 | `agent/crm-real-estate` | `main` | 7 | 16 / +1408/-74 | Matching, CRM, marketplace, E2E |
-| #26 | `agent/qa-performance` | `main` | 8 | 10 / +1034/-32 | Baseline, tests perf, CI |
-| #27 | `agent/flutter-multiplatform` | `migration/flutter-multiplatform-2026-11` | 3 | 122 / +9387/-493 | **Empilée sur PR #4** |
+| #26 | `agent/qa-performance` | `main` | 10 | 16 / +4095/-464 | Baseline, tests perf, CI, frontend vitest |
+| #27 | `agent/flutter-multiplatform` | `migration/flutter-multiplatform-2026-11` | 5 | 122 / +9929/-493 | **Empilée sur PR #4** |
 
 ### 9.4 Conflits constatés (`git merge-tree`)
 
@@ -350,7 +352,7 @@ C : 0012_v3_seller_orders (renommé) → 0015_harden_functions
 - SECURITY #23 durcit Firestore/RBAC/JWT/SSRF.
 - BACKEND #24 introduit une élévation contrôlée `app.current_role='SUPER_ADMIN'` dans des fonctions `SECURITY DEFINER` : revue SECURITY obligatoire.
 - FLUTTER #27 conserve `check_revoked=False` et un fallback mémoire du stockage sécurisé, sans écriture en clair ; pas de `usesCleartextTraffic`.
-- **Anomalie P1 corrigée dans #24** : `MontyRole.ADMIN_STAFF` remplacé par `MontyRole.ADMIN`, avec 8 tests d'élévation de rôle. QA #26, encore basée sur `main`, reste rouge jusqu'à son rebase.
+- **Auth Firebase — FAIL partiel dans #24** : le 500 `MontyRole.ADMIN_STAFF` est corrigé, mais SECURITY `5e26ad2` démontre que l'escalade `advisor`→`DIRECTOR`/`ADMIN`, le spoofing d'`agency_id` et le fail-open quand `firebase_project_id` est vide subsistent. #21 ne ferme que le fail-open et l'agence issue des claims, pas le plafonnement `advisor`. #23 fournit `resolve_firebase_role` et `docs/security/RLS_PROPOSALS.sql` ; #21/PR #4 doivent intégrer ce helper et vérifier l'appartenance `ACTIVE`. QA #26 ne couvre que le 500.
 - Les statuts Vercel rouges restent un quota de déploiement, pas un échec de code.
 
 ### 9.7 Tests exécutés par INTEGRATION
@@ -360,11 +362,12 @@ $ python -m compileall -q app tests   # sur chaque branche
 OK
 
 $ python -m unittest discover -s tests
-SECURITY        : Ran 113 tests — failures=2, skipped=1   (2 KO APK préexistants)
+SECURITY        : Ran 120 tests — failures=2, skipped=1   (2 KO APK préexistants)
 BACKEND         : Ran 139 tests — OK (skipped=3)
 CRM             : Ran 118 tests — failures=2, skipped=1   (2 KO APK préexistants)
-QA              : Ran 104 tests — errors=1, skipped=1, expected failures=1
-                  AttributeError: MontyRole.ADMIN_STAFF (P1, corrigée dans #24)
+QA              : 102 backend — errors=1, skipped=1, expected failures=1
+                  AttributeError: MontyRole.ADMIN_STAFF (500 corrigé dans #24)
+                  frontend vitest 38/38 OK ; Firestore 10/10 ; Android 15/15
 FLUTTER         : Ran 102 tests — OK
 INTEGRATION     : Ran 94 tests  — failures=2, skipped=1   (2 KO APK préexistants)
 ```
@@ -392,10 +395,10 @@ Ordre recommandé :
 ## BLOCAGES POUR MANUS (état actualisé)
 
 - [ ] **Décision 1 — Migrations** : valider #24 comme fondation (`0012_v3_seller_orders` + `0015_harden_functions`), puis B en `0016`/`0017` et A en `0018`–`0026`. Sans cela, `alembic heads` renverra plusieurs têtes ou `Can't locate revision`.
-- [ ] **Décision 2 — Auth Firebase** : trois correctifs se recouvrent (#23, #21, #4). #24 corrige déjà le 500 P1 ; choisir la version canonique de `resolve_firebase_role` / `router.py`.
+- [ ] **Décision 2 — Auth Firebase** : #24 corrige le 500 mais SECURITY maintient un verdict FAIL (escalade `advisor`→`DIRECTOR`/`ADMIN`, spoofing d'`agency_id`, fail-open `firebase_project_id`). #21 ne ferme que le fail-open et l'agence issue des claims. Intégrer `resolve_firebase_role` de #23 dans #21/#4 et vérifier l'appartenance `ACTIVE` avant fusion.
 - [ ] **Décision 3 — PR #4** : qui la rebase, et dans quel ordre par rapport à #20/#21 et #27 ? INTEGRATION ne peut pas la modifier ; #27 ne doit pas être fusionnée avant elle.
 - [ ] **Décision 4 — Template** : valider la version canonique et demander aux agents de retirer `RAPPORT_PREUVES_TEMPLATE.md`, `COORDINATION.md` et `.gitkeep` de leur diff après #22.
-- [ ] **Anomalie P1** : corrigée dans #24 ; QA #26 reste rouge tant qu'elle n'est pas rebasée sur #24.
+- [ ] **Anomalie P1** : le 500 est corrigé dans #24 et QA #26 l'a validé sur `e736179` (2/2 + 140 tests) ; l'escalade de rôle et le spoofing d'agence restent ouverts (voir Décision 2). QA #26 reste rouge sur `main` tant que #24 n'est pas fusionnée.
 - [ ] **PR #11** : base `fix/stripe-webhooks-integration-2026-11-28` sans PR ouverte vers `main` ; retarget/rebase requis.
 - [ ] **PR #2** : base devenue non-ancêtre du head ; rebase requis.
 - [ ] **Conflits de tests APK** : BACKEND, FLUTTER et QA modifient le même fichier ; choisir la version canonique après #24/#26.
