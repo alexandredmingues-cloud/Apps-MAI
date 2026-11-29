@@ -63,17 +63,18 @@ fail-closed d'élévation de rôle.
  .github/workflows/monty-ci.yml                                       |  80 ++++++++++++++++++++++++--
  app/src/test/java/com/example/LocalPersistenceRestartTest.kt         | 102 +++++++++++++++++++++++
  docs/agent-reports/.gitkeep                                          |   0
+ docs/agent-reports/QA-PERFORMANCE.md                                 | 295 +++++++++++++++++++++
  docs/agents/CHARTE_QA-PERFORMANCE.md                                 |  51 +++++++++++
  docs/agents/COORDINATION.md                                          |  41 +++++++++
  docs/agents/RAPPORT_PREUVES_TEMPLATE.md                              |  38 ++++++++
  monty-saas/backend/tests/test_mobile_releases_and_apk.py             |  84 ++++++++++++-----
  monty-saas/backend/tests/test_qa_performance_regressions.py          | 312 +++++++++++++++++++
  monty-saas/backend/tests/test_v3_orchestrator_ademe_storage_redis.py |  55 ++++++-----
- 9 files changed, 732 insertions(+), 31 deletions(-)
+ 10 files changed, 1027 insertions(+), 31 deletions(-)
 ```
 
-(Les fichiers `docs/agents/**` et `docs/agent-reports/.gitkeep` proviennent de la branche de
-préparation, pas de ce lot.)
+(Les fichiers `docs/agents/**`, `docs/agent-reports/.gitkeep` et le présent rapport font
+partie de la branche de pilotage, pas du lot de tests fonctionnels.)
 
 Détail des changements :
 
