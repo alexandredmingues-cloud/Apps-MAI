@@ -419,13 +419,28 @@ class PostgresAuthRepository:
         email: str,
         display_name: str = "",
         settings: Settings,
+        actor: TenantContext | None = None,
     ) -> AuthSessionResult:
+        """Réclame une invitation.
+
+        `actor` non nul = parcours authentifié : le contexte signé porte le `sub` du compte,
+        seule condition qui autorise le RPC à rattacher une invitation à un compte existant.
+        """
         if not email or len(email.strip()) < 5:
             raise ValueError("Adresse e-mail du destinataire obligatoire pour réclamer une invitation.")
+        if actor is not None and not password:
+            password = secrets.token_urlsafe(32)  # inutilisé : le compte existe déjà
         pw_hash = hash_password(password)
         clean_name = InputSanitizer.sanitize_text(display_name, 120)
         async with self._sf() as session:
             async with session.begin():
+                if actor is not None:
+                    await set_rls_context(
+                        session,
+                        user_id=actor.user_id,
+                        agency_id=actor.agency_id,
+                        role=actor.role.value,
+                    )
                 row = (
                     await session.execute(
                         text(

@@ -814,3 +814,119 @@ Total après clôture : `Ran 272 tests, OK (skipped=2)`.
 | Frontend Next.js Typecheck & Build | success |
 | Vercel Preview Comments | success |
 | Android Kotlin Compile & Unit Tests | in progress (sans rapport avec le backend) |
+
+---
+
+## 14. Derniers résidus RLS — re-audit `7cda52f` (SECURITY §17)
+
+Audit de référence : `docs/agent-reports/SECURITY.md` §17 sur `origin/agent/security-rls-auth`
+(`9218485`). Verdict : **FAIL** sur un seul point — le rang n'était pas plafonné par le rôle
+**signé** (contournement du « cap advisor »).
+
+### 14.1 P0 — plafond du rang par le rôle signé (migration `0024_role_rank_cap`)
+
+`monty_current_role_rank()` renvoyait `GREATEST(membership, 100 si SUPER_ADMIN)` : un jeton signé
+`AGENT` avec une appartenance `DIRECTOR` valait 40. Il applique désormais :
+
+```sql
+CASE WHEN monty_current_role() = 'SUPER_ADMIN' THEN 100
+     ELSE LEAST(
+       COALESCE((SELECT monty_role_rank(m.role) FROM agency_memberships m
+                 WHERE m.user_id = monty_current_user_id()
+                   AND m.agency_id = monty_current_agency_id()
+                   AND m.status = 'ACTIVE'
+                   AND upper(m.role) <> 'SUPER_ADMIN'), 0),
+       monty_role_rank(monty_current_role())
+     )
+END
+```
+
+Un rôle signé `ANONYMOUS`/inconnu donne `monty_role_rank(...) = 0` → rang 0 (échec fermé).
+`monty_role_rank_for_policy()` (utilisé par les policies) hérite du plafond.
+
+Preuve (PostgreSQL 17.12, base `monty_test`, rôle réel `monty_app`) :
+
+```
+[jeton signé AGENT / membership DIRECTOR]        role=AGENT       rank=20
+  INSERT invitation ADMIN -> REFUSÉ (RLS): new row violates row-level security policy for table "agency_invites"
+[jeton signé DIRECTOR / membership DIRECTOR]     role=DIRECTOR    rank=40
+  INSERT invitation ADMIN -> ACCEPTÉ
+[jeton signé SUPER_ADMIN]                        role=SUPER_ADMIN rank=100
+  INSERT invitation ADMIN -> ACCEPTÉ
+```
+
+Tests : `RoleRankSpoofingTests` (12) dont `test_signed_agent_token_caps_a_director_membership`,
+`test_capped_rank_cannot_insert_an_admin_invite`,
+`test_capped_rank_keeps_the_director_delete_capability`.
+
+### 14.2 P1-2 — claim d'un compte existant via l'API
+
+Nouveau parcours explicite : `POST /api/v1/team/invites/claim-authenticated`
+(`AuthenticatedClaimInviteRequest`, `get_current_tenant`). Le repository
+(`claim_invite(..., actor=TenantContext)`) injecte `set_rls_context` avec le `sub` du compte
+connecté ; le RPC n'accepte alors l'invitation que pour ce compte.
+
+Garde complémentaire (0024) : une session **authentifiée** ne peut pas réclamer une invitation
+adressée à une **autre** adresse — elle créerait un compte au mot de passe inconnu :
+`Cette invitation est destinée à une autre adresse e-mail que celle de votre compte.`
+
+Le parcours public (`POST /team/invites/claim`) reste inchangé : nouveau compte uniquement, refus
+si le compte existe. **Règle produit** : l'ajout d'un compte *existant* à une autre agence passe
+soit par ce parcours authentifié, soit par un admin (invitation + acceptation par l'intéressé).
+
+Tests : `AuthenticatedClaimTests` (5).
+
+### 14.3 P1-3 — détection du mismatch de secret au démarrage
+
+`verify_runtime_role` sonde le contexte signé : il signe un jeton de test avec
+`effective_rls_context_secret`, le pose dans `app.rls_context_token` et vérifie que
+`monty_current_user_id()` le restitue. La sonde ne lit **jamais** le secret côté base (il reste
+inaccessible à `monty_app`).
+
+- Écart de secret → `signed_context: false` ;
+- en production → `UnsafeRuntimeRoleError` (échec fermé explicite) ;
+- hors production → `logger.critical` et démarrage toléré.
+
+Tests : `RlsSecretMismatchTests` (3).
+
+### 14.4 P1-4 — concurrence des migrations
+
+`alembic/env.py` prend un verrou consultatif PostgreSQL (`pg_advisory_lock(918273645)`) sur une
+connexion dédiée avant d'exécuter les migrations, et le libère en `finally`. Les `ALTER ROLE`
+cluster-wide de 0020/0021 ne peuvent plus se chevaucher (l'auditeur avait observé un
+`tuple concurrently updated`).
+
+Test : `MigrationConcurrencyTests`.
+
+### 14.5 P1-5 — downgrade 0023 (documenté, comportement attendu)
+
+`alembic downgrade 0023_signed_rls_context_port` (ou `0024` → `0023` → `0022`) restaure les
+helpers GUC bruts (`app.current_user_id`/`agency_id`/`role`) : c'est l'état antérieur à la
+correction, assumé pour permettre le retour arrière. Un downgrade doit être suivi d'un
+`upgrade head` **avant** de remettre l'API en production, sinon la RLS redevient falsifiable
+(vérifié par `RlsSignedContextMigrationTests.test_downgrade_restores_guc_and_drops_the_secret`).
+
+### 14.6 État des migrations
+
+`0022_rls_residual_fixes → 0023_signed_rls_context_port → 0024_role_rank_cap (head)`.
+Roundtrip vérifié : `upgrade head` / `downgrade 0023` / `upgrade head` / `downgrade 0022` /
+`upgrade head` → exit 0 à chaque étape, verrou consultatif actif.
+
+### 14.7 Tests
+
+```
+python -m compileall -q app tests && python -m unittest discover -s tests -v
+Ran 288 tests — OK (skipped=2)
+```
+
+Baseline §13 : 272. Nouveaux : `RoleRankSpoofingTests` (+3), `AuthenticatedClaimTests` (5),
+`RlsSecretMismatchTests` (3), `RlsRoleRankCapMigrationTests` (4), `MigrationConcurrencyTests` (1).
+
+### 14.8 Risques / limites
+
+- Le plafond s'applique au **rang de policy**. Un jeton signé `SUPER_ADMIN` reste à 100 (jobs
+  système) : décision documentée en §13.8-5.
+- La sonde de secret ajoute une connexion courte au démarrage ; elle est tolérante aux erreurs
+  d'infrastructure hors production (avertissement).
+- `claim-authenticated` renvoie une session pour l'agence de l'invitation : le client doit
+  remplacer son jeton courant (comportement identique au claim public).

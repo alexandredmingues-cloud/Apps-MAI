@@ -450,3 +450,46 @@ class MigrationParentResolutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RlsRoleRankCapMigrationTests(unittest.TestCase):
+    """0024 : rang plafonné par le rôle signé (audit SECURITY §17 P0)."""
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0024_role_rank_cap.py")
+        self.sql = (VERSIONS_DIR / "0024_role_rank_cap.sql").read_text(encoding="utf-8")
+        self.source = (VERSIONS_DIR / "0024_role_rank_cap.py").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_0023(self) -> None:
+        self.assertEqual(self.module.revision, "0024_role_rank_cap")
+        self.assertEqual(self.module.down_revision, "0023_signed_rls_context_port")
+
+    def test_rank_is_capped_by_the_signed_role(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION monty_current_role_rank()") :]
+        body = body[: body.index("$$ LANGUAGE")]
+        self.assertIn("WHEN monty_current_role() = 'SUPER_ADMIN' THEN 100", body)
+        self.assertIn("LEAST(", body)
+        self.assertIn("monty_role_rank(monty_current_role())", body)
+        self.assertIn("FROM agency_memberships", body)
+        self.assertNotIn("GREATEST(", body)
+
+    def test_claim_refuses_a_foreign_address_for_authenticated_sessions(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION monty_auth_claim_invite(") :]
+        body = body[: body.index("$$ LANGUAGE plpgsql SECURITY DEFINER")]
+        self.assertIn("v_authenticated IS NOT NULL", body)
+        self.assertIn("autre adresse e-mail que celle de votre compte", body)
+
+    def test_downgrade_restores_the_uncapped_rank(self) -> None:
+        downgrade = self.source[self.source.index("_DOWNGRADE_SQL") :]
+        self.assertIn("GREATEST(", downgrade)
+        self.assertNotIn("LEAST(", downgrade)
+
+
+class MigrationConcurrencyTests(unittest.TestCase):
+    """[§17 P1-4] Les migrations sont sérialisées par un verrou consultatif."""
+
+    def test_env_takes_an_advisory_lock_around_migrations(self) -> None:
+        env = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
+        self.assertIn("pg_advisory_lock", env)
+        self.assertIn("pg_advisory_unlock", env)
+        self.assertIn("_MIGRATION_LOCK_KEY", env)

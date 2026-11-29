@@ -40,7 +40,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0023_signed_rls_context_port"
+HEAD_REVISION = "0024_role_rank_cap"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -995,6 +995,50 @@ class RoleRankSpoofingTests(RlsHarness):
         self.assertEqual(rows[0][0], 20)
         self.assertFalse(rows[0][1])
 
+    def test_signed_agent_token_caps_a_director_membership(self) -> None:
+        # Audit §17 P0 : jeton signé AGENT + membership DIRECTOR (USER_A) -> rang 20, pas 40.
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_role(), monty_role_rank_for_policy()",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="AGENT",
+        )
+        self.assertEqual(rows[0][0], "AGENT")
+        self.assertEqual(rows[0][1], 20)
+
+    def test_capped_rank_cannot_insert_an_admin_invite(self) -> None:
+        # Contournement du « cap advisor » : membership DIRECTOR, jeton signé AGENT.
+        self._denied_as(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'cap-advisor', 'cap@test.fr', 'Cap', 'ADMIN', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="AGENT",
+        )
+
+    def test_capped_rank_keeps_the_director_delete_capability(self) -> None:
+        # Un DIRECTOR signé conserve son rang 40 : la fonction DELETE reste utilisable.
+        self._execute(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'cap-delete', 'del@test.fr', 'Del', 'ADMIN', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            as_super_admin=True,
+        )
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_invites WHERE invite_code_hash = 'cap-delete' RETURNING 1",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(len(rows), 1)
+
     def test_secret_is_not_readable_by_the_app_role(self) -> None:
         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
             self._run_as(APP_ROLE, "SELECT secret FROM monty_private.rls_context_secrets")
@@ -1295,6 +1339,114 @@ class AccountTakeoverTests(RlsHarness):
         self.assertEqual(str(rows[0][0]), USER_B)
         self.assertEqual(str(rows[0][1]), AGENCY_A)
         self.assertEqual(rows[0][2], "ADMIN")
+
+
+class AuthenticatedClaimTests(RlsHarness):
+    """[§17 P1-2] Parcours authentifié : le contexte signé porte le `sub` du compte."""
+
+    def _seed(self, code: str, email: str, role: str = "ADMIN") -> None:
+        self._execute(
+            """
+            INSERT INTO agency_invites (
+                agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES (%(a)s, %(h)s, %(e)s, 'Invité', %(r)s, %(ua)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "h": _code_hash(code), "e": email, "r": role, "ua": USER_A},
+            as_super_admin=True,
+        )
+
+    def test_repository_injects_the_signed_context_for_the_account(self) -> None:
+        from app.core.config import load_settings
+        from app.core.rbac import MontyRole, TenantContext
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        self._seed("INV-AUTH-OK", "agent.b@test.fr")
+        actor = TenantContext(user_id=USER_B, agency_id=AGENCY_B, role=MontyRole.AGENT)
+
+        async def scenario():
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.claim_invite(
+                invite_code="INV-AUTH-OK",
+                password="",
+                display_name="Agent B",
+                email="agent.b@test.fr",
+                settings=load_settings(),
+                actor=actor,
+            )
+
+        res = _run_async(scenario())
+        self.assertEqual(res.user_id, USER_B)
+        self.assertEqual(res.agency_id, AGENCY_A)
+        self.assertEqual(res.role.value, "ADMIN")
+        rows = self._fetchall(
+            "SELECT role, status FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_B, "a": AGENCY_A},
+        )
+        self.assertEqual(rows[0], ("ADMIN", "ACTIVE"))
+
+    def test_repository_refuses_a_foreign_actor(self) -> None:
+        from app.core.config import load_settings
+        from app.core.rbac import MontyRole, TenantContext
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        self._seed("INV-AUTH-FOREIGN", "agent.b@test.fr")
+        actor = TenantContext(user_id=USER_A, agency_id=AGENCY_A, role=MontyRole.DIRECTOR)
+
+        async def scenario():
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.claim_invite(
+                invite_code="INV-AUTH-FOREIGN",
+                password="",
+                display_name="Agent B",
+                email="agent.b@test.fr",
+                settings=load_settings(),
+                actor=actor,
+            )
+
+        with self.assertRaises(Exception) as ctx:
+            _run_async(scenario())
+        self.assertIn("authentifiez-vous", str(ctx.exception))
+        rows = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_B, "a": AGENCY_A},
+        )
+        self.assertEqual(rows[0][0], 0)
+
+    def test_authenticated_session_cannot_claim_a_new_address(self) -> None:
+        # 0024 : une session authentifiée ne crée pas de compte au mot de passe inconnu.
+        self._seed("INV-AUTH-NEW", "inconnu.claim@test.fr")
+        with self.assertRaises(psycopg.errors.RaiseException) as ctx:
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": "INV-AUTH-NEW", "p": "hash", "n": "X", "e": "inconnu.claim@test.fr"},
+                agency=AGENCY_B,
+                user=USER_B,
+                role="AGENT",
+            )
+        self.assertIn("autre adresse e-mail que celle de votre compte", str(ctx.exception))
+        rows = self._fetchall(
+            "SELECT count(*) FROM users WHERE email = 'inconnu.claim@test.fr'"
+        )
+        self.assertEqual(rows[0][0], 0)
+
+    def test_public_claim_still_creates_a_new_account(self) -> None:
+        self._seed("INV-PUBLIC-OK", "nouveau.public@test.fr")
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id, agency_id, role FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+            {"c": "INV-PUBLIC-OK", "p": "hash", "n": "Nouveau", "e": "nouveau.public@test.fr"},
+        )
+        self.assertEqual(str(rows[0][1]), AGENCY_A)
+        self.assertEqual(rows[0][2], "ADMIN")
+
+    def test_endpoint_is_registered(self) -> None:
+        from app.api.v1.router import router
+
+        paths = {getattr(route, "path", "") for route in router.routes}
+        self.assertIn("/api/v1/team/invites/claim-authenticated", paths)
 
 
 class ClaimEmailRequiredTests(RlsHarness):
@@ -1680,6 +1832,64 @@ class RlsContextSecretGuardTests(PostgresIntegrationBase):
         )
         with self.assertRaises(UnsafeRuntimeRoleError):
             asyncio.run(verify_runtime_role(settings))
+
+
+class RlsSecretMismatchTests(PostgresIntegrationBase):
+    """[§17 P1-3] Un secret API différent du secret base est détecté au démarrage."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self.addCleanup(self._provision_rls_secret)
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            conn.execute(
+                "SELECT monty_set_rls_context_secret(%s)",
+                ("un-autre-secret-de-base-0123456789abcdef",),
+            )
+
+    def _settings(self, environment: str):
+        from app.core.config import Settings
+
+        return Settings(
+            environment=environment,
+            database_url=_async_dsn(),
+            redis_url="",
+            jwt_secret="x" * 40,
+            rls_context_secret=TEST_RLS_SECRET,
+            jwt_ttl_minutes=60,
+            allowed_origins=[],
+            openai_api_key="",
+            openai_model_fast="",
+            openai_model_complex="",
+            stripe_secret_key="",
+            stripe_webhook_secret="",
+            s3_endpoint="",
+            s3_bucket="",
+            s3_access_key="",
+            s3_secret_key="",
+            service_database_url=_async_dsn(),
+        )
+
+    def test_mismatch_fails_fast_in_production(self) -> None:
+        from app.db.runtime_guard import UnsafeRuntimeRoleError, verify_runtime_role
+
+        with self.assertRaises(UnsafeRuntimeRoleError) as ctx:
+            asyncio.run(verify_runtime_role(self._settings("production")))
+        self.assertIn("ne correspond pas", str(ctx.exception))
+
+    def test_mismatch_is_reported_outside_production(self) -> None:
+        from app.db.runtime_guard import verify_runtime_role
+
+        report = asyncio.run(verify_runtime_role(self._settings("development")))
+        self.assertFalse(report["signed_context"])
+
+    def test_matching_secret_is_reported_as_valid(self) -> None:
+        from app.db.runtime_guard import verify_runtime_role
+
+        self._provision_rls_secret()
+        # Hors production : le rôle superuser du DSN de test est toléré, on ne teste que la sonde.
+        report = asyncio.run(verify_runtime_role(self._settings("development")))
+        self.assertTrue(report["signed_context"])
 
 
 class RuntimeRoleGuardTests(PostgresIntegrationBase):

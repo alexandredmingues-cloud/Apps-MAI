@@ -360,6 +360,7 @@ class AuthService:
         email: str,
         display_name: str = "",
         settings: Settings,
+        actor: TenantContext | None = None,
     ) -> AuthSessionResult:
         if not email or len(email.strip()) < 5:
             raise ValueError("Adresse e-mail du destinataire obligatoire pour réclamer une invitation.")
@@ -373,10 +374,15 @@ class AuthService:
 
         existing_uid = self._user_ids_by_email.get(invite.target_email)
         if existing_uid is not None:
-            raise ValueError(
-                "Ce compte existe déjà : authentifiez-vous avant de réclamer cette invitation."
-            )
+            if actor is None or actor.user_id != existing_uid:
+                raise ValueError(
+                    "Ce compte existe déjà : authentifiez-vous avant de réclamer cette invitation."
+                )
         if existing_uid is None:
+            if actor is not None:
+                raise ValueError(
+                    "Cette invitation est destinée à une autre adresse e-mail que celle de votre compte."
+                )
             pw_hash = hash_password(password)
             uid = f"usr-{uuid.uuid4().hex[:12]}"
             user = UserAccountRecord(

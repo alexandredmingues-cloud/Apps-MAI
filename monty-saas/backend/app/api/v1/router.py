@@ -430,6 +430,62 @@ async def claim_team_invite(
     )
 
 
+class AuthenticatedClaimInviteRequest(BaseModel):
+    invite_code: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=120)
+    # Doit correspondre à l'adresse de l'invitation **et** à celle du compte connecté.
+    email: str = Field(min_length=5, max_length=160)
+
+
+@router.post(
+    "/team/invites/claim-authenticated",
+    response_model=SessionResponse,
+    tags=["Équipe & Invitations"],
+)
+async def claim_team_invite_authenticated(
+    body: AuthenticatedClaimInviteRequest,
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> SessionResponse:
+    """Réclame une invitation pour un compte **déjà existant** (session requise).
+
+    Le contexte RLS signé porte le `sub` du compte : le RPC n'accepte de rattacher
+    l'invitation qu'à ce compte, et refuse toute adresse qui n'est pas la sienne.
+    """
+    try:
+        if sf is not None:
+            res = await PostgresAuthRepository(sf).claim_invite(
+                invite_code=body.invite_code,
+                password="",
+                display_name=body.display_name,
+                email=body.email,
+                settings=settings,
+                actor=ctx,
+            )
+        else:
+            res = _auth_service.claim_invite(
+                invite_code=body.invite_code,
+                password="",
+                display_name=body.display_name,
+                email=body.email,
+                settings=settings,
+                actor=ctx,
+            )
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return SessionResponse(
+        access_token=res.access_token,
+        user_id=res.user_id,
+        agency_id=res.agency_id,
+        agency_name=res.agency_name,
+        display_name=res.display_name,
+        email=res.email,
+        role=res.role,
+        permissions=res.permissions,
+    )
+
+
 @router.get("/team/members", tags=["Équipe & Invitations"])
 async def list_team_members(
     ctx: TenantContext = Depends(require_permission(Permission.TEAM_MANAGE)),
