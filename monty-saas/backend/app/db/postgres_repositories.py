@@ -36,6 +36,8 @@ from app.domain.crm_service import (
     FollowUpPriority,
     FollowUpTask,
 )
+_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
+
 from app.domain.marketplace_service import (
     ListingModerationStatus,
     MarketplaceListing,
@@ -96,6 +98,39 @@ class PostgresAuthRepository:
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sf = session_factory
+
+    async def list_active_memberships_for_email(self, email: str) -> list[dict[str, str]]:
+        """Appartenances ACTIVE d'un compte identifié par son e-mail vérifié.
+
+        Lecture inter-agences : la session est ouverte en contexte système SUPER_ADMIN
+        (les tables `users` et `agency_memberships` sont sous FORCE RLS).
+        """
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        if "@" not in clean_email:
+            return []
+        system_ctx = TenantContext(
+            user_id=_SYSTEM_ACTOR_ID,
+            agency_id=_SYSTEM_ACTOR_ID,
+            role=MontyRole.SUPER_ADMIN,
+        )
+        async with tenant_db_session(self._sf, system_ctx) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT m.agency_id::text AS agency_id, m.role AS role
+                        FROM agency_memberships m
+                        JOIN users u ON u.id = m.user_id
+                        WHERE u.email = :email
+                          AND u.is_active = true
+                          AND m.status = 'ACTIVE'
+                        ORDER BY m.created_at ASC
+                        """
+                    ),
+                    {"email": clean_email},
+                )
+            ).mappings().all()
+        return [{"agency_id": row["agency_id"], "role": row["role"]} for row in rows]
 
     async def register_agency_director(
         self,

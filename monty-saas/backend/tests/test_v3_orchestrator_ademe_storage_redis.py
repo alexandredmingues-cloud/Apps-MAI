@@ -306,6 +306,7 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
                 "email_verified": "true",
                 "name": "Claire Particulier",
                 "aud": "monty-prod-123",
+                "iss": "https://securetoken.google.com/monty-prod-123",
                 "exp": "9999999999",
             }
 
@@ -313,11 +314,22 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
         self.assertEqual(claims["sub"], "firebase-uid-999")
         # Unprivileged user requesting DIRECTOR still gets BUYER (fail-closed)
         self.assertEqual(_resolve_firebase_role(claims, MontyRole.DIRECTOR), MontyRole.BUYER)
-        # Verified advisor claim unlocks AGENT
+        # Verified advisor claim unlocks AGENT, never DIRECTOR/ADMIN (revue SECURITY P1-1)
         self.assertEqual(
             _resolve_firebase_role({"advisor": True}, MontyRole.DIRECTOR),
             MontyRole.AGENT,
         )
+        self.assertEqual(
+            _resolve_firebase_role({"advisor": True}, MontyRole.ADMIN),
+            MontyRole.AGENT,
+        )
+        # Fail-closed si le projet Firebase n'est pas configuré (revue SECURITY P1-3)
+        with self.assertRaises(ValueError):
+            _verify_firebase_token_via_google(
+                "header.payload.sig",
+                settings=replace(base, firebase_project_id=""),
+                transport=valid_transport,
+            )
         # Mismatched project aud rejected
         with self.assertRaises(ValueError):
             _verify_firebase_token_via_google(

@@ -283,3 +283,85 @@ $ python -m alembic upgrade head            → INTEGRATED_REUPGRADE_EXIT=0
       de cette branche doit être re-stampée (`alembic stamp 0012_v3_seller_orders`) — aucune base n'a été déployée
       depuis cette branche à ce jour.
 - Les blocages APK / SECURITY (élévation `SUPER_ADMIN`, `moderation_note`) du §7 restent ouverts.
+
+## 9. Correction P1 — revue SECURITY §11 (verdict FAIL sur `e736179`)
+
+Les cinq constats de `docs/agent-reports/SECURITY.md` §11 sont corrigés dans `app/api/v1/router.py`
+et `app/db/postgres_repositories.py`, avec tests unitaires et tests d'intégration PostgreSQL réels.
+
+### 9.1 Correctifs
+
+| Constat | Avant | Après |
+|---|---|---|
+| **P1-1** claim `advisor` → `DIRECTOR`/`ADMIN` | `DIRECTOR` avec `billing:manage` + `agency:manage` | `_resolve_firebase_role` plafonne `advisor` à `AGENT` (jamais `DIRECTOR`/`ADMIN`) |
+| **P1-2** `agency_id` client jamais vérifié | JWT `aid=victim-agency-777` pour n'importe qui | `PostgresAuthRepository.list_active_memberships_for_email` (appartenances `ACTIVE`, contexte système sous FORCE RLS) ; `_resolve_firebase_agency` refuse en 403 toute agence non détenue |
+| **P1-3** `firebase_project_id` vide ⇒ fail-open | `aud`/`iss` non vérifiés | 503 sur le endpoint ; `_verify_firebase_token_via_google` exige un projet, `aud` **égal** et `iss` **égal** à `https://securetoken.google.com/<projet>` |
+| **P1-4** test verrouillant l'escalade | `test_advisor_claim_can_take_director_role` | supprimé ; remplacé par des tests négatifs (`advisor`→`DIRECTOR`/`ADMIN`/`SUPER_ADMIN` = `AGENT`) |
+| **P1-5** `AuthFirebaseExchangeAndBillingTests` skippé | `skipped=1` | dé-skippé (fixture `iss` ajoutée, assertions `advisor`→`ADMIN` et projet vide) ; suite à **2 skip** (APK uniquement) |
+
+Règles d'agence appliquées (`_resolve_firebase_agency`) :
+
+1. appartenance `ACTIVE` sur l'agence demandée → agence accordée ;
+2. appartenance existante mais agence demandée étrangère → **403** ;
+3. rôle pro sans appartenance `ACTIVE` → **403** ;
+4. client sans appartenance → confiné à `agency-france-reseau` (toute autre agence demandée → **403**).
+
+### 9.2 Preuves avant / après (sonde identique, PostgreSQL réel)
+
+Sonde exécutée sur le worktree détaché `e736179` (avant) puis sur la branche corrigée (après) ;
+mêmes données : agence A (`DIRECTOR` = `directeur.a@test.fr`), agence B, agence victime `victim-agency-777`.
+
+```
+=========== AVANT (e736179) ===========
+[advisor->DIRECTOR] status=200 effective=DIRECTOR aid=victim-agency-777 billing=True agency=True
+[advisor->ADMIN] status=200 effective=ADMIN aid=victim-agency-777 billing=False agency=False
+[advisor->AGENT] status=200 effective=AGENT aid=victim-agency-777 billing=False agency=False
+[advisor->SUPER_ADMIN] status=200 effective=BUYER aid=victim-agency-777
+[staff->DIRECTOR] status=200 effective=DIRECTOR aid=victim-agency-777 billing=True agency=True
+[no-claim->BUYER] status=200 effective=BUYER aid=victim-agency-777
+[member-staff->DIRECTOR@A] status=200 effective=DIRECTOR aid=aaaaaaaa-… billing=True agency=True
+[member-staff->DIRECTOR@B(spoof)] status=200 effective=DIRECTOR aid=bbbbbbbb-… billing=True agency=True
+[no-member-staff->DIRECTOR] status=200 effective=DIRECTOR aid=aaaaaaaa-… billing=True agency=True
+[empty firebase_project_id] ACCEPTED
+[foreign aud] ACCEPTED
+[foreign iss] ACCEPTED
+=========== APRES ===========
+[advisor->DIRECTOR] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[advisor->ADMIN] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[advisor->AGENT] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[advisor->SUPER_ADMIN] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[staff->DIRECTOR] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[no-claim->BUYER] status=403 detail=Aucune appartenance active : agence demandée refusée.
+[member-staff->DIRECTOR@A] status=200 effective=DIRECTOR aid=aaaaaaaa-… billing=True agency=True
+[member-staff->DIRECTOR@B(spoof)] status=403 detail=L'agence demandée ne correspond à aucune appartenance active.
+[no-member-staff->DIRECTOR] status=403 detail=Aucune appartenance active : rôle professionnel refusé.
+[empty firebase_project_id] rejected: FIREBASE_PROJECT_ID non configuré : vérification du jeton impossible.
+[foreign aud] rejected: Jeton émis pour un autre projet Firebase (aud).
+[foreign iss] rejected: Émetteur du jeton Firebase invalide (iss).
+```
+
+Note : la sonde « avant » montre aussi que `[foreign aud] ACCEPTED` — l'ancienne logique acceptait un `aud`
+étranger dès que l'`iss` contenait le nom du projet (comparaison par sous-chaîne). Corrigé par l'égalité stricte.
+
+### 9.3 Tests ajoutés / modifiés
+
+| Fichier | Contenu | Résultat |
+|---|---|---|
+| `tests/test_firebase_exchange_role_escalation.py` | 6 tests de résolution de rôle (dont `advisor`→`DIRECTOR`/`ADMIN` = `AGENT`), 6 tests de résolution d'agence (spoof, pro sans appartenance, client confiné), 6 tests de vérification de jeton (`aud`/`iss`/projet/exp), 4 tests de contrat HTTP (403 e-mail non vérifié, 503 sans base, 503 sans projet, 401 jeton invalide) | **22 OK** |
+| `tests/test_postgres_migrations_integration.py::FirebaseExchangeMembershipTests` | 7 tests sur base réelle : membre → JWT sur son agence, `advisor` membre plafonné `AGENT` sans `billing:manage`/`agency:manage`, spoof d'agence 403, pro sans appartenance 403, client sans appartenance confiné, client membre vers agence étrangère 403 | **7 OK** |
+| `tests/test_v3_orchestrator_ademe_storage_redis.py::AuthFirebaseExchangeAndBillingTests` | dé-skippé, `iss` ajouté à la fixture, `advisor`→`ADMIN` = `AGENT`, projet vide rejeté | **1 OK** (plus de skip) |
+
+Suite complète : `python -m compileall -q app tests && python -m unittest discover -s tests`
+→ **160 OK, 0 KO, 2 skip** (les 2 skips restants sont les tests APK, binaire non versionné).
+
+### 9.4 Risques résiduels / actions pour Manus
+
+- **Doublon de brique** : SECURITY fournit `app.core.security.resolve_firebase_role` sur
+  `agent/security-rls-auth` ; cette branche implémente `_resolve_firebase_role` dans `router.py`
+  (périmètre BACKEND, `app/core/security.py` hors périmètre). À l'intégration, garder une seule
+  implémentation (importer celle de `app.core.security`) — sémantique identique, sauf `staff` +
+  `SUPER_ADMIN` qui retombe sur `BUYER` ici (plus strict) contre `AGENT` côté SECURITY.
+- **Rôle non plafonné par l'appartenance** : un claim `staff` valide reste `DIRECTOR` même si
+  l'appartenance en base est `BUYER`. Non demandé par la revue ; à arbitrer avec SECURITY.
+- **`agency-france-reseau`** n'est pas un UUID et n'existe pas dans `agencies` : inchangé, préexistant
+  pour les jetons clients (RLS cast `app.current_agency_id::uuid`). À traiter côté ORCHESTRATION/SECURITY.

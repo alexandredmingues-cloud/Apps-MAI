@@ -438,6 +438,130 @@ class StripeWebhookContractTests(PostgresIntegrationBase):
         self.assertEqual(response.status_code, 400)
 
 
+class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
+    """Échange Firebase : l'agence du JWT vient d'une appartenance ACTIVE, jamais du client."""
+
+    JWT_SECRET = "firebase-membership-test-secret-0123456789"
+    PROJECT_ID = "monty-it-project"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._seed_two_agencies()
+        from app.api.v1 import router as router_module
+        from app.api.v1.deps import get_db_session_factory, get_settings
+        from app.core.config import Settings
+        from app.main import app
+
+        self.router_module = router_module
+        self.app = app
+        self._original_verify = router_module._verify_firebase_token_via_google
+        self.addCleanup(self._restore_verify)
+        settings = Settings(
+            environment="test",
+            database_url="",
+            redis_url="",
+            jwt_secret=self.JWT_SECRET,
+            jwt_ttl_minutes=60,
+            allowed_origins=["http://localhost:3000"],
+            openai_api_key="",
+            openai_model_fast="gpt-4.1-mini",
+            openai_model_complex="gpt-4.1",
+            stripe_secret_key="",
+            stripe_webhook_secret="",
+            s3_endpoint="",
+            s3_bucket="",
+            s3_access_key="",
+            s3_secret_key="",
+            firebase_project_id=self.PROJECT_ID,
+        )
+        app.dependency_overrides[get_settings] = lambda: settings
+        self.addCleanup(app.dependency_overrides.pop, get_settings, None)
+
+    def _restore_verify(self) -> None:
+        self.router_module._verify_firebase_token_via_google = self._original_verify
+
+    def _claims(self, email: str, **extra) -> dict:
+        base = {
+            "sub": f"fb-{email}",
+            "email": email,
+            "email_verified": "true",
+            "name": email.split("@")[0],
+            "aud": self.PROJECT_ID,
+            "iss": f"https://securetoken.google.com/{self.PROJECT_ID}",
+            "exp": str(int(time.time()) + 3600),
+        }
+        base.update(extra)
+        return base
+
+    def _exchange(self, claims: dict, preferred_role: str, agency_id: str) -> httpx.Response:
+        self.router_module._verify_firebase_token_via_google = lambda *_a, **_k: claims
+        payload = {
+            "id_token": "firebase-id-token-placeholder-value",
+            "preferred_role": preferred_role,
+            "agency_id": agency_id,
+        }
+        from app.api.v1.deps import get_db_session_factory
+
+        transport = httpx.ASGITransport(app=self.app)
+
+        async def _post() -> httpx.Response:
+            engine = create_async_engine(_async_dsn())
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            self.app.dependency_overrides[get_db_session_factory] = lambda: factory
+            try:
+                async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                    return await client.post("/api/v1/auth/firebase-exchange", json=payload)
+            finally:
+                self.app.dependency_overrides.pop(get_db_session_factory, None)
+                await engine.dispose()
+
+        return asyncio.run(_post())
+
+    def _assert_token_matches(self, response: httpx.Response, *, role: str, agency: str) -> None:
+        from app.core.security import decode_access_token
+
+        body = response.json()
+        self.assertEqual(body["role"], role, response.text)
+        self.assertEqual(body["agency_id"], agency, response.text)
+        claims = decode_access_token(body["access_token"], self.JWT_SECRET)
+        self.assertEqual(claims["role"], role)
+        self.assertEqual(claims["aid"], agency)
+
+    def test_member_receives_jwt_for_its_own_agency(self) -> None:
+        response = self._exchange(self._claims("directeur.a@test.fr", staff=True), "DIRECTOR", AGENCY_A)
+        self.assertEqual(response.status_code, 200, response.text)
+        self._assert_token_matches(response, role="DIRECTOR", agency=AGENCY_A)
+
+    def test_advisor_member_is_capped_to_agent(self) -> None:
+        response = self._exchange(self._claims("directeur.a@test.fr", advisor=True), "DIRECTOR", AGENCY_A)
+        self.assertEqual(response.status_code, 200, response.text)
+        self._assert_token_matches(response, role="AGENT", agency=AGENCY_A)
+        self.assertNotIn("billing:manage", response.json()["permissions"])
+        self.assertNotIn("agency:manage", response.json()["permissions"])
+
+    def test_agency_spoof_by_member_is_refused(self) -> None:
+        response = self._exchange(self._claims("directeur.a@test.fr", staff=True), "DIRECTOR", AGENCY_B)
+        self.assertEqual(response.status_code, 403, response.text)
+
+    def test_pro_role_without_membership_is_refused(self) -> None:
+        response = self._exchange(self._claims("inconnu@test.fr", staff=True), "DIRECTOR", AGENCY_A)
+        self.assertEqual(response.status_code, 403, response.text)
+
+    def test_client_cannot_choose_another_agency(self) -> None:
+        response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", AGENCY_A)
+        self.assertEqual(response.status_code, 403, response.text)
+
+    def test_client_without_membership_is_confined_to_public_agency(self) -> None:
+        response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", "agency-france-reseau")
+        self.assertEqual(response.status_code, 200, response.text)
+        self._assert_token_matches(response, role="BUYER", agency="agency-france-reseau")
+
+    def test_client_member_cannot_request_foreign_agency(self) -> None:
+        response = self._exchange(self._claims("agent.b@test.fr"), "BUYER", AGENCY_A)
+        self.assertEqual(response.status_code, 403, response.text)
+
+
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.post(
