@@ -207,8 +207,8 @@ test("Multi-agency RBAC: Director creates agency, invites collaborator, isolates
   const createBatch = directorDb.batch();
   createBatch.set(directorDb.collection("agencies").doc(agencyId), {
     name: "Monty Immobilier Montpellier",
-    plan: "AGENCY",
-    subscriptionStatus: "ACTIVE",
+    plan: "INDIVIDUAL",
+    subscriptionStatus: "TRIAL",
     ownerUid: ALICE_UID,
     city: "Montpellier",
     inviteCode,
@@ -239,6 +239,37 @@ test("Multi-agency RBAC: Director creates agency, invites collaborator, isolates
     createdAt: now,
   });
   await assertSucceeds(createBatch.commit());
+
+  // Les clients ne peuvent ni s'auto-attribuer un forfait payant ni activer un abonnement.
+  const paidAgencyId = "ag_paid_without_checkout";
+  const paidPlanBatch = directorDb.batch();
+  paidPlanBatch.set(directorDb.collection("agencies").doc(paidAgencyId), {
+    name: "Agence sans paiement",
+    plan: "AGENCY",
+    subscriptionStatus: "ACTIVE",
+    ownerUid: ALICE_UID,
+    directorUids: [ALICE_UID],
+    memberUids: [ALICE_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  paidPlanBatch.set(directorDb.collection("agencies").doc(paidAgencyId).collection("members").doc(ALICE_UID), {
+    agencyId: paidAgencyId,
+    uid: ALICE_UID,
+    email: "alice@montyimmo.fr",
+    displayName: "Alice Directrice",
+    role: "DIRECTOR",
+    status: "ACTIVE",
+    viewerUids: [ALICE_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  await assertFails(paidPlanBatch.commit());
+  await assertFails(directorDb.collection("agencies").doc(agencyId).update({
+    plan: "AGENCY",
+    subscriptionStatus: "ACTIVE",
+    updatedAt: new Date(Date.now() - 1000),
+  }));
 
   // 2) Agency list without memberUids arrayContains or unbounded limit fails
   await assertFails(directorDb.collection("agencies").limit(20).get());
