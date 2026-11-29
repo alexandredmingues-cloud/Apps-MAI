@@ -57,6 +57,10 @@ async def verify_runtime_role(settings: Settings) -> dict[str, Any]:
     """Vérifie le rôle du pool applicatif ; lève en production s'il contourne la RLS."""
     url = normalize_async_pg_url(settings.database_url)
     if not url:
+        if settings.is_production:
+            raise UnsafeRuntimeRoleError(
+                "DATABASE_URL manquant en production : le pool applicatif PostgreSQL est obligatoire."
+            )
         return {"checked": False, "reason": "DATABASE_URL absent"}
 
     # Sans secret HMAC, aucun contexte RLS signé ne peut être émis : en production,
