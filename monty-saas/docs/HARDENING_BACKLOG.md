@@ -67,6 +67,8 @@ Vérifier qu'aucun `logger.*` ne reçoit e-mail, téléphone ou nom complet :
 Critère : les identifiants de corrélation (`agency_id`, `user_id`) sont loggés,
 jamais les données personnelles ; test unitaire sur les formateurs de log.
 
+### 8 bis. ~~Oracle temporel sur le login~~ — CORRIGÉ (vague 3, section 6 quinquies)
+
 ### 8. Révocation de session
 `decode_access_token` vérifie signature, `alg` et `exp`. Il n'existe pas de
 liste de révocation : un changement de rôle ou une désactivation de compte

@@ -276,6 +276,36 @@ téléphone, nom ou jeton. `StructuredObservabilityMiddleware` journalise le che
 sans query string ni corps de requête. Aucune correction nécessaire — point vérifié,
 pas supposé.
 
+
+---
+
+## 6 quinquies. P2 — Le temps de réponse du login révélait l'existence d'un compte
+
+Les deux implémentations de `login` (mémoire `AuthService`, production
+`PostgresAuthRepository`) renvoyaient le même message « Identifiants invalides. »
+mais pas au même prix : sans utilisateur correspondant, le code levait avant toute
+vérification, alors qu'un e-mail connu payait `scrypt(n=2**14, r=8, p=1)`.
+
+```
+AVANT correction : 2 µs        (e-mail inconnu, aucune dérivation)
+APRÈS correction : 36,6 ms     (e-mail inconnu, dérivation factice)
+```
+
+Un facteur ~18 000 entre les deux réponses : de quoi énumérer les comptes à
+l'aveugle depuis un simple client HTTP, en dépit du message identique — puis
+cibler le brute-force sur les seules adresses valides.
+
+Correction : `verify_password_or_dummy()` (`app/core/security.py`) dérive le mot de
+passe contre une empreinte jetable de mêmes paramètres quand aucune empreinte
+n'existe. Branché dans les deux chemins de login, y compris la voie PostgreSQL.
+
+Preuve (`tests/test_login_timing_uniformity.py`, 6 tests) : le chemin sans
+utilisateur consomme au moins 10 ms (le chemin fautif était sous la milliseconde) ;
+le rapport de coût inconnu / connu reste entre 0,3 et 3 ; l'empreinte factice a le
+format scrypt attendu et n'est calculée qu'une fois ; le message d'erreur reste
+« Identifiants invalides. » ; la voie PostgreSQL utilise bien le helper et n'appelle
+plus `verify_password` en direct.
+
 ---
 
 ## 7. Risques résiduels (non corrigés, documentés)
@@ -292,6 +322,9 @@ pas supposé.
    correction à livrer avec une vérification PostgreSQL réelle.
 7. Aucune liste de révocation de jeton (`jti`) : un changement de rôle n'invalide pas un jeton déjà
    émis avant expiration de `JWT_TTL_MINUTES`.
+8. L'inscription révèle qu'un e-mail est déjà utilisé (« Un compte existe déjà pour cet e-mail. »).
+   Conserver ce message est nécessaire au parcours, mais l'oracle reste exploitable : à atténuer par
+   un envoi d'e-mail de confirmation plutôt qu'une réponse synchrone.
 
 ---
 
@@ -299,10 +332,10 @@ pas supposé.
 
 ```
 $ python -m pytest -q
-144 passed, 4 skipped
+155 passed, 4 skipped
 
 $ ENVIRONMENT=development ENABLE_DEV_AUTH=true python -m unittest discover -s tests
-Ran 148 tests ... OK (skipped=4)
+Ran 154 tests ... OK (skipped=4)
 
 $ python -m compileall -q app tests
 (ok)
