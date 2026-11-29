@@ -84,3 +84,32 @@ Requires explicit owner authorization. Freeze writes or use a proven replication
 **Migration status: NOT STARTED.** The repository evidence supports an assessment and staging plan only. The live Render and Supabase account state is not accessible from this repository inspection, so actual billing, active resource providers, data volumes, and deployed configuration remain unverified.
 
 **Immediate blocker:** reconcile the Render blueprint with deployment documentation and identify the actual providers behind `DATABASE_URL` and `REDIS_URL` before proposing a concrete cutover.
+
+
+## Additional source-code findings (repository inspection)
+
+### PostgreSQL is the primary application database when configured
+
+- `app/db/session.py` normalizes PostgreSQL URLs and creates an async SQLAlchemy engine.
+- The engine defaults to `pool_size=10` and `max_overflow=20`. This is a potential connection-budget issue on small/free database tiers, especially with multiple API/worker processes. Measure actual concurrency and tune only after load tests.
+- The app can return `None` when `DATABASE_URL` is absent; some worker tasks then use in-memory service fallbacks. This must not be mistaken for durable persistence.
+
+### Redis is an active dependency, not an optional cosmetic cache
+
+- `app/workers/redis_tasks.py` defines an ARQ `WorkerSettings`, Redis settings from `REDIS_URL`, and scheduled jobs including DVF and authorized-feed sync.
+- `monty-saas/docker-compose.yml` launches a separate ARQ worker.
+- A migration that removes Redis or the worker must inventory every scheduled job and producer and prove durable replacement, retries, idempotency, and restart recovery.
+
+### Storage has a dangerous production fallback
+
+- `app/core/storage.py` selects Supabase, S3, or local storage based on configuration.
+- On Supabase/S3 upload network errors, `put_bytes()` falls through to writing the object to local disk and returns `backend="local"`.
+- This can silently create split storage: one instance writes locally while another instance cannot see that file; Render ephemeral filesystem/redeploys can lose it. It is not safe to treat successful local fallback as durable production storage.
+- The code's local storage root is inside the backend project tree unless overridden, so the Render disk mount path must exactly match the runtime path. The current blueprint mount path and documentation path disagree.
+- This is a pre-migration blocker: production should fail closed on remote storage failure or use a clearly surfaced, explicitly configured durable fallback. Any code fix requires tests and a separate reviewed PR; no such fix is included in this assessment commit.
+
+### Current assessment status
+
+The repository-only inventory is now partially complete. The actual live provider behind `DATABASE_URL` and `REDIS_URL`, Render service plans/IDs, Supabase plan/region/usage, storage object counts, and production data volume remain unknown because dashboard credentials/state are not available in GitHub source.
+
+**New high-risk finding:** storage fallback to local disk on remote upload failure. Do not start a production migration or claim data durability until this behavior and the real mounted volume are verified and corrected.
