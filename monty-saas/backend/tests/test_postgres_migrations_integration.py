@@ -245,6 +245,14 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
         (agencies,) = self._fetchall("SELECT count(*) FROM agencies", as_super_admin=True)[0]
         self.assertEqual(agencies, 2, "les données existantes doivent survivre à la migration")
 
+    def test_upgrade_from_existing_database_at_short_0012_reaches_head(self) -> None:
+        self._alembic("upgrade", "0012_v3_seller_orders")
+        (version,) = self._fetchall("SELECT version_num FROM alembic_version")[0]
+        self.assertEqual(version, "0012_v3_seller_orders")
+        self._alembic("upgrade", "head")
+        (version,) = self._fetchall("SELECT version_num FROM alembic_version")[0]
+        self.assertEqual(version, HEAD_REVISION)
+
     def test_upgrade_from_legacy_database_at_0004_keeps_its_version_row(self) -> None:
         self._alembic("upgrade", "0004_v2_crm_marketplace_sync")
         (version,) = self._fetchall("SELECT version_num FROM alembic_version")[0]
