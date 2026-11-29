@@ -381,6 +381,53 @@ PostgreSQL. Ils couvrent donc, sur une base réelle : publication, redémarrage,
 (pas de serveur PostgreSQL), ces 2 tests sont explicitement *skipped* — la preuve
 « redémarrage » vient de la CI, pas d'une affirmation.
 
+
+---
+
+## 11. LOT 2 — Échange Firebase : une garde d'élévation de rôle testée par rien
+
+### 11.1 Constat
+
+`tests/test_v3_orchestrator_ademe_storage_redis.py` contenait
+`AuthFirebaseExchangeAndBillingTests`, protégé par :
+
+```python
+try:
+    from app.api.v1.router import _resolve_firebase_role, _verify_firebase_token_via_google
+except Exception as exc:
+    self.skipTest(f"FastAPI/SQLAlchemy non installés ... : {exc}")
+```
+
+La fonction `_resolve_firebase_role` avait disparu lors d'une refonte (logique inlinée
+dans l'endpoint), donc l'import levait `ImportError`, donc le test sautait — et le
+message d'excuse accusait à tort des dépendances absentes. Résultat : la règle qui
+empêche un utilisateur mobile non privilégié de se déclarer DIRECTOR n'était couverte
+par aucun test. C'est exactement le type de test « qui passe artificiellement » visé
+par le lot Qualité.
+
+### 11.2 Correction
+
+- La résolution est extraite en `_resolve_firebase_role(claims, preferred_role, requested_agency_id)`
+  (`app/api/v1/router.py`), utilisée par l'endpoint : elle reste fail-closed (rôle pro
+  uniquement avec claim `staff`/`advisor` **et** `agency_id` signé), et l'agence d'un
+  compte pro ne peut jamais venir du corps de requête. `FirebaseRoleDenied` → `403`.
+- Le test dormant est supprimé et remplacé par `tests/test_firebase_role_resolution.py`
+  (**17 tests, aucun skip**) : vérification du jeton (projet, expiration, `sub`, erreur
+  HTTP, production sans `FIREBASE_PROJECT_ID`), résolution de rôle, et parcours HTTP
+  complet — dont deux cas critiques : demande de DIRECTOR sans claim → `200 BUYER`,
+  claim `staff` sans agence → `403`. Le jeton émis est ensuite réutilisé sur
+  `/auth/me` pour vérifier que le rôle réellement appliqué est bien celui résolu.
+
+Seule la frontière réseau (appel à Google) est remplacée, via le paramètre `transport`
+prévu par le code de production — aucun mock du code applicatif.
+
+### 11.3 Effet sur la dette de tests
+
+`tests/test_migrations_postgres.py` rejoint le job `backend-postgres` : ses assertions
+(migrations appliquées, `alembic_version` élargie, second passage idempotent) ne sont plus
+ignorées. Restent 5 skips locaux, tous explicites et justifiés : 3 tests PostgreSQL
+(exécutés en CI) et 2 tests qui exigent un APK de release signé absent de l'arbre.
+
 ---
 
 ## 7. Risques résiduels (non corrigés, documentés)

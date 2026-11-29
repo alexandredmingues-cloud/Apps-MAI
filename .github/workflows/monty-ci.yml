@@ -72,7 +72,9 @@ jobs:
           ENVIRONMENT: development
           ENABLE_DEV_AUTH: "true"
           PLATFORM_ADMIN_USER_IDS: platform-admin-1
-        run: python -m pytest -q tests/test_apk_release_chain_pg.py tests/test_apk_release_chain.py
+        run: |
+          python -m pytest -q tests/test_migrations_postgres.py
+          python -m pytest -q tests/test_apk_release_chain_pg.py tests/test_apk_release_chain.py
 
   frontend-nextjs:
     name: Frontend Next.js Typecheck & Build

@@ -505,6 +505,38 @@ def _verify_firebase_token_via_google(
     return claims
 
 
+class FirebaseRoleDenied(Exception):
+    """Élévation de rôle refusée : le jeton vérifié ne porte pas d'agence autorisée."""
+
+
+PRO_ROLES: tuple[MontyRole, ...] = (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN)
+
+
+def _resolve_firebase_role(
+    claims: dict[str, Any],
+    preferred_role: MontyRole,
+    requested_agency_id: str = "",
+) -> tuple[MontyRole, str]:
+    """Déduit le rôle effectif et l'agence depuis des claims Firebase **vérifiés**.
+
+    Le corps de la requête ne peut jamais élever un rôle : sans claim staff/advisor
+    signé, toute demande de rôle pro retombe sur BUYER, et l'agence d'un compte pro
+    provient exclusivement du jeton.
+    """
+    has_staff_claim = bool(claims.get("staff") is True or claims.get("advisor") is True)
+    if has_staff_claim and preferred_role in PRO_ROLES:
+        claimed_agency = str(claims.get("agency_id") or claims.get("agencyId") or "").strip()
+        if not claimed_agency:
+            raise FirebaseRoleDenied(
+                "Aucune agence associée au compte staff/advisor : rôle pro refusé."
+            )
+        return preferred_role, claimed_agency
+    fallback_agency = requested_agency_id.strip() or "agency-france-reseau"
+    if preferred_role == MontyRole.SELLER:
+        return MontyRole.SELLER, fallback_agency
+    return MontyRole.BUYER, fallback_agency
+
+
 @router.post("/auth/firebase-exchange", response_model=SessionResponse, tags=["Auth"])
 async def exchange_firebase_session(
     body: FirebaseExchangeRequest,
@@ -521,25 +553,10 @@ async def exchange_firebase_session(
     uid = str(claims.get("sub") or claims.get("user_id") or "")
     email = str(claims.get("email") or "")
     display_name = str(claims.get("name") or email.split("@")[0] or "Utilisateur Mobile")
-    has_staff_claim = bool(claims.get("staff") is True or claims.get("advisor") is True)
-    # Fail-closed sur l'élévation de rôle : seuls les claims staff/advisor vérifiés peuvent demander un rôle pro
-    pro_roles = (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN)
-    if has_staff_claim and body.preferred_role in pro_roles:
-        # L'agence d'un compte pro doit provenir du jeton Firebase signé, jamais du corps de requête.
-        claimed_agency = str(claims.get("agency_id") or claims.get("agencyId") or "").strip()
-        if not claimed_agency:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Aucune agence associée au compte staff/advisor : rôle pro refusé.",
-            )
-        eff_role = body.preferred_role
-        safe_agency = claimed_agency
-    elif body.preferred_role == MontyRole.SELLER:
-        eff_role = MontyRole.SELLER
-        safe_agency = body.agency_id.strip() or "agency-france-reseau"
-    else:
-        eff_role = MontyRole.BUYER
-        safe_agency = body.agency_id.strip() or "agency-france-reseau"
+    try:
+        eff_role, safe_agency = _resolve_firebase_role(claims, body.preferred_role, body.agency_id)
+    except FirebaseRoleDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     if not InputSanitizer.VALID_ID_REGEX.match(safe_agency):
         raise HTTPException(
