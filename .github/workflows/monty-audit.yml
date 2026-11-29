@@ -135,11 +135,23 @@ jobs:
           echo "| Runtime role can read the signed payload verifier | $VERIFIER_FN |" >> "$REPORT"
           test "$VERIFIER_FN" = "f"
           cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the actual runtime database role
+        env:
+          PGPASSWORD: audit-app
+        run: |
+          set -euo pipefail
+          psql -h localhost -U mon_agent_app -d monty_audit -v ON_ERROR_STOP=1 -Atc \\
+            "SELECT current_user || ':' || rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname=current_user" \\
+            | grep -Fx 'mon_agent_app:false:false'
+          echo "Runtime DB role verified: mon_agent_app (NOSUPERUSER, NOBYPASSRLS)." >> "$GITHUB_STEP_SUMMARY"
       - name: Run real RLS integration tests
         env:
           ENVIRONMENT: development
           ENABLE_DEV_AUTH: "true"
+          # Admin connection is retained only for fixture setup and tests that provision temporary roles.
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/monty_audit
+          # Dedicated connection for assertions that must execute as the production-like runtime role.
+          RLS_RUNTIME_DATABASE_URL: postgresql://mon_agent_app:audit-app@localhost:5432/monty_audit
           RLS_CONTEXT_SECRET: audit-only-rls-context-secret-0123456789abcdef
         run: |
           python -m pytest -q \
