@@ -139,3 +139,94 @@ DO NOT: merge, push main, deploy, touch production DB/secrets, alter PR #4 draft
 REPORT: PR + HEAD SHA | changed files | tests/results | exact-HEAD CI links | security/migration impact | blocker | next action. No progress narration.
 STOP: missing access, ambiguous security decision, production impact, or unsafe migration.
 ```
+
+
+## 10. Overnight execution order for Hands and its available subagents
+
+**Mission:** maximize verified MON-AGENT development before the owner's next-morning review. This is an execution target, not a promise that the whole product can be completed overnight. Never report "100%" unless every acceptance criterion below is demonstrably met. The morning deliverable is an evidence-backed status, working increments, open risks and a prioritized continuation plan.
+
+### 10.1 Team and coordination
+- Hands is the sole implementation coordinator. It may delegate bounded, non-overlapping tasks to its actually available agents; first report which agents/tools are genuinely available. Do not invent agents or claim delegation without evidence.
+- **Manus is paused**. Do not assign work, request review, or depend on Manus until the owner explicitly reactivates it.
+- GPT-6 is independent technical reviewer, not a source of fabricated execution evidence.
+- Create one task board/checklist in the existing governance PR or a single tracking issue. Assign one owner per task, record branch + PR + exact HEAD SHA, dependencies and acceptance tests.
+- Before creating branches/PRs, inspect all open PRs and branches. Reuse/update existing work where safe; no duplicate implementation, duplicate migration IDs or competing PRs.
+- Parallelize only independent work. Security/migration changes remain isolated; integration only after dependency checks. Keep a single integration map.
+
+### 10.2 First 30 minutes — establish truth
+1. Record UTC timestamp, default branch SHA, all open PR numbers/base/head SHAs/draft states, recent commits, and workflow status for each exact HEAD.
+2. Identify current release/build entry points, app targets (Flutter Android/iOS/Web and any still-supported legacy app), backend/API, database migration tool, Supabase/storage, Cloudflare/Render configuration. Do not assume docs equal implementation.
+3. Reproduce current CI failures from logs; classify each as code defect, test defect, missing dependency/secret, environment limitation or stale run.
+4. Produce a short verified/partial/simulated/absent/defective baseline. No broad rewrite.
+
+### 10.3 Workstreams — execute in dependency order
+
+**P0-A — Authentication, authorization and tenant isolation**
+- Trace login/token flow end-to-end: client -> API -> Firebase verification -> canonical internal user UUID -> persisted active agency membership -> effective role -> DB/RLS.
+- Reject forged or client-controlled UID, email_verified, role, agency ID, tenant context and preferred_role. Verify Firebase issuer, audience/project, signature, expiry and subject; safe account linking; no email-only account takeover.
+- Audit every SECURITY DEFINER function: owner, fixed safe search_path, EXECUTE grants (revoke PUBLIC/anon/authenticated unless strictly needed; grant least privilege), input validation and RLS interaction.
+- Test anonymous, authenticated wrong-role, inactive membership, forged claims, cross-agency read/write, UUID mismatch and service-role boundaries. Tests must exercise real authorization paths, not only mocks.
+- Do not weaken existing protections to make tests pass.
+
+**P0-B — Migration integrity**
+- Enumerate every migration in base + open PRs. Verify unique revision identifiers, valid parent links, one deterministic head, upgrade ordering and compatibility with existing deployed schemas.
+- Resolve conflicts in new corrective migrations; do not rewrite already-applied history. Downgrade must never restore weaker RLS, trust in caller-controlled GUCs or role escalation. Prefer documented forward-only recovery where rollback is unsafe.
+- Run migration graph checks and upgrade tests against a disposable test DB. No production DB access or schema/data mutation.
+
+**P1 — CI, build and release reproducibility**
+- Repair actual failing lint, typecheck, unit, integration, migration and build jobs. No skipped tests, disabled assertions, blanket exclusions, fake APKs, `|| true`, or greenwashing.
+- Confirm workflow run head_sha equals the PR head SHA. Report missing secrets/dependencies as blockers, not as passing checks.
+- Build Android debug/release candidate where credentials permit; record artifact name, checksum, version, package ID and install/smoke-test result. Do not publish to stores or deploy.
+- Check Flutter Web build and iOS build feasibility; if macOS/signing is unavailable, state that explicitly and do not claim iOS validated.
+- Verify environment variable names and configuration only; never print secret values.
+
+**P2 — Product audit and functional increments**
+Audit current implementation before changing it. For each capability label: VERIFIED, PARTIAL, SIMULATED, ABSENT or DEFECTIVE; cite path/API/test/evidence.
+- Identity, onboarding, profile, agency and role administration.
+- CRM: contacts, sellers/buyers, pipeline/kanban, tasks, notes, follow-ups.
+- Properties: create/edit/search/filter, photos, documents, status and ownership.
+- Buyer criteria and property matching; explain match reasons and missing data.
+- Valuation: address-level comparable search, DVF source/date/distance, property attributes, adjustments, confidence interval and explicit insufficient-data state. Never fabricate comparables or precision.
+- AI assistant/chat: visible entry point, real backend call, provider configuration, server-side key handling, errors/loading/empty states, conversation persistence and permissions. If absent, implement only a minimal secure vertical slice after P0; no fake chatbot.
+- Copropriété: secure per-property/per-agency document storage, upload/download/list, access control, metadata, report generation status. Do not claim legal-grade reports unless verified.
+- Visits, offers, documents, client portal, simulators, route estimates, cadastre/PLU and external data integrations.
+- Multi-agency isolation, admin functions, audit logs, CAPTCHA/anti-abuse, rate limits and accessibility.
+- Mobile/web parity, responsive behavior, empty/error/loading states and French UX.
+Prioritize a small number of end-to-end vertical slices that genuinely work over adding many disconnected screens.
+
+**P3 — Deployment and operations readiness (no deployment)**
+- Review Cloudflare, Supabase and Render architecture against current repository config. Recommend lowest-cost viable setup, but do not migrate services or change DNS/secrets/production settings.
+- Verify storage access policies, backups/restore documentation, health checks, logging without PII/secrets, error handling, rate limits, CORS/CSRF/SSRF boundaries and rollback/runbook.
+- Provide a deployment checklist and explicit manual approval gates.
+
+### 10.4 Parallel agent task cards
+Delegate only if the corresponding agent exists and has access:
+A. Security agent: P0-A audit + regression tests; no unrelated refactor.
+B. Database agent: P0-B migration graph + upgrade/rollback safety tests.
+C. CI/build agent: P1 failing workflows + Android/Web artifacts where feasible.
+D. Product/backend agent: audit API/data model and complete one highest-value secure vertical slice.
+E. Flutter/UI agent: audit app routes/screens, fix broken flows and connect to real APIs; no fake data in production paths.
+F. QA agent: independent test matrix, exact-SHA evidence, reproducible smoke tests.
+No two agents edit the same files/migrations simultaneously. Coordinator resolves conflicts and reviews every diff.
+
+### 10.5 Mandatory safeguards
+- No merge, no push to main, no production deployment, no production DB/schema/data changes, no DNS/secret rotation, no branch deletion, no destructive cleanup.
+- PR #4 stays open, draft and unmerged.
+- No changes that remove user data, routes, existing working functionality or backward compatibility without explicit approval.
+- Keep secrets out of code/comments/logs. Use test credentials only.
+- If any action requires owner permission or risks production, stop and request approval.
+- Do not use Manus while paused.
+
+### 10.6 Morning handoff — required evidence package
+By the next-morning review, provide one concise report (max 25 lines) and link all evidence:
+1. Start/end UTC; base SHA; current open PR list with base/head SHAs.
+2. Each task: owner/agent, PR/branch, exact HEAD SHA, files changed.
+3. Tests actually executed: exact commands + pass/fail/blocked; no unrun test described as passed.
+4. CI workflow URLs + exact head_sha match or explicit STALE/MISSING.
+5. Security results: findings fixed/open, regression tests and cross-tenant outcomes.
+6. Migration graph before/after, single-head result and disposable DB upgrade result.
+7. Build artifacts/checksums/install smoke test; platform limitations.
+8. Product acceptance matrix with evidence and honest status labels.
+9. Remaining P0/P1 blockers, risks, dependencies and next 3 actions.
+10. Explicit statement: nothing merged/deployed/changed in production; PR #4 remains draft.
+**Definition of success:** meaningful, reviewable progress with reproducible proof and zero unauthorized production impact. Do not optimize the score or claim full completion; optimize verified working software.
