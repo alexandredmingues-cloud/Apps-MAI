@@ -98,6 +98,17 @@ rm -f "$dup_out"
 echo
 echo "Têtes Alembic divergentes (migrations ajoutées par branche, union des révisions) :"
 tmp="$(mktemp)"
+# Révisions de la base main, pour ne pas signaler comme "parent absent" une migration inchangée.
+while IFS= read -r file; do
+  case "$file" in
+    *.py) ;;
+    *) continue ;;
+  esac
+  content="$(git show "origin/main:monty-saas/backend/alembic/versions/$file" 2>/dev/null)" || continue
+  rev="$(sed -n 's/^revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
+  down="$(sed -n 's/^down_revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
+  [ -n "$rev" ] && down="${down:-__ROOT__}" && printf '%s\t%s\n' "$down" "$rev" >>"$tmp"
+done < <(git ls-tree --name-only origin/main:monty-saas/backend/alembic/versions)
 for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin | grep -v 'origin/HEAD'); do
   mb="$(git merge-base "$BASE" "$ref" 2>/dev/null)" || continue
   while IFS= read -r file; do
@@ -108,18 +119,33 @@ for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin | 
     content="$(git show "$ref:$file" 2>/dev/null)" || continue
     rev="$(sed -n 's/^revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
     down="$(sed -n 's/^down_revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
-    [ -n "$rev" ] && [ -n "$down" ] && printf '%s\t%s\n' "$down" "$rev" >>"$tmp"
+    [ -n "$rev" ] && down="${down:-__ROOT__}" && printf '%s\t%s\n' "$down" "$rev" >>"$tmp"
   done < <(git diff --name-only "$mb" "$ref" -- monty-saas/backend/alembic/versions 2>/dev/null)
 done
 collisions="$(sort -u "$tmp" | awk -F'\t' '{revs[$1]=revs[$1]" "$2; count[$1]++} END {for (d in count) if (count[d]>1) print d":"revs[d]}' | sort)"
-rm -f "$tmp"
 if [ -n "$collisions" ]; then
   while IFS= read -r line; do
     warn "plusieurs révisions filles pour $line → têtes Alembic multiples"
   done <<<"$collisions"
 else
-  pass "aucune collision de révision Alembic détectée"
+  pass "aucune collision directe de révision Alembic détectée"
 fi
+
+same_prefix="$(sort -u "$tmp" | awk -F'\t' '{split($2,p,"_"); key=p[1]; ids[key]=ids[key]" "$2; count[key]++} END {for (k in count) if (count[k]>1) print k":"ids[k]}' | sort)"
+if [ -n "$same_prefix" ]; then
+  while IFS= read -r line; do
+    warn "préfixe numérique réutilisé par plusieurs révisions : $line"
+  done <<<"$same_prefix"
+fi
+
+cut -f2 "$tmp" | sort -u >"$tmp.revs"
+missing="$(awk -F'\t' 'NR==FNR{revs[$1]=1; next} $1!="__ROOT__" && !($1 in revs){print $1" -> "$2}' "$tmp.revs" "$tmp" | sort -u)"
+if [ -n "$missing" ]; then
+  while IFS= read -r line; do
+    warn "révision parente absente de l'union : $line"
+  done <<<"$missing"
+fi
+rm -f "$tmp" "$tmp.revs"
 
 echo
 if [ "$FAIL" -eq 0 ]; then

@@ -275,7 +275,7 @@ Cartographie les six branches agent et les 14 PR ouvertes existantes, détecte l
 Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 ```
 
-## 8. BLOCAGES POUR MANUS
+## 8. Historique des blocages (première analyse)
 
 - [ ] **Décision 1 — PR #4** : qui rebase `migration/flutter-multiplatform-2026-11` et dans quel ordre par rapport à #20/#21 ? INTEGRATION ne peut pas modifier PR #4. Sans décision, les deux piles restent conflictuelles sur `router.py`, `AuthScreen.kt`, `requirements.txt` et les tests.
 - [ ] **Décision 2 — Migrations** : BACKEND doit choisir la famille qui conserve `0013`–`0021` et faire renuméroter l'autre. Sinon `alembic heads` retournera plusieurs têtes.
@@ -285,3 +285,117 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 - [ ] **Blocage — Quota Vercel** : les statuts de commit sont rouges par rate limit, pas par échec de code. Prévoir un re-run après 24 h ou désactiver le déploiement automatique des branches agent.
 - [ ] **Blocage — Tests locaux incomplets** : Flutter, Firestore, Next.js et Android ne peuvent pas être exécutés ici (SDK/Java/dépendances absents). QA-PERFORMANCE ou la CI doivent fournir la validation finale.
 - [x] **PR de cette branche** : PR **#22** ouverte en brouillon, sans fusion. Aucune action requise, sinon la revue et la décision de Manus.
+
+## 9. Rafraîchissement n°2 — 2026-11-29
+
+### 9.1 Contexte vérifié
+
+- `main` toujours à `341a4816e8fde1bc9e481758b6adf59f0b288ddd`.
+- PR #4 toujours en brouillon, head `b808623`, non modifiée.
+- 45 branches distantes, 20 PR ouvertes, toutes en brouillon sauf #1 et #2.
+- Les cinq agents ont livré du code et une PR ; FLUTTER a ouvert #27 empilée sur PR #4.
+
+### 9.2 Matrice des branches agent
+
+| Agent | Tip | Commits devant `main` | Fichiers | Diffstat | PR | Tests locaux |
+|---|---|---|---|---|---|---|
+| SECURITY | `3f2f87f` | 2 | 11 | +1278 / -19 | #23 | 113 tests : 111 OK, 2 KO APK, 1 skip |
+| BACKEND | `ff9599b` | 3 | 24 | +1364 / -89 | #24 | 127 OK, 16 skip sans PostgreSQL |
+| FLUTTER | `04fc355` | 44 (41 PR #4 + 3) | 140 | +11091 / -164 | #27 (base PR #4) | Backend 102 OK ; CI Flutter OK |
+| CRM-REAL-ESTATE | `5f8a193` | 4 | 15 | +951 / -74 | #25 | 111 tests : 109 OK, 2 KO APK, 1 skip |
+| QA-PERFORMANCE | `3daefc3` | 8 | 10 | +1034 / -32 | #26 | 104 tests : 1 erreur P1, 1 skip, 1 xfail |
+| INTEGRATION | `f4acda8` + ce rapport | 4 | 8 | +831 / -0 | #22 | Vérifications documentaires OK |
+
+### 9.3 Nouvelles PR #23 à #27
+
+| PR | Head | Base | Commits | Fichiers / diff | Observation |
+|---|---|---|---|---|---|
+| #23 | `agent/security-rls-auth` | `main` | 2 | 11 / +1278/-19 | Durcissement Firestore, RBAC, JWT, SSRF |
+| #24 | `agent/backend-api-storage` | `main` | 3 | 24 / +1364/-89 | Migrations, RLS, stockage, workers |
+| #25 | `agent/crm-real-estate` | `main` | 4 | 15 / +951/-74 | Matching, CRM, marketplace |
+| #26 | `agent/qa-performance` | `main` | 8 | 10 / +1034/-32 | Baseline, tests perf, CI |
+| #27 | `agent/flutter-multiplatform` | `migration/flutter-multiplatform-2026-11` | 3 | 122 / +9387/-493 | **Empilée sur PR #4** |
+
+### 9.4 Conflits constatés (`git merge-tree`)
+
+- **Toutes les paires agent** : `docs/agents/RAPPORT_PREUVES_TEMPLATE.md` (6 variantes).
+- **BACKEND + FLUTTER**, **BACKEND + QA** : `tests/test_mobile_releases_and_apk.py`.
+- **FLUTTER + QA** : `test_mobile_releases_and_apk.py` et `test_v3_orchestrator_ademe_storage_redis.py`.
+- **BACKEND #24 + PR #21** : `app/core/storage.py`, `app/db/postgres_interconnections_repository.py`, `app/domain/interconnections_service.py`, `tests/test_mobile_releases_and_apk.py`.
+- **QA #26 + PR #21** : `.github/workflows/monty-ci.yml`, `test_mobile_releases_and_apk.py`, `test_v3_orchestrator_ademe_storage_redis.py`.
+- **SECURITY #23 + PR #21** : `app/core/rbac.py`, `app/domain/auth_and_billing.py`.
+- **CRM #25 + PR #21** : aucun conflit.
+- **PR #4 + #20/#21** : `AuthScreen.kt`, `router.py`, `requirements.txt` et tests.
+
+### 9.5 Migrations : trois familles et un renommage structurant
+
+```
+A : 0012_v3_orchestrator_and_seller_orders → 0013_brand_advertising → … → 0021_signed_rls_context
+B : 0012_v3_orchestrator_and_seller_orders → 0013_rls_hardening_service_sessions → 0014_mobile_release_object_key
+C : 0012_v3_seller_orders (renommé) → 0013_harden_functions
+```
+
+- Trois révisions filles distinctes de `0012` ⇒ têtes Alembic multiples.
+- BACKEND #24 renomme `0012` en `0012_v3_seller_orders` ; les familles A et B référencent l'ancien identifiant et deviendront introuvables si #24 passe avant elles sans rebase.
+- Le renommage corrige la limite `alembic_version.version_num VARCHAR(32)` pour `0008`, `0009`, `0010`, `0012`.
+- Recommandation : #24 en premier, puis renumérotation de B, puis de A, avec un test `alembic heads` sur l'union des familles.
+
+### 9.6 Sécurité
+
+- Aucun secret de production ajouté ; les occurrences sont des secrets de test.
+- SECURITY #23 durcit Firestore/RBAC/JWT/SSRF.
+- BACKEND #24 introduit une élévation contrôlée `app.current_role='SUPER_ADMIN'` dans des fonctions `SECURITY DEFINER` : revue SECURITY obligatoire.
+- FLUTTER #27 conserve `check_revoked=False` et un fallback mémoire du stockage sécurisé, sans écriture en clair ; pas de `usesCleartextTraffic`.
+- **Anomalie P1 confirmée** : `app/api/v1/router.py:512` référence `MontyRole.ADMIN_STAFF` inexistant → HTTP 500 sur `/auth/firebase-exchange` avec claim `staff`/`advisor`. QA #26 la reproduit ; PR #21 et PR #4 réécrivent ce chemin.
+- Les statuts Vercel rouges restent un quota de déploiement, pas un échec de code.
+
+### 9.7 Tests exécutés par INTEGRATION
+
+```
+$ python -m compileall -q app tests   # sur chaque branche
+OK
+
+$ python -m unittest discover -s tests
+SECURITY        : Ran 113 tests — failures=2, skipped=1   (2 KO APK préexistants)
+BACKEND         : Ran 127 tests — OK (skipped=16, sans PostgreSQL)
+CRM             : Ran 111 tests — failures=2, skipped=1   (2 KO APK préexistants)
+QA              : Ran 104 tests — errors=1, skipped=1, expected failures=1
+                  AttributeError: MontyRole.ADMIN_STAFF (anomalie P1)
+FLUTTER         : Ran 102 tests — OK
+INTEGRATION     : Ran 94 tests  — failures=2, skipped=1   (2 KO APK préexistants)
+```
+
+`./docs/agents/verify_integration_state.sh` : OK, 0 échec bloquant, 13 avertissements attendus (template divergent, tests APK partagés, préfixes Alembic 0008–0014 réutilisés, familles A/B/C).
+
+### 9.8 Template canonique et ordre actualisé
+
+Le template `docs/agents/RAPPORT_PREUVES_TEMPLATE.md` est passé en **version canonique 2026-11-29** : identité, baseline, diffstat, commandes, tests finaux, sécurité, risques, blocages, PR candidate. Les agents doivent copier son contenu dans `docs/agent-reports/<AGENT>.md` et retirer leur copie du template après la Phase 0.
+
+Ordre recommandé :
+
+```
+#22 (docs)
+→ #24 (migrations/backend)
+→ #21 (auth Firebase, rebasé + famille B renumérotée)
+→ #26 (QA, rebasé)
+→ #23 (SECURITY, rebasé, arbitrage auth)
+→ #25 (CRM)
+→ PR #4 (décision Manus) → #27 (FLUTTER)
+→ #11 → #12 → #13 → #15/#16/#17 (famille A renumérotée)
+→ #1 / #2 / #5 / #6 / #19
+```
+
+## BLOCAGES POUR MANUS (état actualisé)
+
+- [ ] **Décision 1 — Migrations** : valider #24 comme fondation (identifiants Alembic ≤ 32 caractères), puis l'ordre de renumérotation des familles A et B. Sans cela, `alembic heads` renverra plusieurs têtes ou `Can't locate revision`.
+- [ ] **Décision 2 — Auth Firebase** : trois correctifs se recouvrent (#23, #21, #4). Choisir la version canonique et éviter de fusionner deux implémentations concurrentes de `resolve_firebase_role` / `router.py`.
+- [ ] **Décision 3 — PR #4** : qui la rebase, et dans quel ordre par rapport à #20/#21 et #27 ? INTEGRATION ne peut pas la modifier ; #27 ne doit pas être fusionnée avant elle.
+- [ ] **Décision 4 — Template** : valider la version canonique et demander aux agents de retirer `RAPPORT_PREUVES_TEMPLATE.md`, `COORDINATION.md` et `.gitkeep` de leur diff après #22.
+- [ ] **Anomalie P1** : `MontyRole.ADMIN_STAFF` inexistant dans `router.py:512` ; QA #26 échoue dessus. À corriger via #21 ou #4 avant de déclarer QA verte.
+- [ ] **PR #11** : base `fix/stripe-webhooks-integration-2026-11-28` sans PR ouverte vers `main` ; retarget/rebase requis.
+- [ ] **PR #2** : base devenue non-ancêtre du head ; rebase requis.
+- [ ] **Conflits de tests APK** : BACKEND, FLUTTER et QA modifient le même fichier ; choisir la version canonique après #24/#26.
+- [ ] **Quota Vercel** : statuts rouges par rate limit ; re-run après 24 h ou désactivation du déploiement automatique des branches agent.
+- [ ] **Validation locale incomplète** : Firestore, Next.js, Android et Flutter n'ont pas été rejoués ici pour toutes les branches ; QA-PERFORMANCE et la CI doivent fournir la validation finale.
+- [x] **PR #22** : ouverte en brouillon, sans fusion.
+
