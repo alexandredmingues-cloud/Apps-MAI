@@ -19,7 +19,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.core.config import load_settings  # noqa: E402
 from app.core.rbac import MontyRole, TenantContext  # noqa: E402
 from app.core.security import SlidingWindowRateLimiter  # noqa: E402
-from app.core.storage import ObjectStorageAdapter  # noqa: E402
+from app.core.storage import ObjectStorageAdapter, StorageBackendError  # noqa: E402
 from app.domain.ademe_dpe_service import AdemeDpeService  # noqa: E402
 from app.domain.monty_ai_core import (  # noqa: E402
     MontyAICore,
@@ -158,6 +158,27 @@ class RedisRateLimiterAndStorageTests(unittest.TestCase):
             self.assertEqual(presigned.backend, "s3")
             self.assertIn("X-Amz-Signature=", presigned.signed_url)
             self.assertIn("monty-vault", presigned.signed_url)
+
+    def test_configured_remote_storage_failure_never_falls_back_to_local_disk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = load_settings()
+            remote_settings = replace(
+                base,
+                supabase_url="https://project.supabase.co",
+                supabase_service_role_key="test-service-role-key",
+                supabase_storage_bucket="private-documents",
+                s3_endpoint="",
+                s3_bucket="",
+            )
+            adapter = ObjectStorageAdapter(remote_settings, local_root=pathlib.Path(tmpdir))
+            with patch("urllib.request.urlopen", side_effect=OSError("simulated storage outage")):
+                with self.assertRaises(StorageBackendError):
+                    adapter.put_bytes(object_key="agency-1/contracts/contract.pdf", raw_bytes=b"private")
+            self.assertEqual(list(pathlib.Path(tmpdir).rglob("*")), [])
+
+            with self.assertRaises(ValueError):
+                adapter.put_bytes(object_key="../escape.pdf", raw_bytes=b"private")
+            self.assertEqual(list(pathlib.Path(tmpdir).rglob("*")), [])
 
 
 class OrchestratorHardeningAndAdemePriceIndexTests(unittest.TestCase):
