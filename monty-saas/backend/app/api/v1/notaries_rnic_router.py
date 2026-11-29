@@ -14,7 +14,7 @@ from app.api.v1.deps import (
     require_permission,
 )
 from app.core.config import Settings
-from app.core.rbac import MontyRole, Permission, TenantContext
+from app.core.rbac import Permission, TenantContext
 from app.db.postgres_notaries_rnic_repository import PostgresNotariesRnicRepository
 from app.domain.notaries_service import NotaryBookService, search_french_notary_offices
 from app.domain.rnic_copro_service import (
@@ -27,7 +27,6 @@ notaries_rnic_router = APIRouter(tags=["Notaires de France & Copropriétés RNIC
 
 _notary_book = NotaryBookService()
 _rnic_access = RnicAccessService()
-
 
 
 # ==============================================================================
