@@ -4,7 +4,7 @@
 - Branche : `agent/security-rls-auth`
 - Base : `main` (lecture seule)
 - Date : 2026-11-29
-- Commit(s) : voir section « PR dédiée » (commit unique sur la branche dédiée)
+- Commit(s) : voir §4 et le message de clôture (plusieurs commits sur la branche dédiée)
 
 > Ce rapport suit le modèle `docs/agents/RAPPORT_PREUVES_TEMPLATE.md` et la charte
 > `docs/agents/CHARTE_SECURITY.md`. **Aucune** modification de `main`, de PR #4,
@@ -85,7 +85,7 @@ raised »), puis corrigée, puis rejouée.
 | F5 | Moyenne | `app/domain/auth_and_billing.py` (`BillingService.get_agency_billing`) | Aucun contrôle RBAC : un `BUYER`/`SELLER`/`AGENT`/`ADMIN` pouvait lire l'état de facturation (dont `stripe_customer_id`, `stripe_subscription_id`). Défense en profondeur (route déjà protégée). | Test « billing_state_requires… » → `AssertionError: PermissionError not raised` |
 | F6 | Moyenne | `app/core/security.py` (`InputSanitizer.sanitize_public_http_url`) | Anti-SSRF contournable par formes IP ambiguës (`2130706433`, `0x7f.0.0.1`, `017700000001`, `127.1`), suffixe point, domaines internes. | Test « ambiguous_and_internal_hosts… » → `AssertionError: 'http://2130706433/' != ''` |
 | F7 | Faible/Moyenne | `app/core/security.py` (`decode_access_token`) | Absence de validation `sub`/`aid`, exp manquante acceptée (`int(0)`), pas de borne de taille. | Test « missing_identity_claims… » → `AssertionError: ValueError not raised` |
-| F8 | **Élevée** (hors périmètre, voir §11) | `app/api/v1/router.py` (échange Firebase) | (a) `MontyRole.ADMIN_STAFF` **n'existe pas** → `AttributeError` (endpoint cassé pour staff/advisor). (b) logique inline : un claim `advisor` pouvait demander `DIRECTOR` (aurait accordé `BILLING_MANAGE`). (c) `agency_id` client non vérifié (spoofing d'agence). | Analyse statique + test existant `_resolve_firebase_role` skipé. **P1 `e736179` corrige (a) mais pas (b)/(c) → verdict FAIL (§11)**. Brique corrigée fournie (`resolve_firebase_role`). |
+| F8 | **Élevée** (hors périmètre, voir §11/§13) | `app/api/v1/router.py` (échange Firebase) | (a) `MontyRole.ADMIN_STAFF` **n'existe pas** → `AttributeError` (endpoint cassé pour staff/advisor). (b) logique inline : un claim `advisor` pouvait demander `DIRECTOR` (aurait accordé `BILLING_MANAGE`). (c) `agency_id` client non vérifié (spoofing d'agence). | **P1 `e736179` = FAIL (§11), puis `7a9a981` = PASS (§13)** : advisor plafonné AGENT, agence vérifiée, aud/iss stricts, fail-closed. Résidus non bloquants listés §13. |
 
 Commande de reproduction Firestore (avant correctif) et extrait de sortie :
 
@@ -274,6 +274,10 @@ puis la suite complète a été rejouée à 13/13.
 Aucune régression : les 2 échecs et le skip sont **identiques à la baseline** et sans lien
 avec les fichiers modifiés.
 
+> **Re-audit P1 (branche BACKEND, hors branche SECURITY)** : `7a9a981` → 22/22 tests
+> unitaires Firebase, 1/1 `AuthFirebaseExchangeAndBillingTests` (dé-skippé), 7/7 tests
+> d'intégration PostgreSQL réels, suite complète **160 tests OK / 2 skips APK**. Détail §13.
+
 ---
 
 ## 7. Audit RLS PostgreSQL (lecture seule) — propositions pour BACKEND
@@ -381,12 +385,13 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
 - `npm test` : 13/13 OK (dont 3 nouveaux tests de non-régression).
 - `python -m unittest tests.test_security_hardening` : 26/26 OK.
 - Suite backend complète : 116 OK / 2 KO **préexistants** (APK) / 1 skip.
-- Revue P1 `e736179` : **FAIL** (escalade `advisor`→`DIRECTOR`, spoofing d'`agency_id`).
+- Revue P1 `e736179` : **FAIL**, puis re-audit `7a9a981` : **PASS** (5/5 critères).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
-- `app/api/v1/router.py` : escalade `advisor`→`DIRECTOR`, `agency_id` non vérifié,
-  fail-open si `firebase_project_id` vide (voir §11).
+- `app/api/v1/router.py` : P1 fermé par `7a9a981` (re-audit PASS, §13) ; résidus non
+  bloquants à suivre (staff non plafonné par l'appartenance, liaison e-mail vs UID,
+  `exp` non obligatoire, helper dupliqué).
 - `PostgresAuthRepository.create_invite/claim_invite`.
 - Migrations RLS : appliquer `docs/security/RLS_PROPOSALS.sql`.
 
@@ -399,7 +404,10 @@ Aucune modification de `main`, de PR #4, aucune fusion, aucun déploiement.
 
 ---
 
-## 11. Revue P1 — échange Firebase (`origin/agent/backend-api-storage`, `e736179`)
+## 11. Revue P1 — échange Firebase (`origin/agent/backend-api-storage`, `e736179`) — FAIL historique
+
+> Ce constat porte sur `e736179`. Il a été **corrigé par `7a9a981`** ; voir le re-audit
+> **PASS** au §13.
 
 **Contexte** : le commit `e736179` (`fix(backend): supprimer le 500 Firebase et linéariser
 la chaîne Alembic`) est apparu sur `origin/agent/backend-api-storage` pendant la fenêtre de
@@ -460,23 +468,12 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
 ## 12. BLOCAGES POUR MANUS
 
 - [ ] Aucun blocage pour les correctifs **dans le périmètre**.
-- [x] **Blocage/périmètre — `app/api/v1/router.py` (échange Firebase)** :
-  - Le commit P1 `e736179` (branche `agent/backend-api-storage`) corrige le 500
-    (`ADMIN_STAFF` → `ADMIN`) mais **laisse l'escalade `advisor`→`DIRECTOR`/`ADMIN`**
-    (`billing:manage`, `agency:manage`), le **spoofing d'`agency_id`** et le fail-open si
-    `firebase_project_id` est vide. **Verdict détaillé : §11 (FAIL)**.
-  - `router.py` étant **hors périmètre SECURITY**, je ne l'ai pas modifié. Brique corrigée
-    et testée fournie : `app.core.security.resolve_firebase_role`.
-  - **Patch attendu (BACKEND/Manus)** :
-    ```python
-    from app.core.security import resolve_firebase_role
-    ...
-    eff_role = resolve_firebase_role(claims, body.preferred_role)
-    # + vérifier body.agency_id contre une appartenance ACTIVE persistée
-    # + refuser si settings.firebase_project_id est vide
-    ```
-  - Le test `test_advisor_claim_can_take_director_role` doit être retiré/inversé : il
-    consacre l'escalade.
+- [x] **P1 Firebase — RÉSOLU (re-audit PASS, §13)** : le commit `7a9a981` ferme
+  l'escalade `advisor`→`DIRECTOR`/`ADMIN`, le spoof d'`agency_id`, le fail-open si
+  `firebase_project_id` est vide, et dé-skippe l'ancien test. Résidus non bloquants à
+  suivre : claim `staff` non plafonné par le rôle d'appartenance persisté, liaison par
+  e-mail vérifié (pas UID), `exp` non obligatoire, duplication du helper de rôle
+  (`router._resolve_firebase_role` vs `app/core/security.resolve_firebase_role`).
 - [x] **Blocage/périmètre — `PostgresAuthRepository`** (`app/db/postgres_repositories.py`) :
   - `create_invite` doit appeler `can_assign_role(ctx.role, role)` (même règle que F3).
   - `claim_invite` / RPC `monty_auth_claim_invite` doit exiger le mot de passe du compte
@@ -490,3 +487,101 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
   l'ouverture de la PR nécessite des identifiants. → **Manus** doit ouvrir la PR **en brouillon** `agent/security-rls-auth` → `main`
   avec le titre/corps du §10 (ne pas fusionner).
+
+---
+
+## 13. Re-audit P1 — commit `7a9a981` (verdict PASS)
+
+**Commit audité** : `7a9a9816dd1478c627daabdfd3e91df259ccd696` sur
+`origin/agent/backend-api-storage` (parent `e736179`).
+**Méthode** : worktree temporaire détaché `/tmp/p1-reaudit`, aucune modification de la
+branche BACKEND ; tests et probes exécutés sur ce commit exact.
+
+### Verdict par critère
+
+| # | Critère | Verdict | Preuve |
+|---|---|---|---|
+| 1 | `advisor` plafonné à `AGENT` (jamais `DIRECTOR`/`ADMIN`) | ✅ **PASS** | `advisor` + DIRECTOR/ADMIN/SUPER_ADMIN/ASSISTANT → `AGENT` ; HTTP `advisor`+DIRECTOR → `role=AGENT`, `billing:manage=False` |
+| 2 | `agency_id` client vérifié contre l'appartenance réelle | ✅ **PASS** | spoof A→B → **403** ; pro sans appartenance → **403** ; client sans appartenance confiné à `agency-france-reseau` ; 7/7 tests PG réels |
+| 3 | `aud`/`iss` stricts + fail-closed si `firebase_project_id` vide | ✅ **PASS** | projet vide → `ValueError` + HTTP **503** ; `aud` étranger, `iss` étranger, `iss` absent → refusés |
+| 4 | Test d'escalade supprimé/remplacé par des tests négatifs | ✅ **PASS** | `test_advisor_claim_can_take_director_role` **absent** ; 22 tests dont `test_advisor_is_capped_to_agent`, `test_spoofed_agency_is_refused`… |
+| 5 | `AuthFirebaseExchangeAndBillingTests` dé-skippé | ✅ **PASS** | `... ok` (plus de `skipped`) |
+
+### Probes (code `7a9a981`)
+
+```
+[pure] advisor requested DIRECTOR/ADMIN/SUPER_ADMIN/ASSISTANT -> ['AGENT', 'AGENT', 'AGENT', 'AGENT']
+[pure] staff requested DIRECTOR -> DIRECTOR | SUPER_ADMIN -> BUYER
+[pure] no claim requested DIRECTOR -> BUYER
+[agency] spoof DIRECTOR A->B: REFUSED (L'agence demandée ne correspond à aucune appartenance active.)
+[agency] pro without membership: REFUSED (Aucune appartenance active : rôle professionnel refusé.)
+[agency] client without membership default: agency-france-reseau
+[agency] client without membership victim: REFUSED (Aucune appartenance active : agence demandée refusée.)
+[agency] client membership over public default: agency-A
+[token] valid: ACCEPTED aud='monty-test-project'
+[token] empty project: REFUSED (FIREBASE_PROJECT_ID non configuré : vérification du jeton impossible.)
+[token] foreign aud: REFUSED (Jeton émis pour un autre projet Firebase (aud).)
+[token] foreign iss: REFUSED (Émetteur du jeton Firebase invalide (iss).)
+[token] missing iss: REFUSED (Émetteur du jeton Firebase invalide (iss).)
+[http] advisor DIRECTOR own agency: 200 role=AGENT aid=agency-A billing=False
+[http] advisor DIRECTOR spoof B: 403 {"detail":"L'agence demandée ne correspond à aucune appartenance active."}
+[http] staff DIRECTOR own agency: 200 role=DIRECTOR aid=agency-A billing=True
+[http] no-claim DIRECTOR own agency: 200 role=BUYER aid=agency-A billing=False
+[http] no-claim BUYER spoof B: 403 {"detail":"L'agence demandée ne correspond à aucune appartenance active."}
+[http] no membership pro: 403 {"detail":"Aucune appartenance active : rôle professionnel refusé."}
+[http] no membership client default: 200 role=BUYER aid=agency-france-reseau billing=False
+[http] unverified email: 403 {"detail":"Adresse e-mail Firebase vérifiée obligatoire."}
+[http] empty project HTTP: 503 {"detail":"FIREBASE_PROJECT_ID non configuré : échange de session refusé."}
+```
+
+### Tests exécutés
+
+```
+python -m unittest tests.test_firebase_exchange_role_escalation -v
+Ran 22 tests — OK
+
+python -m unittest tests.test_v3_orchestrator_ademe_storage_redis.AuthFirebaseExchangeAndBillingTests -v
+test_verify_firebase_token_enforces_project_and_fail_closed_claims ... ok
+Ran 1 test — OK          # plus de skip
+
+python -m unittest tests.test_postgres_migrations_integration.FirebaseExchangeMembershipTests -v
+test_advisor_member_is_capped_to_agent ... ok
+test_agency_spoof_by_member_is_refused ... ok
+test_client_cannot_choose_another_agency ... ok
+test_client_member_cannot_request_foreign_agency ... ok
+test_client_without_membership_is_confined_to_public_agency ... ok
+test_member_receives_jwt_for_its_own_agency ... ok
+test_pro_role_without_membership_is_refused ... ok
+Ran 7 tests — OK          # PostgreSQL 17.12 réel
+
+python -m unittest discover -s tests -v
+Ran 160 tests — OK (skipped=2)   # 2 skips = APK de production absent
+```
+
+### Résidus non bloquants (à suivre)
+
+1. **`staff` non plafonné par l'appartenance persistée** : un claim `staff` peut obtenir
+   `DIRECTOR` dans une agence où `agency_memberships.role` vaut `BUYER`/`AGENT`. Acceptable
+   si les claims `staff` sont émis exclusivement côté serveur (Firebase Admin) ; sinon,
+   plafonner au rôle persisté.
+2. **Liaison par e-mail vérifié, pas par UID Firebase** : `list_active_memberships_for_email`
+   joint `users.email`. Risque faible (e-mail vérifié), mais une liaison
+   `users.firebase_uid` serait plus robuste.
+3. **`exp` non obligatoire** : `_verify_firebase_token_via_google` ne vérifie `exp` que s'il
+   est présent. `tokeninfo` fournit toujours `exp` ; exiger explicitement sa présence
+   durcirait le contrat.
+4. **Helper dupliqué** : `router._resolve_firebase_role` (BACKEND) et
+   `app/core/security.resolve_firebase_role` (branche SECURITY) coexistent. Divergence
+   mineure : `staff` + `SUPER_ADMIN` → `BUYER` (BACKEND) vs `AGENT` (SECURITY). Consolider
+   sur une seule implémentation lors du merge.
+5. **Lecture inter-agences sous `SUPER_ADMIN`** : `list_active_memberships_for_email` ouvre
+   une session système pour lire `users`/`agency_memberships`. Requête paramétrée et filtrée
+   par e-mail vérifié ; surveiller le rate limiting de `/auth/firebase-exchange`.
+6. **Auto-sélection `SELLER`** : tout utilisateur vérifié peut demander `SELLER` (rôle client,
+   préexistant, non couvert par P1) ; confirmer l'intention produit.
+
+### Conclusion
+
+**PASS** sur les 5 critères du re-audit. Aucune correction bloquante restante pour BACKEND
+sur l'échange Firebase. Les résidus ci-dessus sont des améliorations de défense en
+profondeur, à arbitrer par Manus.
