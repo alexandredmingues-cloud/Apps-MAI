@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -85,6 +86,8 @@ def compute_finance_metrics(
 
     monthly_rate = interest_rate_percent / 100.0 / 12.0
     months = duration_years * 12
+    if months <= 0:
+        raise ValueError("La durée du crédit doit être strictement positive.")
 
     if borrowed_amount <= 0:
         monthly_excl_ins = 0.0
@@ -344,29 +347,88 @@ class CompatibilityResult:
     incompatible_criteria: list[str]
 
 
+_SECTOR_STOPWORDS = frozenset({
+    "les", "des", "de", "du", "la", "le", "sur", "et", "aux", "au", "en", "par",
+})
+
+
+def _normalize_label(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", (value or "").lower())
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", ascii_only).strip()
+
+
+def sector_matches(property_sector: str, buyer_sectors: list[str]) -> bool:
+    """Rapprochement secteur bien/acquéreur sur libellés normalisés (accents, casse, ponctuation).
+
+    Une correspondance de sous-chaîne est acceptée ("Lyon" ⊂ "Lyon 3e Part-Dieu") mais un jeton
+    partiel isolé ne suffit pas : "Port" ne doit pas valider "Porto" et un secteur vide ne matche rien.
+    """
+    prop_norm = _normalize_label(property_sector)
+    if not prop_norm:
+        return False
+    prop_tokens = {t for t in prop_norm.split() if len(t) >= 3 and t not in _SECTOR_STOPWORDS}
+    for raw in buyer_sectors or []:
+        buyer_norm = _normalize_label(raw)
+        if not buyer_norm:
+            continue
+        if buyer_norm in prop_norm or prop_norm in buyer_norm:
+            return True
+        buyer_tokens = {t for t in buyer_norm.split() if len(t) >= 4 and t not in _SECTOR_STOPWORDS}
+        if prop_tokens & buyer_tokens:
+            return True
+    return False
+
+
+def _criterion_satisfied(criterion: str, prop: PropertyMatchInput, blob: str) -> bool:
+    c = criterion.lower()
+    if "terrasse" in c:
+        return "terrasse" in blob or "jardin" in blob
+    if "parking" in c or "garage" in c or "stationnement" in c:
+        return any(token in blob for token in ("garage", "box", "stationnement", "parking"))
+    if "tram" in c:
+        return "tram" in blob
+    if "calme" in c:
+        return "calme" in blob
+    if "ascenseur" in c:
+        return "ascenseur" in blob
+    if "dernier" in c:
+        return "dernier" in blob
+    if "dpe" in c:
+        return prop.dpe.upper() in ("A", "B", "C")
+    return c in blob
+
+
 def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> CompatibilityResult:
     score = 45
     reasons: list[str] = []
     alerts: list[str] = []
 
-    total_cost = prop.price + prop.estimated_works
-    diff = buyer.budget_max - total_cost
-    if diff >= 15000:
-        score += 22
-        reasons.append(f"Budget maîtrisé : {total_cost} € (travaux inclus), soit {diff} € sous le plafond.")
-    elif diff >= 0:
-        score += 15
-        reasons.append(f"Enveloppe respectée ({total_cost} € pour {buyer.budget_max} € max).")
-    elif diff >= -20000:
-        score += 3
-        alerts.append(f"Légèrement au-dessus du budget cible (+{-diff} €), négociable selon contexte vendeur.")
+    total_cost = max(0, int(prop.price)) + max(0, int(prop.estimated_works))
+    budget = int(buyer.budget_max)
+    if int(prop.price) <= 0:
+        alerts.append("Prix du bien non renseigné : critère budget neutralisé.")
+    elif budget <= 0:
+        alerts.append("Budget acquéreur non renseigné : critère budget neutralisé.")
     else:
-        score -= 25
-        alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
+        diff = budget - total_cost
+        if diff >= 15000:
+            score += 22
+            reasons.append(f"Budget maîtrisé : {total_cost} € (travaux inclus), soit {diff} € sous le plafond.")
+        elif diff >= 0:
+            score += 15
+            reasons.append(f"Enveloppe respectée ({total_cost} € pour {budget} € max).")
+        elif diff >= -20000:
+            score += 3
+            alerts.append(f"Légèrement au-dessus du budget cible (+{-diff} €), négociable selon contexte vendeur.")
+        else:
+            score -= 25
+            alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
 
-    sector_prefix = prop.sector.split(" ")[0].lower()
-    match_sector = any(sector_prefix in s.lower() for s in buyer.sectors)
-    if buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (buyer.search_center_lat != 0.0 or buyer.search_center_lon != 0.0):
+    has_perimeter = buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (
+        buyer.search_center_lat != 0.0 or buyer.search_center_lon != 0.0
+    )
+    if has_perimeter:
         commute = evaluate_property_access(
             origin_lat=buyer.search_center_lat,
             origin_lon=buyer.search_center_lon,
@@ -384,48 +446,57 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         else:
             score -= 14
             alerts.append(f"Hors périmètre cible ({commute.badge_label} depuis {commute.origin_label}).")
-    elif match_sector:
-        score += 15
-        reasons.append(f"Localisation cible validée : {prop.sector}.")
+    elif buyer.sectors:
+        if sector_matches(prop.sector, buyer.sectors):
+            score += 15
+            reasons.append(f"Localisation cible validée : {prop.sector}.")
+        else:
+            score -= 8
+            alerts.append(f"Secteur ({prop.sector or 'non renseigné'}) hors de la liste prioritaire.")
     else:
-        score -= 8
-        alerts.append(f"Secteur ({prop.sector}) hors de la liste prioritaire.")
+        alerts.append("Aucun secteur prioritaire renseigné par l'acquéreur : critère localisation neutralisé.")
 
-    if buyer.property_type and buyer.property_type.lower() in prop.property_type.lower():
-        score += 8
-        reasons.append(f"Typologie conforme ({prop.property_type}).")
+    buyer_type = (buyer.property_type or "").strip().lower()
+    prop_type = (prop.property_type or "").strip().lower()
+    if buyer_type and prop_type:
+        if buyer_type in prop_type or prop_type in buyer_type:
+            score += 8
+            reasons.append(f"Typologie conforme ({prop.property_type}).")
+        else:
+            score -= 10
+            alerts.append(
+                f"Typologie incompatible : bien {prop.property_type} alors que l'acquéreur cible {buyer.property_type}."
+            )
 
-    if prop.surface >= buyer.min_surface:
-        score += 8
-        reasons.append(f"Surface confortable de {prop.surface} m² (minimum souhaité : {buyer.min_surface} m²).")
-    else:
-        score -= 10
-        alerts.append(f"Surface inférieure au critère ({prop.surface} m² vs {buyer.min_surface} m²).")
+    min_surface = int(buyer.min_surface)
+    if min_surface > 0:
+        if prop.surface >= min_surface:
+            score += 8
+            reasons.append(f"Surface confortable de {prop.surface} m² (minimum souhaité : {min_surface} m²).")
+        else:
+            score -= 10
+            alerts.append(f"Surface inférieure au critère ({prop.surface} m² vs {min_surface} m²).")
 
-    if prop.bedrooms >= buyer.min_rooms:
-        score += 7
-        reasons.append(f"{prop.bedrooms} chambres disponibles (conforme aux {buyer.min_rooms} requises).")
-    else:
-        score -= 12
-        alerts.append(f"Nombre de chambres insuffisant ({prop.bedrooms} vs {buyer.min_rooms} requises).")
+    min_rooms = int(buyer.min_rooms)
+    if min_rooms > 0:
+        if prop.bedrooms >= min_rooms:
+            score += 7
+            reasons.append(f"{prop.bedrooms} chambres disponibles (conforme aux {min_rooms} requises).")
+        else:
+            score -= 12
+            alerts.append(f"Nombre de chambres insuffisant ({prop.bedrooms} vs {min_rooms} requises).")
 
     blob = f"{prop.exterior} {prop.parking} {prop.environment} {prop.transports} {prop.floor} DPE {prop.dpe}".lower()
     for crit in buyer.essential_criteria:
-        c = crit.lower()
-        if "terrasse" in c and ("terrasse" in blob or "jardin" in blob):
-            score += 3
-        elif "parking" in c and ("garage" in blob or "box" in blob or "stationnement" in blob):
-            score += 3
-        elif "tram" in c and "tram" in blob:
-            score += 3
-        elif "calme" in c and "calme" in blob:
-            score += 3
-        elif "ascenseur" in c and "ascenseur" in blob:
-            score += 3
-        elif "dernier" in c and "dernier" in blob:
-            score += 4
-        elif "dpe" in c and prop.dpe.upper() in ("A", "B", "C"):
-            score += 3
+        label = crit.strip()
+        if not label:
+            continue
+        if _criterion_satisfied(label, prop, blob):
+            score += 4 if "dernier" in label.lower() else 3
+            reasons.append(f"Critère essentiel satisfait : {label}.")
+        else:
+            score -= 6
+            alerts.append(f"Critère essentiel non satisfait : {label}.")
 
     if prop.dpe.upper() in ("A", "B", "C"):
         reasons.append(f"Excellente performance énergétique (DPE {prop.dpe}) limitant les charges.")
@@ -566,7 +637,9 @@ class DvfValuationReport:
 
 
 def _lookup_delta(selected: str, table: dict[str, float]) -> float:
-    clean = re.sub(r"\s*\([^)]*%\)", "", selected).strip().lower()
+    clean = re.sub(r"\s*\([^)]*%\)", "", selected or "").strip().lower()
+    if not clean:
+        return 0.0
     for key, val in table.items():
         if key.lower() == clean or clean in key.lower():
             return val

@@ -295,7 +295,7 @@ class PortfolioAndLeadsService:
             )
 
             for c in self._crm.list_contacts(ctx, role=ContactRole.BUYER):
-                if c.budget_euro <= 0:
+                if c.is_anonymized or c.budget_euro <= 0 or not c.city.strip():
                     continue
                 score_res = compute_compatibility(
                     PropertyMatchInput(
@@ -309,10 +309,12 @@ class PortfolioAndLeadsService:
                     ),
                     BuyerMatchInput(
                         budget_max=c.budget_euro,
-                        sectors=[c.city] if c.city else [prop.sector],
-                        property_type=prop.property_type,
-                        min_surface=max(10, prop.surface - 15),
-                        min_rooms=max(1, prop.bedrooms),
+                        # Critères acquéreur réels uniquement : recopier la typologie/surface
+                        # du bien rendrait le matching circulaire et toujours favorable.
+                        sectors=[c.city] if c.city else [],
+                        property_type="",
+                        min_surface=0,
+                        min_rooms=0,
                         essential_criteria=[],
                     ),
                 )
