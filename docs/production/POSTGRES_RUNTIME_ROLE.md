@@ -40,10 +40,15 @@ GRANT USAGE, SELECT, UPDATE
   TO mon_agent_app;
 
 -- Do not grant EXECUTE on every public function. Grant only the reviewed
--- authentication and signed-RLS entry points after migrations 0020–0021.
+-- authentication and signed-RLS entry points after migrations 0020–0022.
 GRANT EXECUTE ON FUNCTION
   public.monty_auth_validate_session(uuid, uuid, varchar),
   public.monty_auth_firebase_exchange(varchar, citext, boolean, uuid),
+  public.monty_auth_register_agency(varchar, varchar, varchar, varchar, citext, text, varchar),
+  public.monty_auth_lookup_login(citext),
+  public.monty_auth_claim_invite(varchar, text, varchar),
+  public.monty_auth_register_client(citext, text, varchar, varchar, varchar),
+  public.monty_submit_public_lead(uuid, varchar, varchar, varchar, citext, varchar, varchar, bigint, integer, varchar, integer, varchar, varchar, text, boolean),
   public.monty_current_agency_id(),
   public.monty_current_user_id(),
   public.monty_current_role(),
@@ -159,13 +164,31 @@ signature, claims, or expiry are invalid. The maximum accepted token lifetime is
 4. Verify while connected as the runtime role that it cannot read
    `monty_private.rls_context_secrets`, and that it cannot execute
    `monty_set_rls_context_secret(text)`. It should be able to execute only the
-   signed RLS helper functions explicitly granted by migration 0021.
+   authentication and signed-RLS entry points listed in the provisioning block.
 
 The signed token also carries narrow scopes for payment processing, messaging,
 DVF synchronization and governance operations. A raw `app.payment_processor`,
 `app.messaging_processor`, or `app.rnic_pass_token` setting grants no access.
 RNIC bearer-token access is represented only by a SHA-256 hash inside the signed
 context, not by a caller-controlled GUC.
+
+## Remaining SECURITY DEFINER hardening (migration 0022)
+
+Migration `0022_security_definer_search_path` secures the older agency signup,
+login lookup, invitation claim, client registration and public-lead routines.
+They are called through FastAPI's PostgreSQL repositories; they are not browser
+RPC endpoints. The migration:
+
+- sets a fixed `pg_catalog, public, pg_temp` search path on each routine;
+- removes EXECUTE from `PUBLIC`, `anon`, `authenticated` and `service_role`;
+- grants EXECUTE only to the server runtime roles `monty_app` and/or
+  `mon_agent_app` when those roles exist;
+- revokes schema CREATE from PUBLIC and the known API/Supabase roles.
+
+If the runtime role is created after migration 0022, run the GRANT block above
+locally as the database administrator. Do not expose `monty_auth_lookup_login`
+through PostgREST or a browser client: it returns password hashes for backend
+verification. Keep all public registration and lead flows behind the API.
 
 ## Rollback
 
