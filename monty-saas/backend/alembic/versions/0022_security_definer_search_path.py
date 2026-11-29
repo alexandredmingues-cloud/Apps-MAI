@@ -5,7 +5,7 @@ import pathlib
 
 from alembic import op
 
-revision = "0022_security_definer_search_path"
+revision = "0022_definer_search_path"
 down_revision = "0021_signed_rls_context"
 branch_labels = None
 depends_on = None
