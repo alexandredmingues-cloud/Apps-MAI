@@ -304,9 +304,12 @@ Il inclut un helper `monty_is_service_role()` (basé sur `app.current_role='SERV
 des requêtes de vérification post-migration et une procédure de rollback d'urgence.
 **Aucune migration Alembic n'a été modifiée** (propriété BACKEND).
 
-> **Mise à jour 2026-11-29** : BACKEND a appliqué ces propositions dans
-> `0020_rls_service_policies` (`481e95c`). Re-audit **§14 : FAIL** — rôle runtime superuser,
-> helper `SERVICE` basé sur un GUC spoofable, écritures tenant-scopées non role/payment-scopées.
+> **Mise à jour 2026-11-29** : `0020_rls_service_policies` (`481e95c`) → re-audit **§14 : FAIL**
+> (rôle runtime superuser, GUC `SERVICE` spoofable, écritures trop larges). `0021_rls_role_hardening`
+> (`b3672a1`) corrige les P0 (rôles `monty_app`/`monty_service`/`monty_auth`, garde runtime,
+> `can_assign_role`, écritures service-only) mais le re-audit **§15 reste FAIL** : lecture des
+> codes d'invitation par les rôles tenant, rang encore basé sur `app.current_role`, upgrade
+> 0020→0021 conservant les anciens corps de RPC. `RLS_PROPOSALS.sql` est marqué superseded.
 
 Priorité BACKEND recommandée :
 1. `agency_memberships`, `agency_invites` : **`FORCE ROW LEVEL SECURITY`** (tables d'autorisation).
@@ -395,6 +398,8 @@ Durcir l'isolation multi-agence et l'authentification/autorisation de MON-AGENT.
 - Revue P1 `e736179` : **FAIL**, puis re-audit `7a9a981` : **PASS** (5/5 critères).
 - RLS 0020 `481e95c` : **FAIL** (§14 : rôle runtime superuser, GUC `SERVICE` spoofable,
   écritures tenant-scopées non role/payment-scopées, `create_invite` sans `can_assign_role`).
+- RLS 0021 `b3672a1` : **FAIL** (§15 : lecture/claim d'invitation DIRECTOR par un rôle tenant,
+  rang encore basé sur `app.current_role`, upgrade 0020→0021 conservant `set_config`).
 - Rapport détaillé : `docs/agent-reports/SECURITY.md`.
 
 ## Hors périmètre (à traiter par Manus/BACKEND)
@@ -495,7 +500,15 @@ Sortie du probe (worktree P1, code du commit `e736179`) :
   autres GUC `app.*` sont spoofables par SQL ; (c) écritures tenant-scopées non
   role/payment-scopées (BUYER peut créer une commande `PAID`/un pass `ACTIVE`, AGENT peut se
   promouvoir `DIRECTOR`) ; (d) `create_invite` sans `can_assign_role` → ADMIN→DIRECTOR.
-  Corrections P0/P1 listées §14.
+  Corrections P0/P1 listées §14. **P0 corrigés par 0021 ; voir §15 pour les résidus.**
+- [x] **RLS 0021 — FAIL (re-audit §15)** : P0 de §14 corrigés (rôles `monty_app`/`monty_service`/
+  `monty_auth`, garde runtime, SERVICE basé sur `current_user`, `can_assign_role`, écritures
+  [A]–[E] refusées, downgrade OK), mais (a) un AGENT/BUYER peut **lire** un code d'invitation
+  `DIRECTOR` (SELECT agency-wide) et le **réclamer** (claim public) → DIRECTOR ; (b)
+  `monty_role_rank(monty_current_role())` reste spoofable via `app.current_role='SUPER_ADMIN'`
+  (injection SQL) → DIRECTOR ; (c) l'upgrade 0020→0021 conserve `set_config('SUPER_ADMIN')`
+  dans les corps de RPC ; (d) un ADMIN peut démettre/supprimer un DIRECTOR ; (e) un BUYER lit
+  les commandes des autres acheteurs. Corrections P0/P1 listées §15.
 - [x] **PR non ouverte automatiquement** : `GITHUB_TOKEN` **absent** et `gh` **non
   authentifié** (`You are not logged into any GitHub hosts`). La branche a bien été poussée
   sur `origin/agent/security-rls-auth` (SHA final indiqué dans le message de clôture) mais
@@ -756,3 +769,148 @@ REUP_EXIT=0 ; FORCE RLS rétablie sur les 5 tables ; lookup_login OK
 downgrade et tests d'isolation réels), mais le trust anchor (`app.current_role`) est
 spoofable, le rôle runtime de docker-compose est superuser, et les écritures sensibles ne
 sont pas restreintes par rôle/paiement. Ces points doivent être corrigés avant merge.
+
+---
+
+## 15. Re-audit RLS — migration `0021_rls_role_hardening` (`b3672a1`) — verdict FAIL
+
+**Commit audité** : `b3672a12434ab952a5c264d232a2ddb6b9596284` sur
+`origin/agent/backend-api-storage` (parent `481e95c`).
+**Méthode** : worktree détaché `/tmp/rls-audit2`, PostgreSQL 17.12. Base `monty_test`
+(migrations head 0021, rôles réels) + base scratch `monty_rls_upgrade` (upgrade réel
+0020→0021) + base scratch `monty_rls_roundtrip` (downgrade 0021→0020→0015). Rôle
+applicatif réel `monty_app` (LOGIN NOSUPERUSER NOBYPASSRLS), service `monty_service`
+(LOGIN BYPASSRLS), auth `monty_auth` (NOLOGIN BYPASSRLS). Aucune modification de la
+branche BACKEND.
+
+### Verdict par point
+
+| # | Point | Verdict | Preuve |
+|---|---|---|---|
+| 1 | Rôle runtime `monty_app` + garde + `monty` migrations | ✅ **PASS** | `pg_roles` : `monty_app=(superuser=f,bypassrls=f,login=t)`, `monty_service=(f,t,t)`, `monty_auth=(f,t,f)` ; compose/render utilisent `monty_app`/`monty_service`/`DATABASE_URL_SYNC=monty` ; `verify_runtime_role` branché sur `lifespan` ; 4 tests garde + 5 tests config. |
+| 2 | SERVICE non spoofable | ✅ **PASS** | `monty_is_service_role()` = `current_user='monty_service' OR pg_has_role(...)` ; `SET app.current_role='SERVICE'` → 0 webhook, insertion commande refusée ; `SET ROLE monty_service` et `SET ROLE monty_auth` depuis `monty_app` → `permission denied` ; aucune membership. |
+| 3 | Élévation / RPC | ⚠️ **PASS partiel** | Base fraîche : RPC détenues par `monty_auth` BYPASSRLS, `PUBLIC` révoqué, `GRANT EXECUTE` limité, pas de `set_config`. **Mais** upgrade réel 0020→0021 : le corps des RPC conserve `set_config('SUPER_ADMIN')` (0021 ne fait que changer le propriétaire). |
+| 4 | `create_invite` + `can_assign_role` | ✅ **PASS** | Repo + service appellent `can_assign_role` ; ADMIN→DIRECTOR/ADMIN refusé (test + probe `PermissionError`). |
+| 5 | Écritures [A]–[E] | ⚠️ **PASS sur [A]–[E], FAIL sur contournements** | [A] BUYER commande PAID, [B] BUYER pass ACTIVE, [C] AGENT→DIRECTOR, [D] AGENT invite DIRECTOR, [E] ADMIN→DIRECTOR : **tous refusés**. Mais un AGENT/BUYER peut **lire** un code d'invitation `DIRECTOR` (SELECT agency-wide) et le **réclamer** (claim public) → DIRECTOR ; et `app.current_role='SUPER_ADMIN'` (injection SQL) donne le rang 100 → insertion DIRECTOR. |
+| 6 | Tests | ⚠️ **PASS partiel** | 215 tests OK/2 skips ; 39/39 ciblés ; rôle non-superuser réel (`SET SESSION AUTHORIZATION`), mutation automatisée, garde runtime, `SET ROLE` refusé. **Manquent** : test d'écriture avec GUC `SUPER_ADMIN`, test de lecture/claim d'un code `DIRECTOR` par AGENT/BUYER, test d'upgrade 0020→0021 sans `set_config`. |
+| 7 | Downgrade | ✅ **PASS** | 0021→0020→0015 : exit 0 ; `lookup_login`/`claim_invite` fonctionnent aux trois niveaux ; état RLS restauré (FORCE retiré, tables désactivées, helper/colonne supprimés) ; RPC restent détenues par `monty_auth`. |
+| 8 | Propositions | ✅ **PASS** | `docs/security/RLS_PROPOSALS.sql` marqué **SUPERSEDED** par 0021, avec la liste des policies durcies et les résidus §15. |
+
+### Preuves — tests
+
+```
+python -m unittest discover -s tests -v
+Ran 215 tests — OK (skipped=2)
+
+RlsReadIsolationTests (7) + RlsWriteHardeningTests (11) + CreateInviteHierarchyTests (2)
++ ServiceRoleIsolationTests (5) + AuthFunctionsOwnershipTests (4) + RuntimeRoleGuardTests (4)
++ PolicyMutationTests (2) + test_deployment_runtime_roles (5)
+Ran 39 tests — OK
+```
+
+### Preuves — rôles et isolation
+
+```
+monty         superuser=t bypassrls=f login=t   (migrations)
+monty_app     superuser=f bypassrls=f login=t   (runtime)
+monty_service superuser=f bypassrls=t login=t   (service)
+monty_auth    superuser=f bypassrls=t login=f   (RPC)
+
+SET SESSION AUTHORIZATION monty_app; SET ROLE monty_service; -> permission denied
+SET SESSION AUTHORIZATION monty_app; SET ROLE monty_auth;    -> permission denied
+SET app.current_role='SERVICE' + agence B :
+  stripe_webhook_events -> 0 ; INSERT seller_pack_orders -> RLS violation
+```
+
+### Preuves — contournements critiques
+
+```
+[GUC SUPER_ADMIN] monty_app, agence A, role=SUPER_ADMIN :
+  INSERT agency_invites (role=DIRECTOR) -> INSERT 0 1
+  monty_auth_claim_invite(...) -> role=DIRECTOR
+
+[AGENT lit un code DIRECTOR] monty_app, agence B, role=AGENT :
+  SELECT invite_code, role FROM agency_invites WHERE invite_code='INV-DIR-B-2'
+    -> INV-DIR-B-2 | DIRECTOR
+  monty_auth_claim_invite('INV-DIR-B-2', ...) -> role=DIRECTOR
+```
+
+### Preuves — hiérarchie et lectures
+
+```
+[ADMIN -> DIRECTOR] UPDATE agency_memberships SET role='AGENT' WHERE user_id=<DIRECTOR>
+  -> UPDATE 1 (le DIRECTOR est rétrogradé)
+[ADMIN -> DELETE DIRECTOR] DELETE FROM agency_memberships WHERE user_id=<DIRECTOR>
+  -> DELETE 1
+[BUYER lit un autre acheteur] SELECT order_id FROM seller_pack_orders WHERE agency_id=A
+  -> ORD-A-B (commande d'un autre acheteur)
+[BUYER lit les memberships] SELECT user_id, role FROM agency_memberships
+  -> toutes les appartenances de l'agence
+```
+
+### Preuves — upgrade 0020 → 0021
+
+```
+Base scratch migrée avec 481e95c (0020) :
+  monty_auth_lookup_login | owner=monty      | body contient set_config = t
+Upgrade avec b3672a1 (0021) :
+  monty_auth_lookup_login | owner=monty_auth | body contient set_config = t | SUPER_ADMIN = t
+```
+
+### Preuves — downgrade 0021 → 0020 → 0015
+
+```
+0021 -> 0020 : exit 0 ; lookup_login=1 ; claim_invite=AGENT
+0020 -> 0015 : exit 0 ; lookup_login=1 ; claim_invite=AGENT
+État 0015 : agency_invites/memberships ENABLE sans FORCE ; seller/rnic/stripe DISABLE ;
+            monty_is_service_role absente ; seller_pack_orders.agency_id absente ;
+            RPC toujours détenues par monty_auth.
+```
+
+### Corrections requises pour BACKEND
+
+**P0 — bloquant**
+1. **Codes d'invitation** : ne pas exposer `invite_code` aux rôles tenant. Restreindre
+   `tenant_select_agency_invites` au service, au rang >= DIRECTOR/ADMIN, ou à
+   `invited_by_user_id = monty_current_user_id()` ; mieux, hacher le code au repos et ne le
+   retourner qu'à la création (`INSERT ... RETURNING`). Ajouter un test : AGENT/BUYER ne voit
+   aucun code `DIRECTOR` et ne peut pas réclamer une invitation `DIRECTOR`.
+2. **Rang non spoofable** : `monty_role_rank(monty_current_role())` lit encore le GUC
+   `app.current_role`. Un `SET app.current_role='SUPER_ADMIN'` (injection SQL) donne le rang 100
+   et permet d'insérer une invitation/appartenance DIRECTOR. Utiliser une source non
+   falsifiable (contexte signé HMAC, pool admin dédié, ou `monty_role_rank_for_policy()` qui
+   plafonne `SUPER_ADMIN` à 0 quand `current_user='monty_app'`). Ajouter un test d'écriture
+   avec `SUPER_ADMIN`.
+3. **Upgrade 0020→0021** : 0021 change le propriétaire des RPC mais ne remplace pas leur corps ;
+   les bases existantes conservent `set_config('SUPER_ADMIN')`. Ajouter un `CREATE OR REPLACE`
+   des définitions modifiées (0004/0008/0009) dans 0021 ou une 0022, et un test d'upgrade
+   0020→head qui vérifie l'absence de `set_config`.
+
+**P1 — durcissement**
+4. `agency_memberships` UPDATE/DELETE : ajouter `monty_role_rank(current) > monty_role_rank(role)`
+   dans le `USING` (un ADMIN ne doit pas démettre/supprimer un DIRECTOR).
+5. `seller_pack_orders` SELECT : restreindre la lecture agency-wide aux rôles staff (ou à
+   `buyer_user_id = current_user`) ; un BUYER ne doit pas lire la commande d'un autre acheteur.
+6. `agency_memberships` SELECT : restreindre au rang >= DIRECTOR/ADMIN ou à soi-même.
+7. Tables hors 0021 (`users`, `agencies`, CRM…) : `monty_is_super_admin()` lit toujours le GUC ;
+   généraliser l'approche rôle/rang PG (ticket à ouvrir).
+8. Ops : `scripts/init_db_roles.sql` doit être exécuté sur les bases existantes avant le
+   démarrage de l'API (0021 crée les rôles sans mot de passe) ; documenter/automatiser.
+
+### Chiffrage du risque
+
+- **Critique** : AGENT/BUYER lit un code `DIRECTOR` et le réclame → DIRECTOR
+  (`billing:manage`/`agency:manage`). Exploitable dès qu'un endpoint ou une injection SQL lit
+  `agency_invites` ; le code est un bearer secret pour `claim_invite` (public).
+- **Élevé** : `app.current_role='SUPER_ADMIN'` (injection SQL) → rang 100 → DIRECTOR.
+- **Moyen** : ADMIN peut démettre/supprimer un DIRECTOR ; BUYER lit les commandes/appartenances
+  de l'agence ; upgrade 0020→0021 conserve l'élévation GUC (latent, owner BYPASSRLS).
+- **Faible** : `users`/`agencies` GUC `monty_is_super_admin` (hors périmètre, reconnu par BACKEND).
+
+### Conclusion
+
+**FAIL.** Les P0 de §14 sont largement corrigés (rôle runtime, SERVICE, `can_assign_role`,
+écritures [A]–[E], garde, tests, downgrade), mais deux contournements critiques subsistent :
+la lecture/claim d'un code d'invitation `DIRECTOR` par un rôle tenant, et le rang encore basé
+sur `app.current_role`. L'upgrade 0020→0021 ne remplace pas les anciens corps de RPC. Ces points
+doivent être corrigés avant merge.

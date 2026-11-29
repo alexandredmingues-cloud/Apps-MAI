@@ -1,4 +1,19 @@
 -- =============================================================================
+-- STATUT : SUPERSEDED par la migration backend `0021_rls_role_hardening`
+--          (commit b3672a1, branche agent/backend-api-storage).
+--          Les policies durcies sont implémentées dans 0021 :
+--            * rôles monty_app / monty_service / monty_auth ;
+--            * monty_is_service_role() basé sur current_user (plus de GUC SERVICE) ;
+--            * monty_role_rank() et écritures memberships/invites hiérarchiques ;
+--            * seller_pack_orders / rnic_access_passes / stripe_webhook_events
+--              en écriture service-only ;
+--            * REVOKE PUBLIC + grants explicites.
+--          Ce fichier reste une référence historique : NE PAS l'appliquer sur une
+--          base au niveau >= 0021.
+--          Résidus connus à corriger en 0022 : voir docs/agent-reports/SECURITY.md §15
+--          (lecture des codes d'invitation par les rôles tenant, rang encore basé sur
+--          app.current_role, upgrade 0020→0021 qui conserve les anciens corps de RPC).
+-- =============================================================================
 -- MON-AGENT — Propositions RLS (SECURITY) — NE PAS EXÉCUTER TEL QUEL EN PROD
 -- =============================================================================
 -- Objet : fermer les trous d'isolation multi-tenant identifiés par l'audit
