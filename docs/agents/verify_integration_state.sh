@@ -119,6 +119,9 @@ for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin | 
     content="$(git show "$ref:$file" 2>/dev/null)" || continue
     rev="$(sed -n 's/^revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
     down="$(sed -n 's/^down_revision[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
+    if [ -z "$down" ] && grep -q 'resolve_down_revision' <<<"$content"; then
+      down="$(sed -n 's/^_BASE_PARENT[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' <<<"$content" | head -n1)"
+    fi
     [ -n "$rev" ] && down="${down:-__ROOT__}" && printf '%s\t%s\n' "$down" "$rev" >>"$tmp"
   done < <(git diff --name-only "$mb" "$ref" -- monty-saas/backend/alembic/versions 2>/dev/null)
 done
