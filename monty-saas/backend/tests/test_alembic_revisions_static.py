@@ -115,6 +115,8 @@ class MigrationFunctionContractTests(unittest.TestCase):
     def test_security_definer_functions_elevate_context_for_force_rls(self) -> None:
         for sql_file, function_name in (
             ("0004_v2_crm_marketplace_sync.sql", "monty_auth_register_agency"),
+            ("0004_v2_crm_marketplace_sync.sql", "monty_auth_lookup_login"),
+            ("0004_v2_crm_marketplace_sync.sql", "monty_auth_claim_invite"),
             ("0009_notaries_rnic_interconnections.sql", "monty_auth_register_client"),
             ("0009_notaries_rnic_interconnections.sql", "monty_submit_public_lead"),
         ):
@@ -129,6 +131,60 @@ class MigrationFunctionContractTests(unittest.TestCase):
             extracted = module._extract_function(sql_file, function_name)
             self.assertIn(f"FUNCTION {function_name}(", extracted)
             self.assertIn("SECURITY DEFINER", extracted)
+
+
+class RlsServicePoliciesMigrationTests(unittest.TestCase):
+    """0020 : FORCE RLS, une policy par commande avec WITH CHECK, exception de service."""
+
+    TABLES = (
+        "seller_pack_orders",
+        "agency_memberships",
+        "agency_invites",
+        "rnic_access_passes",
+        "stripe_webhook_events",
+    )
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0020_rls_service_policies.py")
+        self.sql = (VERSIONS_DIR / "0020_rls_service_policies.sql").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_the_linearized_head(self) -> None:
+        self.assertEqual(self.module.revision, "0020_rls_service_policies")
+        self.assertEqual(self.module.down_revision, "0015_harden_functions")
+        extracted = self.module._extract_function("0004_v2_crm_marketplace_sync.sql", "monty_auth_lookup_login")
+        self.assertTrue(extracted.endswith("$$ LANGUAGE plpgsql SECURITY DEFINER;"))
+        self.assertIn("set_config('app.current_role', 'SUPER_ADMIN', true)", extracted)
+
+    def test_forces_rls_on_every_target_table(self) -> None:
+        for table in self.TABLES:
+            self.assertIn(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;", self.sql, table)
+            self.assertIn(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;", self.sql, table)
+
+    def test_defines_service_role_helper(self) -> None:
+        self.assertIn("CREATE OR REPLACE FUNCTION monty_is_service_role()", self.sql)
+        self.assertIn("= 'SERVICE'", self.sql)
+
+    def test_one_policy_per_command_with_check(self) -> None:
+        for table in self.TABLES:
+            for command in ("select", "insert", "update", "delete"):
+                self.assertIn(f"CREATE POLICY tenant_{command}_{table} ON {table}", self.sql, f"{table}/{command}")
+        self.assertEqual(self.sql.count("WITH CHECK ("), 10)
+        self.assertIn("DROP POLICY IF EXISTS tenant_select_seller_pack_orders", self.sql)
+
+    def test_seller_pack_orders_gets_tenant_column_and_backfill(self) -> None:
+        self.assertIn("ADD COLUMN IF NOT EXISTS agency_id uuid REFERENCES agencies(id)", self.sql)
+        self.assertIn("UPDATE seller_pack_orders spo", self.sql)
+        self.assertIn("idx_seller_pack_orders_agency", self.sql)
+
+    def test_downgrade_drops_policies_and_force_rls(self) -> None:
+        source = (VERSIONS_DIR / "0020_rls_service_policies.py").read_text(encoding="utf-8")
+        downgrade = source[source.index("def downgrade()"):]
+        self.assertIn('drops.append(f"DROP POLICY IF EXISTS tenant_{command}_{table} ON {table};")', downgrade)
+        self.assertEqual(downgrade.count("_POLICY_TABLES"), 1)
+        for table in self.TABLES:
+            self.assertIn(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY;", downgrade, table)
+        self.assertIn("DROP FUNCTION IF EXISTS monty_is_service_role();", downgrade)
+        self.assertIn("DROP COLUMN IF EXISTS agency_id", downgrade)
 
 
 class MigrationParentResolutionTests(unittest.TestCase):

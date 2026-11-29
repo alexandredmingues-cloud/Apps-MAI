@@ -24,7 +24,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.session import tenant_db_session
+from app.db.session import mark_service_session, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
 from app.domain.country_packs import CountryCode, get_country_pack
 from app.domain.crm_service import (
@@ -1437,6 +1437,8 @@ class PostgresBillingRepository:
         plan = SAAS_PLANS.get(plan_code, SAAS_PLANS["AGENCY"])
         async with self._sf() as session:
             async with session.begin():
+                # Table sous FORCE RLS : le webhook écrit avec le rôle de service.
+                await mark_service_session(session)
                 inserted = (
                     await session.execute(
                         text(

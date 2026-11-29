@@ -64,3 +64,27 @@ async def tenant_db_session(
                 {"role": ctx.role.value},
             )
             yield session
+
+
+async def mark_service_session(session: AsyncSession) -> None:
+    """Pose `app.current_role='SERVICE'` dans la transaction courante (FORCE RLS)."""
+    await session.execute(text("SELECT set_config('app.current_role', 'SERVICE', true)"))
+
+
+@asynccontextmanager
+async def service_db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """
+    Session hors tenant pour les traitements serveur (webhooks Stripe, fulfillment).
+
+    Les tables concernées sont sous FORCE ROW LEVEL SECURITY : sans contexte, elles sont
+    fermées même pour le propriétaire. Le rôle `SERVICE` est l'exception explicite
+    accordée par la policy `monty_is_service_role()`.
+    """
+    async with session_factory() as session:
+        async with session.begin():
+            await session.execute(text("SELECT set_config('app.current_agency_id', '', true)"))
+            await session.execute(text("SELECT set_config('app.current_user_id', '', true)"))
+            await session.execute(text("SELECT set_config('app.current_role', 'SERVICE', true)"))
+            yield session

@@ -118,7 +118,13 @@ CREATE OR REPLACE FUNCTION monty_auth_lookup_login(
   agency_id uuid,
   role varchar(30)
 ) AS $$
+DECLARE
+  v_previous_role text;
 BEGIN
+  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée du contexte.
+  v_previous_role := current_setting('app.current_role', true);
+  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
+
   RETURN QUERY
   SELECT
     u.id,
@@ -134,6 +140,8 @@ BEGIN
   WHERE u.email = p_email
   ORDER BY m.created_at ASC
   LIMIT 1;
+
+  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
@@ -142,10 +150,18 @@ CREATE OR REPLACE FUNCTION monty_auth_claim_invite(
   p_password_hash text,
   p_display_name varchar(120)
 ) RETURNS TABLE(user_id uuid, agency_id uuid, role varchar(30), email text) AS $$
+-- Les colonnes de sortie (agency_id, role) masquent les colonnes de table : dans
+-- ON CONFLICT / SET on privilégie la colonne (les variables restent préfixées v_).
+#variable_conflict use_column
 DECLARE
   v_inv agency_invites%ROWTYPE;
   v_user_id uuid;
+  v_previous_role text;
 BEGIN
+  -- FORCE RLS s'applique au propriétaire SECURITY DEFINER : élévation contrôlée du contexte.
+  v_previous_role := current_setting('app.current_role', true);
+  PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
+
   SELECT * INTO v_inv
   FROM agency_invites
   WHERE invite_code = p_invite_code
@@ -172,6 +188,7 @@ BEGIN
   SET used_at = now(), claimed_by_user_id = v_user_id
   WHERE id = v_inv.id;
 
+  PERFORM set_config('app.current_role', COALESCE(v_previous_role, ''), true);
   RETURN QUERY SELECT v_user_id, v_inv.agency_id, v_inv.role, v_inv.target_email::text;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

@@ -39,7 +39,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0015_harden_functions"
+HEAD_REVISION = "0020_rls_service_policies"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -436,6 +436,288 @@ class StripeWebhookContractTests(PostgresIntegrationBase):
         transport = httpx.ASGITransport(app=app)
         response = asyncio.run(_post_async(transport, payload, "t=1,v1=deadbeef"))
         self.assertEqual(response.status_code, 400)
+
+
+class RlsTenantIsolationTests(PostgresIntegrationBase):
+    """RLS 0020 : isolation stricte, exception de service, échec fermé sans contexte tenant."""
+
+    APP_ROLE = "monty_app"
+    RLS_TABLES = (
+        "seller_pack_orders",
+        "agency_memberships",
+        "agency_invites",
+        "rnic_access_passes",
+        "stripe_webhook_events",
+    )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._seed_two_agencies()
+        self._seed_cross_tenant_rows()
+        self._grant_app_role()
+
+    # --- helpers -----------------------------------------------------------
+    def _grant_app_role(self) -> None:
+        self._execute(
+            f"""
+            DO $$ BEGIN
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{self.APP_ROLE}') THEN
+                CREATE ROLE {self.APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+              END IF;
+            END $$;
+            """
+        )
+        self._execute(f"GRANT USAGE ON SCHEMA public TO {self.APP_ROLE}")
+        self._execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {', '.join(self.RLS_TABLES)} TO {self.APP_ROLE}")
+
+    def _seed_cross_tenant_rows(self) -> None:
+        self._execute(
+            """
+            INSERT INTO agency_invites (
+                agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES (%(b)s, 'INV-B-1', 'invite.b@test.fr', 'Invité B', 'AGENT', %(ub)s, now() + interval '7 days')
+            """,
+            {"b": AGENCY_B, "ub": USER_B},
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO seller_pack_orders (
+                order_id, dossier_id, property_id, buyer_user_id, buyer_email, amount_euro, status, agency_id
+            ) VALUES ('ord-b-1', 'dos-b-1', 'prop-b-1', %(ub)s, 'agent.b@test.fr', 29, 'PAID', %(b)s)
+            """,
+            {"ub": USER_B, "b": AGENCY_B},
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO rnic_access_passes (user_id, buyer_email, pass_token, stripe_session_id, amount_euro, status, expires_at)
+            VALUES (%(ub)s, 'agent.b@test.fr', 'pass-b-1', 'cs_b_1', 19, 'ACTIVE', now() + interval '30 days')
+            """,
+            {"ub": USER_B},
+            as_super_admin=True,
+        )
+        self._execute(
+            "INSERT INTO stripe_webhook_events (event_id, event_type, agency_id) VALUES ('evt-b-1', 'invoice.paid', %(b)s)",
+            {"b": AGENCY_B},
+            as_super_admin=True,
+        )
+
+    def _tenant_connect(self):
+        conn = psycopg.connect(_psycopg_dsn())
+        cur = conn.cursor()
+        cur.execute(f"SET ROLE {self.APP_ROLE}")
+        return conn, cur
+
+    def _tenant_count(self, table: str, *, agency: str = "", role: str = "AGENT", user: str = "") -> int:
+        conn, cur = self._tenant_connect()
+        try:
+            cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (agency,))
+            cur.execute("SELECT set_config('app.current_user_id', %s, true)", (user,))
+            cur.execute("SELECT set_config('app.current_role', %s, true)", (role,))
+            cur.execute(f"SELECT count(*) FROM {table}")
+            return int(cur.fetchone()[0])
+        finally:
+            conn.rollback()
+            conn.close()
+
+    def _tenant_insert(self, sql: str, params: dict) -> None:
+        conn, cur = self._tenant_connect()
+        try:
+            cur.execute("SELECT set_config('app.current_agency_id', %s, true)", (AGENCY_A,))
+            cur.execute("SELECT set_config('app.current_role', 'AGENT', true)")
+            cur.execute(sql, params)
+            conn.commit()
+        finally:
+            conn.close()
+
+    # --- tests -------------------------------------------------------------
+    def test_force_rls_is_enabled_on_the_five_tables(self) -> None:
+        rows = dict(
+            (name, (enabled, forced))
+            for name, enabled, forced in self._fetchall(
+                "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = ANY(%(t)s)",
+                {"t": list(self.RLS_TABLES)},
+            )
+        )
+        self.assertEqual(set(rows), set(self.RLS_TABLES))
+        for table, (enabled, forced) in rows.items():
+            self.assertTrue(enabled, f"{table}: RLS non activée")
+            self.assertTrue(forced, f"{table}: FORCE RLS absente")
+
+    def test_each_table_has_one_policy_per_command_with_check(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, cmd, with_check FROM pg_policies WHERE tablename = ANY(%(t)s)",
+            {"t": list(self.RLS_TABLES)},
+        )
+        for table in self.RLS_TABLES:
+            cmds = {cmd for name, cmd, _ in rows if name == table}
+            self.assertEqual(cmds, {"SELECT", "INSERT", "UPDATE", "DELETE"}, table)
+        for table, cmd, with_check in rows:
+            if cmd in ("INSERT", "UPDATE", "ALL"):
+                self.assertTrue(with_check, f"{table}/{cmd}: WITH CHECK absent")
+
+    def test_tenant_a_does_not_see_tenant_b_rows(self) -> None:
+        self.assertEqual(self._tenant_count("agency_memberships", agency=AGENCY_A), 1)
+        self.assertEqual(self._tenant_count("agency_invites", agency=AGENCY_A), 0)
+        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A), 0)
+        self.assertEqual(self._tenant_count("rnic_access_passes", agency=AGENCY_A), 0)
+        self.assertEqual(self._tenant_count("stripe_webhook_events", agency=AGENCY_A, role="DIRECTOR"), 0)
+
+    def test_tenant_b_sees_its_own_rows(self) -> None:
+        self.assertEqual(self._tenant_count("agency_invites", agency=AGENCY_B), 1)
+        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_B), 1)
+        self.assertEqual(self._tenant_count("rnic_access_passes", agency=AGENCY_B, user=USER_B), 1)
+
+    def test_buyer_reads_only_its_own_seller_pack_order(self) -> None:
+        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A, user=USER_B), 1)
+        self.assertEqual(self._tenant_count("seller_pack_orders", agency=AGENCY_A, user=USER_A), 0)
+
+    def test_tenant_a_cannot_insert_rows_for_tenant_b(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._tenant_insert(
+                """
+                INSERT INTO agency_invites (
+                    agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
+                ) VALUES (%(b)s, 'INV-FORGED', 'forged@test.fr', 'Forgé', 'DIRECTOR', %(ub)s, now() + interval '7 days')
+                """,
+                {"b": AGENCY_B, "ub": USER_B},
+            )
+
+    def test_service_role_can_write_webhook_events_and_seller_pack_orders(self) -> None:
+        conn, cur = self._tenant_connect()
+        try:
+            cur.execute("SELECT set_config('app.current_role', 'SERVICE', true)")
+            cur.execute(
+                "INSERT INTO stripe_webhook_events (event_id, event_type) VALUES ('evt-service-1', 'checkout.session.completed')"
+            )
+            cur.execute(
+                """
+                INSERT INTO seller_pack_orders (order_id, dossier_id, buyer_email, status)
+                VALUES ('ord-service-1', 'dos-s-1', 'acheteur@test.fr', 'PENDING_PAYMENT')
+                """
+            )
+            cur.execute("UPDATE seller_pack_orders SET status = 'PAID' WHERE order_id = 'ord-service-1'")
+            cur.execute("SELECT count(*) FROM seller_pack_orders WHERE order_id = 'ord-service-1' AND status = 'PAID'")
+            self.assertEqual(int(cur.fetchone()[0]), 1)
+            conn.commit()
+        finally:
+            conn.close()
+
+        self.assertEqual(
+            self._fetchall("SELECT status FROM seller_pack_orders WHERE order_id = 'ord-service-1'")[0][0], "PAID"
+        )
+
+    def test_without_tenant_context_reads_return_nothing(self) -> None:
+        for table in self.RLS_TABLES:
+            self.assertEqual(self._tenant_count(table, agency="", role=""), 0, table)
+
+    def test_without_tenant_context_writes_are_refused(self) -> None:
+        conn, cur = self._tenant_connect()
+        try:
+            cur.execute("SELECT set_config('app.current_role', '', true)")
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cur.execute(
+                    "INSERT INTO seller_pack_orders (order_id, dossier_id) VALUES ('ord-anon', 'dos-anon')"
+                )
+        finally:
+            conn.rollback()
+            conn.close()
+
+
+class AuthFunctionsUnderForceRlsTests(PostgresIntegrationBase):
+    """Les RPC SECURITY DEFINER restent fonctionnelles sous FORCE RLS, même détenues
+    par un rôle non-superuser : c'est l'élévation de contexte qui les autorise."""
+
+    APP_ROLE = "monty_app"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._seed_two_agencies()
+        self._execute(
+            f"""
+            DO $$ BEGIN
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{self.APP_ROLE}') THEN
+                CREATE ROLE {self.APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+              END IF;
+            END $$;
+            """
+        )
+        self._execute(f"GRANT USAGE ON SCHEMA public TO {self.APP_ROLE}")
+        self._execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {self.APP_ROLE}")
+        self._execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.APP_ROLE}")
+
+    def _run_rpc(self, sql: str, params: dict) -> list[tuple]:
+        conn = psycopg.connect(_psycopg_dsn())
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"SET ROLE {self.APP_ROLE}")
+                cur.execute(sql, params)
+                rows = cur.fetchall() if cur.description else []
+            conn.commit()
+            return rows
+        finally:
+            conn.close()
+
+    def test_lookup_login_reads_memberships_as_non_superuser_owner(self) -> None:
+        self._execute(f"ALTER FUNCTION monty_auth_lookup_login(citext) OWNER TO {self.APP_ROLE}")
+        rows = self._run_rpc(
+            "SELECT * FROM monty_auth_lookup_login(%(e)s)", {"e": "directeur.a@test.fr"}
+        )
+        self.assertEqual(len(rows), 1, "login : appartenance invisible sous FORCE RLS")
+        self.assertEqual(str(rows[0][0]), USER_A)
+        self.assertEqual(str(rows[0][6]), AGENCY_A)
+
+    def test_claim_invite_writes_memberships_as_non_superuser_owner(self) -> None:
+        self._execute(
+            """
+            INSERT INTO agency_invites (
+                agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES (%(b)s, 'INV-CLAIM-1', 'nouveau.b@test.fr', 'Nouveau B', 'AGENT', %(ub)s, now() + interval '7 days')
+            """,
+            {"b": AGENCY_B, "ub": USER_B},
+            as_super_admin=True,
+        )
+        self._execute(
+            f"ALTER FUNCTION monty_auth_claim_invite(varchar, text, varchar) OWNER TO {self.APP_ROLE}"
+        )
+        rows = self._run_rpc(
+            "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
+            {"c": "INV-CLAIM-1", "p": "hash", "n": "Nouveau B"},
+        )
+        self.assertEqual(len(rows), 1, "claim_invite : invitation invisible sous FORCE RLS")
+        self.assertEqual(str(rows[0][1]), AGENCY_B)
+        (count,) = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE agency_id = %(b)s AND user_id = %(u)s",
+            {"b": AGENCY_B, "u": str(rows[0][0])},
+        )[0]
+        self.assertEqual(int(count), 1)
+
+    def test_register_agency_creates_membership_as_non_superuser_owner(self) -> None:
+        self._execute(
+            f"ALTER FUNCTION monty_auth_register_agency(varchar, varchar, varchar, varchar, citext, text, varchar)"
+            f" OWNER TO {self.APP_ROLE}"
+        )
+        rows = self._run_rpc(
+            "SELECT * FROM monty_auth_register_agency(%(n)s, %(s)s, %(c)s, %(cc)s, %(e)s, %(p)s, %(d)s)",
+            {
+                "n": "Agence RLS",
+                "s": "agence-rls",
+                "c": "Lyon",
+                "cc": "FR",
+                "e": "directeur.rls@test.fr",
+                "p": "hash",
+                "d": "Directeur RLS",
+            },
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(str(rows[0][2]), "DIRECTOR")
+        (count,) = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE agency_id = %(a)s", {"a": str(rows[0][1])}
+        )[0]
+        self.assertEqual(int(count), 1)
 
 
 class FirebaseExchangeMembershipTests(PostgresIntegrationBase):

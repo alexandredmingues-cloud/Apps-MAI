@@ -365,3 +365,94 @@ Suite complète : `python -m compileall -q app tests && python -m unittest disco
   l'appartenance en base est `BUYER`. Non demandé par la revue ; à arbitrer avec SECURITY.
 - **`agency-france-reseau`** n'est pas un UUID et n'existe pas dans `agencies` : inchangé, préexistant
   pour les jetons clients (RLS cast `app.current_agency_id::uuid`). À traiter côté ORCHESTRATION/SECURITY.
+
+## 10. Policies RLS de SECURITY (`RLS_PROPOSALS.sql`) appliquées en migration `0020`
+
+Source : `docs/security/RLS_PROPOSALS.sql` sur `origin/agent/security-rls-auth` (fichier non modifié).
+Migration : `alembic/versions/0020_rls_service_policies.{sql,py}`, `down_revision = "0015_harden_functions"`.
+
+### 10.1 Contenu de la migration
+
+- `CREATE OR REPLACE FUNCTION monty_is_service_role()` (rôle `SERVICE` explicite).
+- `seller_pack_orders` : ajout `agency_id uuid` (+ index), backfill depuis `seller_dossiers`,
+  `ENABLE` + **`FORCE ROW LEVEL SECURITY`**, 4 policies (une par commande).
+- `agency_memberships`, `agency_invites` : `FORCE ROW LEVEL SECURITY` + 4 policies chacune
+  (l'ancienne policy `tenant_isolation_*` de 0001 est remplacée).
+- `rnic_access_passes`, `stripe_webhook_events` : `ENABLE` + `FORCE ROW LEVEL SECURITY` + 4 policies.
+- 20 policies au total, toutes avec `WITH CHECK` sur `INSERT`/`UPDATE` ; `DELETE` réservé
+  au service/super-admin pour `seller_pack_orders` et `rnic_access_passes`.
+- `downgrade` complet et idempotent : drop des 20 policies, `NO FORCE`/`DISABLE`, suppression de
+  l'index et de la colonne `agency_id`, restauration des policies 0001 sur memberships/invites,
+  `DROP FUNCTION monty_is_service_role()`. Les RPC élevées sont **conservées** (jamais de régression).
+
+### 10.2 Effet de bord traité : FORCE RLS s'applique au propriétaire
+
+Sous `FORCE ROW LEVEL SECURITY`, le propriétaire des tables est soumis aux policies. Trois
+corrections ont donc été nécessaires pour ne pas casser la production :
+
+| Point | Correction |
+|---|---|
+| `monty_auth_lookup_login` (0004) lisait `agency_memberships` sans élévation | élévation `SUPER_ADMIN` temporaire (`v_previous_role` restauré) |
+| `monty_auth_claim_invite` (0004) lisait/écrivait `agency_invites` + `agency_memberships` sans élévation | même élévation **et** correction d'un bug préexistant : `ON CONFLICT (agency_id, user_id)` était ambigu avec les colonnes de sortie → `#variable_conflict use_column` (l'invitation échouait systématiquement avant ce correctif) |
+| Écritures serveur (webhook Stripe, Pack Vendeur, passes RNIC) sans contexte tenant | `app/db/session.py` : `service_db_session()` + `mark_service_session()` (`app.current_role = 'SERVICE'`) ; utilisés par `PostgresBillingRepository.record_webhook_and_update_agency`, `PostgresV3OrchestratorRepository` (3 méthodes Pack Vendeur), `PostgresNotariesRnicRepository` (insertion + vérification de pass) |
+
+`0004_v2_crm_marketplace_sync.sql` est corrigé à la source **et** `0020` rejoue les deux RPC
+(extraction, même mécanisme que `0015`), donc les bases déjà migrées sont réparées.
+
+### 10.3 Preuves avant / après (PostgreSQL 17 réel, rôle applicatif `monty_app` non-superuser)
+
+Sonde identique : données de l'agence B (1 invitation, 1 commande Pack, 1 pass RNIC, 1 événement
+webhook), lecture en tant qu'agence A (`app.current_role='DIRECTOR'`, `app.current_agency_id=A`).
+
+```
+===== AVANT (0015_harden_functions)
+  agency_memberships       rls=True  forced=False lignes visibles du tenant B = 1
+  agency_invites           rls=True  forced=False lignes visibles du tenant B = 0
+  seller_pack_orders       rls=False forced=False lignes visibles du tenant B = 1
+  rnic_access_passes       rls=False forced=False lignes visibles du tenant B = 1
+  stripe_webhook_events    rls=False forced=False lignes visibles du tenant B = 1
+===== APRES (0020_rls_service_policies)
+  agency_memberships       rls=True  forced=True  lignes visibles du tenant B = 1
+  agency_invites           rls=True  forced=True  lignes visibles du tenant B = 0
+  seller_pack_orders       rls=True  forced=True  lignes visibles du tenant B = 0
+  rnic_access_passes       rls=True  forced=True  lignes visibles du tenant B = 0
+  stripe_webhook_events    rls=True  forced=True  lignes visibles du tenant B = 0
+```
+
+(`agency_memberships` = 1 est la ligne de l'agence A elle-même ; `agency_invites` était déjà
+protégée par la policy de 0001 mais **non FORCÉE**.)
+
+### 10.4 Tests ajoutés
+
+| Fichier | Contenu | Résultat |
+|---|---|---|
+| `tests/test_postgres_migrations_integration.py::RlsTenantIsolationTests` | 9 tests : FORCE RLS sur les 5 tables, 4 policies/commande avec `WITH CHECK`, A ne lit pas B, B lit ses lignes, acheteur ne lit que sa commande, A ne peut pas insérer pour B (`InsufficientPrivilege`), rôle `SERVICE` écrit webhook + Pack Vendeur, sans contexte = 0 ligne, sans contexte = écriture refusée | **9 OK** |
+| `…::AuthFunctionsUnderForceRlsTests` | 3 tests avec fonctions appartenant à un rôle **non-superuser** : `monty_auth_lookup_login`, `monty_auth_claim_invite` (crée l'appartenance), `monty_auth_register_agency` | **3 OK** |
+| `tests/test_alembic_revisions_static.py::RlsServicePoliciesMigrationTests` | révision/chaînage, FORCE RLS, helper `SERVICE`, 1 policy/commande, colonne+backfill, downgrade | **6 OK** |
+
+### 10.5 Commandes exécutées
+
+```
+python -m alembic upgrade head                     -> exit 0 (0015_harden_functions -> 0020_rls_service_policies)
+python -m alembic downgrade base                   -> exit 0 (13 downgrades)
+python -m alembic upgrade head                     -> exit 0
+python -m alembic downgrade -1                     -> exit 0 (retour 0015)
+python -m alembic upgrade head                     -> exit 0
+python -m compileall -q app tests                  -> exit 0
+python -m unittest discover -s tests               -> Ran 178 tests, OK (skipped=2)
+```
+
+### 10.6 Risques / limites
+
+- **Chevauchement avec `audit/p0-guc-capability-spoofing-2026-11-28`** : cette branche porte
+  `0017_payment_entitlement_rls` / `0019_rls_remaining_tables` qui forcent aussi RLS sur
+  `seller_pack_orders`, `rnic_access_passes`, `stripe_webhook_events` avec d'autres noms de policies
+  (`payment_processor_only_*`, `stripe_webhook_payment_processor`) et un helper `payment_processor`
+  au lieu de `monty_is_service_role`. Les policies permissives se cumulent (OR), donc la coexistence
+  est fonctionnelle, mais il faudra **unifier à l'intégration** (un seul vocabulaire de rôle de service).
+- Le rôle d'exécution en production doit être **non-superuser et sans `BYPASSRLS`** : un superuser
+  contourne RLS et rendrait ces policies inopérantes.
+- `0020` réutilise le préfixe libre `0020` ; `0016`–`0019` sont déjà pris sur d'autres branches
+  (aucune réutilisation de préfixe existant).
+- Le downgrade supprime la colonne `seller_pack_orders.agency_id` (donnée dérivée, reconstructible
+  depuis `seller_dossiers`) : à ne lancer qu'en environnement de test.

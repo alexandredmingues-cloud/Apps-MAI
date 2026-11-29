@@ -82,6 +82,14 @@ class PostgresV3OrchestratorRepository:
             async with session.begin():
                 yield session
 
+    @asynccontextmanager
+    async def _open_service_session(self):
+        """Session `SERVICE` : commandes Pack Vendeur sous FORCE RLS (webhooks/fulfillment)."""
+        from app.db.session import service_db_session
+
+        async with service_db_session(self._sf) as session:
+            yield session
+
     # ==========================================================================
     # 1. MONTY AI CORE (ENGINES, MEMORIES, CONVERSATIONS, ACTIONS, METRICS)
     # ==========================================================================
@@ -1057,7 +1065,7 @@ class PostgresV3OrchestratorRepository:
         amount_euro: int,
         stripe_session_id: str = "",
     ) -> dict[str, Any]:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1092,7 +1100,7 @@ class PostgresV3OrchestratorRepository:
         order_id: str,
         stripe_session_id: str = "",
     ) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text(
@@ -1112,7 +1120,7 @@ class PostgresV3OrchestratorRepository:
             return dict(row) if row else None
 
     async def get_seller_pack_order(self, order_id: str) -> dict[str, Any] | None:
-        async with self._open_global_session() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text("SELECT * FROM seller_pack_orders WHERE order_id = :oid"),

@@ -368,6 +368,7 @@ class PostgresNotariesRnicRepository:
 
         async with self._sf() as session:
             async with session.begin():
+                await mark_service_session(session)
                 row = (
                     await session.execute(
                         self._text(
@@ -417,6 +418,7 @@ class PostgresNotariesRnicRepository:
             return False
 
         async with self._sf() as session:
+            await mark_service_session(session)
             row = (
                 await session.execute(
                     self._text(
