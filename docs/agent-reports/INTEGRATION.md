@@ -308,7 +308,7 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 | FLUTTER | `88773b6` | 46 (41 PR #4 + 5) | 140 | +11633 / -164 | #27 (base PR #4) | Backend 102 OK ; CI Flutter en cours |
 | CRM-REAL-ESTATE | `6505ce9` | 7 | 16 | +1408 / -74 | #25 | 118 tests : 115 OK, 2 KO APK, 1 skip |
 | QA-PERFORMANCE | `e977478` | 10 | 16 | +4095 / -464 | #26 | 102 backend : 1 KO P1, 1 skip, 1 xfail ; frontend 38 OK ; Firestore 10/10 ; Android 15/15 |
-| INTEGRATION | `8a82c7f` + ce rapport | 6 | 8 | +1054 / -0 (à `8a82c7f`) | #22 | Vérifications documentaires OK |
+| INTEGRATION | `0cb4b20` + ce rapport | 7 | 8 | +1058 / -0 (à `0cb4b20`) | #22 | Vérifications documentaires OK |
 
 ### 9.3 Nouvelles PR #23 à #27
 
