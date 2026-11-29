@@ -19,7 +19,12 @@ import pathlib
 from alembic import op
 
 revision = "0015_harden_functions"
-_INTEGRATION_PARENTS = ("0014_rls_hardening", "0013_brand_advertising")
+_INTEGRATION_PARENTS = (
+    "0014_mobile_release_object_key",
+    "0014_rls_hardening",
+    "0013_rls_hardening_service_sessions",
+    "0013_brand_advertising",
+)
 _BASE_PARENT = "0012_v3_seller_orders"
 _VERSIONS_DIR = pathlib.Path(__file__).resolve().parent
 
