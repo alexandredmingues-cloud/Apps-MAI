@@ -228,6 +228,8 @@ La PR **#22** a été ouverte en brouillon : https://github.com/alexandredmingue
 
 **Corps** :
 
+> Corps initial de la PR #22, conservé pour l'historique. **État courant : section 10.**
+
 ```markdown
 Cette PR a été créée par un agent IA (OpenHands) pour le compte de l'agent INTEGRATION, sous la coordination de Manus.
 
@@ -288,6 +290,8 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 
 
 ## 9. Rafraîchissement n°5 — 2026-11-29
+
+> **Section historique.** Elle décrit l'état avant les commits `7a9a981`, `bfdf996` et les alignements de template. L'état courant et la répétition de fusion sont en **section 10**.
 
 ### 9.1 Contexte vérifié
 
@@ -392,17 +396,165 @@ Ordre recommandé :
 → #1 / #2 / #5 / #6 / #19
 ```
 
+## 10. Rafraîchissement n°6 — répétition de fusion et CI réelle
+
+### 10.1 État vérifié
+
+- `main` = `341a4816e8fde1bc9e481758b6adf59f0b288ddd`, inchangé.
+- PR #4 = `aed6a55`, toujours brouillon, **non modifiée par INTEGRATION**. Elle a reçu 6 commits `chore(claude)` depuis `b808623`.
+- Template `docs/agents/RAPPORT_PREUVES_TEMPLATE.md` : **même blob sur les 6 branches**, `fdbe36325b0635986a5ec3b292ffca0b09587356`. Le conflit add/add est neutralisé.
+- Tips agent :
+
+| Agent | Tip | Commits devant `main` | Fichiers | Diffstat | PR |
+|---|---|---|---|---|---|
+| SECURITY | `cc79d4f` | 5 | 12 | +2037 / -19 | #23 |
+| BACKEND | `bfdf996` | 6 | 28 | +2074 / -105 | #24 |
+| FLUTTER | `070ad2a` | 47 | 140 | +11667 / -164 | #27 |
+| CRM | `ef489da` | 8 | 16 | +1442 / -74 | #25 |
+| QA | `94ce02c` | 11 | 16 | +4129 / -464 | #26 |
+| INTEGRATION | `abf3126` | 8 | 8 | +1058 / -0 | #22 |
+
+- `7a9a981` (BACKEND) ferme la faille P1 : `advisor`→`AGENT` max, agence issue des `ACTIVE` memberships, spoof → 403, projet vide → 503, `aud`/`iss` stricts.
+- SECURITY `4a24914` re-audite `7a9a981` : **PASS 5/5**. `cc79d4f` aligne ensuite le template.
+- BACKEND `bfdf996` aligne le template après `7a9a981`.
+
+### 10.2 Répétition de fusion
+
+Branche locale créée depuis `main`, **jamais poussée** :
+
+```bash
+git worktree add -b rehearsal/integration-2026-11-29 /tmp/rehearsal-integration origin/main
+# HEAD = 341a481
+
+git merge --no-ff origin/agent/integration-orchestration   # 849325d
+git merge --no-ff origin/agent/backend-api-storage          # 80b977f
+git merge --no-ff origin/agent/security-rls-auth            # 992acc0
+git merge --no-ff origin/agent/crm-real-estate              # fa2b5d0
+git merge --no-ff --no-commit origin/agent/qa-performance   # CONFLITS
+```
+
+Résultat des quatre premières fusions : **propres**, aucun conflit. Les commits de répétition sont locaux et ne seront pas poussés.
+
+### 10.3 Conflits #26 et résolution proposée
+
+```text
+CONFLICT (content): Merge conflict in monty-saas/backend/tests/test_mobile_releases_and_apk.py
+CONFLICT (content): Merge conflict in monty-saas/backend/tests/test_v3_orchestrator_ademe_storage_redis.py
+```
+
+Résolution temporaire appliquée dans le worktree de répétition :
+
+- `test_mobile_releases_and_apk.py` : prendre la version **QA #26** (APK synthétique signé, `MONTY_APK_PATH`, skip propre si l'artefact réel manque). Elle remplace le `skipUnless` de #24 et supprime la dépendance au binaire non versionné.
+- `test_v3_orchestrator_ademe_storage_redis.py` : prendre la version **BACKEND #24** (helper `_resolve_firebase_role`, `iss`, fail-closed). Le test QA `test_firebase_exchange_role_escalation_fail_closed` est **retiré** :
+  - il attend `advisor`→`DIRECTOR`, alors que #24/SECURITY imposent `AGENT` ;
+  - il appelle `exchange_firebase_session` sans dépendance base, alors que #24 vérifie les memberships `ACTIVE`.
+- #24 fournit déjà `tests/test_firebase_exchange_role_escalation.py` (22 cas) : la couverture est conservée.
+
+Après résolution, commit de répétition `82d3fdb`, puis :
+
+```text
+Ran 219 tests in 23.038s
+OK (skipped=1, expected failures=1)
+```
+
+### 10.4 Conflits #27
+
+#27 n'a **pas** été fusionnée : sa base est PR #4, que INTEGRATION ne doit pas toucher. `git merge-tree` contre l'état de répétition donne :
+
+```text
+monty-saas/backend/app/api/v1/router.py
+monty-saas/backend/tests/test_mobile_releases_and_apk.py
+monty-saas/backend/tests/test_v3_orchestrator_ademe_storage_redis.py
+```
+
+Divergence avec PR #4 mise à jour :
+
+```text
+$ git rev-list --left-right --count origin/migration/flutter-multiplatform-2026-11...origin/agent/flutter-multiplatform
+6       6
+```
+
+#27 doit être rebasée sur `aed6a55` avant toute fusion. Ses checks CI actuels sont verts (`iOS source and dependency check`, `Flutter analyze, test, Android and Web`), mais cela ne prouve pas l'intégration à `main`.
+
+### 10.5 Matrice de conflits actualisée
+
+| Paire | Fichiers en conflit |
+|---|---|
+| BACKEND + FLUTTER | `app/api/v1/router.py`, `tests/test_mobile_releases_and_apk.py`, `tests/test_v3_orchestrator_ademe_storage_redis.py` |
+| BACKEND + QA | `tests/test_mobile_releases_and_apk.py`, `tests/test_v3_orchestrator_ademe_storage_redis.py` |
+| FLUTTER + QA | `tests/test_mobile_releases_and_apk.py`, `tests/test_v3_orchestrator_ademe_storage_redis.py` |
+| SECURITY + BACKEND / CRM / QA / FLUTTER | Aucun |
+| CRM + BACKEND / QA / FLUTTER | Aucun |
+| INTEGRATION + toutes | Aucun (template identique) |
+| #24 + #21 | `router.py`, `app/core/storage.py`, `postgres_interconnections_repository.py`, `interconnections_service.py`, `test_mobile_releases_and_apk.py`, `test_v3_orchestrator_ademe_storage_redis.py` |
+| #23 + #21 | `app/core/rbac.py`, `app/domain/auth_and_billing.py` |
+| #27 + état de répétition | `router.py`, `test_mobile_releases_and_apk.py`, `test_v3_orchestrator_ademe_storage_redis.py` |
+
+### 10.6 Tests locaux après les nouveaux commits
+
+```text
+SECURITY        : Ran 120 tests — failures=2, skipped=1   (2 KO APK préexistants)
+BACKEND         : Ran 160 tests — OK (skipped=2)
+CRM             : Ran 118 tests — failures=2, skipped=1   (2 KO APK préexistants)
+QA              : Ran 104 tests — errors=1, skipped=1, expected failures=1
+                  AttributeError: MontyRole.ADMIN_STAFF (P1 absent de la branche QA)
+FLUTTER         : backend 102 OK ; CI Flutter verte
+INTEGRATION     : Ran 94 tests — failures=2, skipped=1   (2 KO APK préexistants)
+RÉPÉTITION      : Ran 219 tests — OK (skipped=1, expected failures=1)
+```
+
+Commandes :
+
+```bash
+cd monty-saas/backend
+ENVIRONMENT=development ENABLE_DEV_AUTH=true python -m unittest discover -s tests
+```
+
+Les dépendances backend (`fastapi`, `httpx`, `sqlalchemy`) ont été installées depuis `requirements.txt` pour rejouer les suites ; sans elles, les tests #24/#23 échouent à l'import, ce qui n'est pas un échec du code.
+
+### 10.7 Échecs CI expliqués
+
+| Branche | Backend | Android | Cause d'isolation |
+|---|---|---|---|
+| #22 | KO | KO | 2 tests APK (artefact absent) + `default_web_client_id` |
+| #23 | KO | KO | 2 tests APK + `default_web_client_id` |
+| #24 | OK | KO | `default_web_client_id` seulement |
+| #25 | KO | KO | 2 tests APK + `default_web_client_id` |
+| #26 | KO | OK | P1 `ADMIN_STAFF` ; #26 apporte le stub Android |
+| #27 | — | — | Flutter/iOS verts |
+
+Détails :
+
+- `test_admin_upload_publish_recommend_and_download_counter` et `test_staged_production_apk_is_present_signed_and_verifiable` échouent car `monty-saas/backend/storage/apk/monty-immo-v1.0.apk` n'est pas versionné. #24 ajoute un skip ; #26 synthétise un APK signé.
+- #26 échoue sur `test_firebase_exchange_role_escalation_fail_closed` : `AttributeError: MontyRole.ADMIN_STAFF` dans `router.py` de `main`. Le correctif est dans #24, pas dans #26.
+- Android échoue sur `Unresolved reference 'default_web_client_id'` : `AuthScreen.kt` lit une ressource générée par le plugin Google Services depuis `app/google-services.json`, non versionné. #26 ajoute un stub CI sans clé réelle, Java 21 et le SDK 36 ; #22/#23/#24/#25 ne l'ont pas.
+- #27 est verte sur ses deux workflows Flutter, mais elle est empilée sur une base PR #4 obsolète.
+
+### 10.8 Ordre corrigé
+
+```text
+#22 (docs)
+→ #24 (BACKEND : auth 7a9a981 + migrations 0015)
+→ #23 (SECURITY : RLS/JWT/SSRF)
+→ #26 (QA rebasée, APK synthétique, test auth obsolète retiré)
+→ #25 (CRM)
+→ PR #4 (décision Manus) → rebase #27 sur aed6a55 → #27
+→ #20/#21 famille B renumérotée 0016/0017 (apports uniques seulement)
+→ #11 → #12 → #13 → #15/#16/#17 famille A renumérotée 0018–0026
+→ #1 / #2 / #5 / #6 / #19
+```
+
 ## BLOCAGES POUR MANUS (état actualisé)
 
 - [ ] **Décision 1 — Migrations** : valider #24 comme fondation (`0012_v3_seller_orders` + `0015_harden_functions`), puis B en `0016`/`0017` et A en `0018`–`0026`. Sans cela, `alembic heads` renverra plusieurs têtes ou `Can't locate revision`.
-- [ ] **Décision 2 — Auth Firebase** : #24 corrige le 500 mais SECURITY maintient un verdict FAIL (escalade `advisor`→`DIRECTOR`/`ADMIN`, spoofing d'`agency_id`, fail-open `firebase_project_id`). #21 ne ferme que le fail-open et l'agence issue des claims. Intégrer `resolve_firebase_role` de #23 dans #21/#4 et vérifier l'appartenance `ACTIVE` avant fusion.
-- [ ] **Décision 3 — PR #4** : qui la rebase, et dans quel ordre par rapport à #20/#21 et #27 ? INTEGRATION ne peut pas la modifier ; #27 ne doit pas être fusionnée avant elle.
-- [ ] **Décision 4 — Template** : valider la version canonique et demander aux agents de retirer `RAPPORT_PREUVES_TEMPLATE.md`, `COORDINATION.md` et `.gitkeep` de leur diff après #22.
-- [ ] **Anomalie P1** : le 500 est corrigé dans #24 et QA #26 l'a validé sur `e736179` (2/2 + 140 tests) ; l'escalade de rôle et le spoofing d'agence restent ouverts (voir Décision 2). QA #26 reste rouge sur `main` tant que #24 n'est pas fusionnée.
-- [ ] **PR #11** : base `fix/stripe-webhooks-integration-2026-11-28` sans PR ouverte vers `main` ; retarget/rebase requis.
-- [ ] **PR #2** : base devenue non-ancêtre du head ; rebase requis.
-- [ ] **Conflits de tests APK** : BACKEND, FLUTTER et QA modifient le même fichier ; choisir la version canonique après #24/#26.
-- [ ] **Quota Vercel** : statuts rouges par rate limit ; re-run après 24 h ou désactivation du déploiement automatique des branches agent.
-- [ ] **Validation locale incomplète** : Firestore, Next.js, Android et Flutter n'ont pas été rejoués ici pour toutes les branches ; QA-PERFORMANCE et la CI doivent fournir la validation finale.
-- [x] **PR #22** : ouverte en brouillon, sans fusion.
+- [ ] **Décision 2 — Auth Firebase** : `7a9a981` est **PASS** (advisor→AGENT, agence ACTIVE, spoof 403, projet vide 503, aud/iss stricts). Ne pas fusionner #21/#26 en l'état. Décider du sort de #21 : fermeture ou extraction du rate limiting.
+- [ ] **Décision 3 — PR #4** : elle a avancé à `aed6a55` ; #27 est 6 commits derrière / 6 devant. Désigner le propriétaire du rebase de #27 et l'ordre de fusion. INTEGRATION ne peut pas modifier PR #4.
+- [ ] **Décision 4 — QA #26** : corriger `test_firebase_exchange_role_escalation_fail_closed` (attente `advisor`→`DIRECTOR` obsolète) et rebaser sur #24/#23. Le test QA appelle aussi l'endpoint sans dépendance base.
+- [ ] **Décision 5 — Template** : les 6 copies sont identiques (blob `fdbe363…`) ; valider la version canonique et planifier le retrait des doublons. Ce n'est plus un conflit bloquant.
+- [ ] **CI Android** : généraliser le stub `google-services.json` de #26 (ou fournir le vrai via secret), Java 21 et SDK 36. #22/#23/#24/#25 échouent sur `default_web_client_id`.
+- [ ] **APK** : publier l'artefact de production ou conserver l'APK synthétique de #26 ; définir `MONTY_APK_PATH` pour la vérification réelle.
+- [ ] **PR #11 / #2** : bases non-`main` ou obsolètes ; rebase/retarget requis.
+- [ ] **Vercel** : quota de déploiement, pas un échec de code ; re-run après 24 h ou désactivation des previews agent.
+- [x] **Répétition de fusion** : #22 → #24 → #23 → #25 propres ; #26 conflits de tests résolus dans le worktree temporaire ; suite 219 OK. Aucun push de la branche de répétition.
+- [x] **PR #22** : ouverte en brouillon, sans fusion ; `main` et PR #4 inchangées par INTEGRATION.
 
