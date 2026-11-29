@@ -412,7 +412,7 @@ Ordre recommandé :
 | FLUTTER | `070ad2a` | 47 | 140 | +11667 / -164 | #27 |
 | CRM | `ef489da` | 8 | 16 | +1442 / -74 | #25 |
 | QA | `94ce02c` | 11 | 16 | +4129 / -464 | #26 |
-| INTEGRATION | `abf3126` | 8 | 8 | +1058 / -0 | #22 |
+| INTEGRATION | `0695a6b` | 9 | 8 | +1152 / -0 | #22 |
 
 - `7a9a981` (BACKEND) ferme la faille P1 : `advisor`→`AGENT` max, agence issue des `ACTIVE` memberships, spoof → 403, projet vide → 503, `aud`/`iss` stricts.
 - SECURITY `4a24914` re-audite `7a9a981` : **PASS 5/5**. `cc79d4f` aligne ensuite le template.
