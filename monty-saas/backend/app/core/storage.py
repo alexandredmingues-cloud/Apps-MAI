@@ -14,6 +14,10 @@ import urllib.request
 from app.core.config import Settings
 
 
+class StorageBackendError(RuntimeError):
+    """Raised when a configured durable object-storage backend cannot complete an operation."""
+
+
 @dataclass(frozen=True)
 class StoredObjectInfo:
     backend: str  # "supabase" | "s3" | "local"
@@ -21,6 +25,15 @@ class StoredObjectInfo:
     signed_url: str
     local_path: str = ""
     expires_in_seconds: int = 900
+
+
+def _clean_object_key(object_key: str) -> str:
+    """Reject unsafe path segments before using keys in remote URLs or local paths."""
+    key = object_key.lstrip("/")
+    parts = key.split("/")
+    if not key or any(part in {"", ".", ".."} for part in parts) or "\\\\" in key:
+        raise ValueError("Clé objet invalide.")
+    return key
 
 
 def _hmac_sha256(key: bytes, msg: str) -> bytes:
@@ -78,7 +91,7 @@ class ObjectStorageAdapter:
     Adaptateur de stockage objet sécurisé pour documents acquéreurs/vendeurs et APK :
     1. Supabase Storage REST (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`)
     2. S3 / Cloudflare R2 / MinIO SigV4 (`S3_ENDPOINT` + `S3_BUCKET` + clés)
-    3. Fallback disque local (`monty-saas/backend/storage/uploads`) hors cloud objet.
+    3. Disque local uniquement en mode explicitement non configuré (développement/tests).
     """
 
     def __init__(self, settings: Settings, local_root: pathlib.Path | None = None) -> None:
@@ -108,7 +121,7 @@ class ObjectStorageAdapter:
         method: str = "GET",
         expires_in_seconds: int = 900,
     ) -> StoredObjectInfo:
-        clean_key = object_key.lstrip("/")
+        clean_key = _clean_object_key(object_key)
         backend = self.active_backend
         if backend == "supabase":
             bucket = self._settings.supabase_storage_bucket
@@ -204,8 +217,8 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise StorageBackendError("Échec du stockage Supabase ; aucun fallback local effectué.") from exc
         elif backend == "s3":
             put_url = _build_s3_presigned_url(
                 endpoint=self._settings.s3_endpoint,
@@ -227,10 +240,10 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise StorageBackendError("Échec du stockage S3 ; aucun fallback local effectué.") from exc
 
-        # Fallback disque local sécurisé
+        # Disque local uniquement lorsque aucun stockage distant n’est configuré.
         local_target = (self._local_root / clean_key).resolve()
         if not str(local_target).startswith(str(self._local_root.resolve())):
             raise ValueError("Chemin objet invalide.")
