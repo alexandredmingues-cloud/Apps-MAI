@@ -586,3 +586,107 @@ concurrentes du contexte RLS (rôles PostgreSQL vs contexte signé HMAC).
 
 Recommandation : décider **une** lignée de référence (ou une révision de fusion explicite
 `merge_heads`), puis renuméroter l'autre. Je n'ai touché ni `main`, ni les branches d'un autre agent.
+
+## 12. Résidus RLS après l'audit SECURITY §15 (migration `0022_rls_residual_fixes`)
+
+Audit source : `docs/agent-reports/SECURITY.md` §15, commit `7983d51` (branche locale
+`agent/security-rls-auth`), verdict **FAIL** sur `b3672a1`. Correction : révision
+`0022_rls_residual_fixes` (`down_revision = "0021_rls_role_hardening"`). 0020 et 0021 ne sont
+pas réécrites (déjà poussées et auditées) ; 0022 répare les résidus et **réapplique** les corps
+de RPC sur les bases existantes.
+
+### 12.1 P0 — points bloquants
+
+| # | Faille §15 | Correction | Preuve |
+|---|---|---|---|
+| P0-1 | `tenant_select_agency_invites` exposait `invite_code` : un AGENT lisait un code `DIRECTOR` et le réclamait | 1) `invite_code_hash` (sha256) ajouté, codes existants hachés puis **effacés au repos** (`invite_code = NULL`, colonne nullable) ; 2) SELECT restreint à `rang >= ADMIN` **ou** `invited_by_user_id = current_user` ; 3) `claim_invite` ne lit plus que le hash, vérifie expiration, usage unique (`FOR UPDATE` + `used_at`), **identité du destinataire** (`p_email` optionnel) et refuse un compte **déjà membre actif** ; 4) l'ancienne signature 3 arguments (code en clair) est supprimée | `InviteCodeConfidentialityTests` (9 tests) : AGENT/BUYER/ASSISTANT ⇒ 0 invitation lisible ; DIRECTOR voit les lignes avec `invite_code IS NULL` ; claim avec hash ⇒ refusé ; email erroné ⇒ refusé ; invitation expirée ⇒ refusée ; auto-promotion AGENT ⇒ « déjà membre actif » ; repository ⇒ seul le hash est stocké et le clair n'est retourné qu'à la création |
+| P0-2 | `monty_role_rank(monty_current_role())` : `SET app.current_role='SUPER_ADMIN'` donnait le rang 100 | `monty_current_role_rank()` (SECURITY DEFINER, propriétaire `monty_auth` BYPASSRLS, `SET search_path`) lit le rôle **persisté** dans `agency_memberships` pour `(app.current_user_id, app.current_agency_id)` ; `monty_role_rank_for_policy()` l'expose aux policies. Le GUC `app.current_role` n'est plus consulté par aucune policy | `RoleRankSpoofingTests` (4 tests) : GUC `SUPER_ADMIN` + AGENT ⇒ invitation DIRECTOR et membership DIRECTOR refusés ; GUC `DIRECTOR` + BUYER ⇒ invitation ADMIN refusée ; `monty_role_rank_for_policy()` renvoie 20/30/0 selon l'appartenance réelle |
+| P0-3 | 0021 ne changeait que le propriétaire : les bases migrées depuis 0020 gardaient `set_config('SUPER_ADMIN')` | 0022 réapplique `CREATE OR REPLACE` des 5 RPC (`register_agency`, `lookup_login`, `claim_invite`, `register_client`, `submit_public_lead`) avec `SET search_path`, sans aucune élévation | `UpgradeFunctionBodyTests` (2 tests) : base 0020 + corps legacy ⇒ `set_config` présent ; `upgrade head` ⇒ 0 occurrence sur les 5 RPC ; codes d'invitation legacy hachés/effacés à l'upgrade ; `AuthFunctionsOwnershipTests.test_function_bodies_never_restore_the_super_admin_guc` |
+
+### 12.2 P1 — durcissement
+
+| # | Faille §15 | Correction | Preuve |
+|---|---|---|---|
+| 4 | ADMIN pouvait démettre/supprimer un DIRECTOR | `USING` de UPDATE/DELETE `agency_memberships` : `rang(acteur) > rang(rôle cible)` + `user_id <> current_user` | `test_admin_cannot_demote_nor_delete_a_director` : `UPDATE 0`, `DELETE 0`, rôle inchangé ; `test_admin_can_manage_lower_roles` : `UPDATE 1` |
+| 5 | Un BUYER lisait la commande d'un autre acheteur | SELECT `seller_pack_orders` = service **ou** `buyer_user_id = current_user` **ou** staff (`rang >= AGENT`) | `test_buyer_reads_only_its_own_seller_pack_order` (1 / 0) ; `test_staff_reads_agency_orders_but_not_other_agencies` (2) |
+| 6 | Un BUYER/AGENT lisait toutes les appartenances | SELECT `agency_memberships` = service **ou** (`rang >= ADMIN`) **ou** soi-même | `test_memberships_are_readable_by_staff_or_self_only` (DIRECTOR 5, ADMIN 5, AGENT 1, BUYER 1) |
+| 7 | `monty_is_super_admin()` (GUC) encore présent sur `users`, `agencies`, CRM… | **Hors périmètre de 0022** — ticket à ouvrir (voir §12.4) | Les 5 tables auditées n'utilisent plus aucun GUC (`test_no_policy_uses_a_spoofable_guc`) |
+| 8 | `init_db_roles.sql` non exécuté sur les bases existantes | `scripts/preflight_db_roles.sql` : échoue si `monty_app`/`monty_service`/`monty_auth` absents, mal durcis, sans mot de passe ou si `monty_app` hérite du service ; documenté au §12.4 | Exécution locale : `NOTICE: Rôles runtime conformes` (exit 0) |
+
+### 12.3 Preuves avant / après (rôle `monty_app` réel)
+
+```
+[P0-1] AGENT, agence B : SELECT invite_code, role FROM agency_invites WHERE role='DIRECTOR'
+  avant : INV-DIR-B-2 | DIRECTOR   (puis claim -> DIRECTOR)
+  après : 0 ligne  (SELECT restreint ; et invite_code IS NULL au repos)
+
+[P0-2] monty_app, agence A, GUC app.current_role='SUPER_ADMIN', membre AGENT :
+  INSERT agency_invites (role=DIRECTOR)   avant : INSERT 0 1   après : RLS violation
+  INSERT agency_memberships (DIRECTOR)    avant : INSERT 0 1   après : RLS violation
+
+[P0-3] base 0020 (corps legacy) : lookup_login contient set_config = t
+  après upgrade head : 5 RPC, set_config = f, SUPER_ADMIN = f
+
+[P1-4] ADMIN -> DIRECTOR : UPDATE role='AGENT'   avant : UPDATE 1   après : UPDATE 0
+                           DELETE                  avant : DELETE 1   après : DELETE 0
+[P1-5] BUYER -> commande d'un autre acheteur      avant : 1 ligne    après : 0 ligne
+[P1-6] BUYER -> appartenances de l'agence         avant : toutes    après : 1 (soi)
+```
+
+### 12.4 Ticket P1-7 (à ouvrir par Manus) et runbook P1-8
+
+**Ticket proposé — « RLS : supprimer les GUC `app.current_role`/`monty_is_super_admin()` des
+tables hors 0021 »**
+> Les policies des tables de `0001` (`users`, `agencies`, `crm_contacts`, `seller_dossiers`,
+> `buyer_dossiers`, `properties`, `visits`, `offers`, `audit_logs`…) utilisent encore
+> `monty_is_super_admin()` qui lit `app.current_role` (falsifiable par injection SQL). 0021/0022
+> ont supprimé ce GUC des 5 tables d'autorisation/paiement et dérivent le rang de
+> `agency_memberships`. Reste à généraliser : remplacer `monty_is_super_admin()` par un rôle
+> PostgreSQL dédié (pool admin séparé) et `monty_current_role()` par `monty_role_rank_for_policy()`
+> sur les tables restantes, avec tests négatifs `SET app.current_role='SUPER_ADMIN'`.
+> Périmètre : `alembic/versions/0023_*`, policies 0001, tests d'intégration.
+
+**Runbook déploiement (base existante)**
+1. `psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/scripts/init_db_roles.sql`
+   (pose les mots de passe `MONTY_APP_PASSWORD` / `MONTY_SERVICE_PASSWORD`, grants, propriété
+   des RPC) ;
+2. `DATABASE_URL_SYNC=... alembic upgrade head` (0022 réapplique les corps de RPC) ;
+3. `psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/scripts/preflight_db_roles.sql` ;
+4. démarrer l'API avec `DATABASE_URL` = `monty_app`, `SERVICE_DATABASE_URL` = `monty_service`.
+Le garde `app/db/runtime_guard.py` refuse de démarrer en production si le DSN runtime est
+superuser/BYPASSRLS ou si `SERVICE_DATABASE_URL` manque.
+
+### 12.5 Tests
+
+```
+python -m compileall -q app tests        -> exit 0
+python -m unittest discover -s tests     -> Ran 245 tests, OK (skipped=2)
+python -m alembic upgrade head           -> exit 0 (0021 -> 0022)
+python -m alembic downgrade 0021_...     -> exit 0
+python -m alembic upgrade head           -> exit 0
+python -m alembic downgrade base         -> exit 0
+python -m alembic upgrade head           -> exit 0
+psql -f scripts/preflight_db_roles.sql   -> exit 0 (NOTICE rôles conformes)
+```
+
+Nouveaux tests : `InviteCodeConfidentialityTests` (9), `RoleRankSpoofingTests` (4),
+`UpgradeFunctionBodyTests` (2), `RlsResidualFixesMigrationTests` (10), compléments
+`RlsReadIsolationTests`/`RlsWriteHardeningTests` (isolation acheteur, hiérarchie ADMIN).
+
+### 12.6 Changements de contrat (additif)
+
+- `POST /api/v1/team/invites/claim` accepte un champ **optionnel** `email` ; s'il est fourni il
+  doit correspondre à l'adresse invitée (`400` sinon).
+- `POST /api/v1/team/invites` renvoie toujours `invite_code` (valeur générée en mémoire) ; la base
+  ne conserve que `sha256(code)`.
+
+### 12.7 Limites
+
+- Une invitation créée avant 0022 dont le code en clair a été effacé reste réclamable (le hash est
+  conservé) ; en revanche un downgrade 0022→0021 ne peut pas la réclamer (le code en clair n'existe
+  plus) — comportement voulu (fail-closed).
+- Les GUC `app.current_user_id`/`app.current_agency_id` restent posés par l'application : leur
+  falsification par injection SQL permettrait d'agir *en tant qu'un autre membre*, mais **sans
+  gagner de rang** (le rang est lu dans `agency_memberships`). La correction complète (contexte
+  signé HMAC) est portée par la lignée `fix/p0-signed-rls-context-2026-11-28` ; décision
+  d'intégration toujours en attente (§11.7).

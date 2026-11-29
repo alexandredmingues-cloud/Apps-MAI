@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import json
 import re
 import secrets
@@ -347,6 +348,8 @@ class PostgresAuthRepository:
             raise ValueError("Adresse e-mail cible invalide.")
 
         invite_code = secrets.token_urlsafe(24)
+        # Seul le hash est persisté : le code en clair n'existe qu'à la création.
+        invite_code_hash = hashlib.sha256(invite_code.encode("utf-8")).hexdigest()
         expires_at = datetime.now(timezone.utc) + timedelta(hours=ttl_hours)
 
         async with tenant_db_session(self._sf, ctx) as session:
@@ -372,14 +375,14 @@ class PostgresAuthRepository:
                 await session.execute(
                     text(
                         """
-                        INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
-                        VALUES (CAST(:aid AS uuid), :code, :email, :name, :role, CAST(:actor AS uuid), :expires_at)
+                        INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+                        VALUES (CAST(:aid AS uuid), :code_hash, :email, :name, :role, CAST(:actor AS uuid), :expires_at)
                         RETURNING id::text, expires_at
                         """
                     ),
                     {
                         "aid": ctx.agency_id,
-                        "code": invite_code,
+                        "code_hash": invite_code_hash,
                         "email": clean_email,
                         "name": clean_name,
                         "role": role.value,
@@ -416,6 +419,7 @@ class PostgresAuthRepository:
         invite_code: str,
         password: str,
         display_name: str = "",
+        email: str | None = None,
         settings: Settings,
     ) -> AuthSessionResult:
         pw_hash = hash_password(password)
@@ -427,10 +431,15 @@ class PostgresAuthRepository:
                         text(
                             """
                             SELECT user_id::text, agency_id::text, role, email
-                            FROM monty_auth_claim_invite(:code, :pw_hash, :display_name)
+                            FROM monty_auth_claim_invite(:code, :pw_hash, :display_name, :email)
                             """
                         ),
-                        {"code": invite_code.strip(), "pw_hash": pw_hash, "display_name": clean_name},
+                        {
+                            "code": invite_code.strip(),
+                            "pw_hash": pw_hash,
+                            "display_name": clean_name,
+                            "email": (email or "").strip().lower() or None,
+                        },
                     )
                 ).mappings().one()
         role_enum = MontyRole(row["role"])

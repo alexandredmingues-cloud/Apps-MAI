@@ -266,6 +266,92 @@ class RlsRoleHardeningMigrationTests(unittest.TestCase):
         self.assertNotIn("GRANT ALL ON ALL TABLES IN SCHEMA public TO PUBLIC", downgrade)
 
 
+class RlsResidualFixesMigrationTests(unittest.TestCase):
+    """0022 : codes d'invitation hachés, rang dérivé des appartenances, RPC réécrites."""
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0022_rls_residual_fixes.py")
+        self.sql = (VERSIONS_DIR / "0022_rls_residual_fixes.sql").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_0021(self) -> None:
+        self.assertEqual(self.module.revision, "0022_rls_residual_fixes")
+        self.assertEqual(self.module.down_revision, "0021_rls_role_hardening")
+
+    def test_invite_codes_are_hashed_at_rest(self) -> None:
+        self.assertIn("ADD COLUMN IF NOT EXISTS invite_code_hash text", self.sql)
+        self.assertIn("encode(digest(invite_code, 'sha256'), 'hex')", self.sql)
+        self.assertIn("ALTER COLUMN invite_code DROP NOT NULL", self.sql)
+        self.assertIn("UPDATE agency_invites SET invite_code = NULL", self.sql)
+
+    def test_rank_comes_from_the_membership_table(self) -> None:
+        body = self.sql[
+            self.sql.index("FUNCTION monty_current_role_rank()") :
+            self.sql.index("FUNCTION monty_role_rank_for_policy()")
+        ]
+        self.assertIn("FROM agency_memberships", body)
+        self.assertIn("SECURITY DEFINER", body)
+        self.assertIn("SET search_path", body)
+        self.assertNotIn("monty_current_role()", body)
+
+    def test_policies_never_read_the_role_guc(self) -> None:
+        policies = self.sql[self.sql.index("-- 3. Policies") : self.sql.index("-- 4. RPC SECURITY DEFINER")]
+        self.assertNotIn("monty_current_role()", policies)
+        self.assertNotIn("monty_is_super_admin", policies)
+        self.assertIn("monty_role_rank_for_policy()", policies)
+
+    def test_invite_select_is_restricted_to_staff_or_the_inviter(self) -> None:
+        block = self.sql[self.sql.index("CREATE POLICY tenant_select_agency_invites") :]
+        block = block[: block.index(";")]
+        self.assertIn("monty_role_rank_for_policy() >= 30", block)
+        self.assertIn("invited_by_user_id = monty_current_user_id()", block)
+
+    def test_membership_writes_require_a_strictly_higher_rank(self) -> None:
+        for command in ("update", "delete"):
+            block = self.sql[self.sql.index(f"CREATE POLICY tenant_{command}_agency_memberships") :]
+            block = block[: block.index(";")]
+            self.assertIn("monty_role_rank_for_policy() > monty_role_rank(role)", block, command)
+            self.assertIn("user_id <> monty_current_user_id()", block, command)
+
+    def test_seller_pack_orders_select_is_buyer_or_staff_only(self) -> None:
+        block = self.sql[self.sql.index("CREATE POLICY tenant_select_seller_pack_orders") :]
+        block = block[: block.index(";")]
+        self.assertIn("buyer_user_id = monty_current_user_id()::text", block)
+        self.assertIn("monty_role_rank_for_policy() >= 20", block)
+
+    def test_rpc_bodies_are_reapplied_without_elevation(self) -> None:
+        raw = self.sql[self.sql.index("-- 4. RPC SECURITY DEFINER") : self.sql.index("-- 5. Propriété")]
+        bodies = "\n".join(line for line in raw.splitlines() if not line.strip().startswith("--"))
+        for name in (
+            "monty_auth_register_agency",
+            "monty_auth_lookup_login",
+            "monty_auth_claim_invite",
+            "monty_auth_register_client",
+            "monty_submit_public_lead",
+        ):
+            self.assertIn(f"CREATE OR REPLACE FUNCTION {name}", bodies, name)
+        self.assertNotIn("set_config", bodies)
+        self.assertNotIn("SUPER_ADMIN", bodies)
+        self.assertNotIn("#variable_conflict", bodies)
+
+    def test_claim_invite_checks_hash_expiry_single_use_and_identity(self) -> None:
+        block = self.sql[self.sql.index("CREATE OR REPLACE FUNCTION monty_auth_claim_invite") :]
+        block = block[: block.index("$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path")]
+        self.assertIn("i.invite_code_hash = v_code_hash", block)
+        self.assertIn("i.used_at IS NULL", block)
+        self.assertIn("i.expires_at > now()", block)
+        self.assertIn("FOR UPDATE", block)
+        self.assertIn("autre adresse e-mail", block)
+        self.assertIn("déjà membre actif", block)
+        self.assertIn("DROP FUNCTION IF EXISTS monty_auth_claim_invite(varchar, text, varchar)", self.sql)
+
+    def test_downgrade_restores_0021_without_dropping_roles(self) -> None:
+        source = (VERSIONS_DIR / "0022_rls_residual_fixes.py").read_text(encoding="utf-8")
+        downgrade = source[source.index("_DOWNGRADE_SQL"):]
+        self.assertIn("monty_role_rank(monty_current_role())", downgrade)
+        self.assertIn("DROP FUNCTION IF EXISTS monty_role_rank_for_policy()", downgrade)
+        self.assertNotIn("DROP ROLE", downgrade)
+
+
 class MigrationParentResolutionTests(unittest.TestCase):
     """La 0015 doit rester migrable seule et se linéariser dès que 0013/0014 arrivent."""
 

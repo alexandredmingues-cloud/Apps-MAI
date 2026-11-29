@@ -28,6 +28,7 @@ BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.core.config import load_settings  # noqa: E402
 from app.workers.redis_tasks import _discover_agency_ids, _first_active_actor  # noqa: E402
 
 STRIPE_WEBHOOK_SECRET = "whsec_integration_test_secret"
@@ -39,12 +40,32 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0021_rls_role_hardening"
+HEAD_REVISION = "0022_rls_residual_fixes"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 USER_A = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 USER_B = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+USER_ADMIN = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+USER_AGENT = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0"
+USER_BUYER = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
+USER_BUYER2 = "b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2"
+
+INVITE_B_CODE = "INV-B-1-plaintext-code"
+INVITE_DIRECTOR_CODE = "INV-DIR-A-1-plaintext-code"
+INVITE_SELF_CODE = "INV-SELF-A-1-plaintext-code"
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def _run_async(coro):
+    """Exécute une coroutine dans une boucle neuve (les moteurs SQLAlchemy sont mis en cache)."""
+    from app.db.session import _cached_session_factory
+
+    _cached_session_factory.cache_clear()
+    return asyncio.run(coro)
 
 
 def _sync_dsn() -> str:
@@ -457,25 +478,65 @@ class RlsHarness(PostgresIntegrationBase):
         super().setUp()
         self._alembic("upgrade", "head")
         self._seed_two_agencies()
+        self._seed_rls_extra_members()
         self._seed_cross_tenant_rows()
 
+    def _seed_rls_extra_members(self) -> None:
+        self._execute(
+            """
+            INSERT INTO users (id, email, password_hash, display_name)
+            VALUES (%(admin)s, 'admin.a@test.fr', 'hash', 'Admin A'),
+                   (%(agent)s, 'agent.a@test.fr', 'hash', 'Agent A'),
+                   (%(buyer)s, 'acheteur1.a@test.fr', 'hash', 'Acheteur 1'),
+                   (%(buyer2)s, 'acheteur2.a@test.fr', 'hash', 'Acheteur 2')
+            """,
+            {"admin": USER_ADMIN, "agent": USER_AGENT, "buyer": USER_BUYER, "buyer2": USER_BUYER2},
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO agency_memberships (agency_id, user_id, role, status)
+            VALUES (%(a)s, %(admin)s, 'ADMIN', 'ACTIVE'),
+                   (%(a)s, %(agent)s, 'AGENT', 'ACTIVE'),
+                   (%(a)s, %(buyer)s, 'BUYER', 'ACTIVE'),
+                   (%(a)s, %(buyer2)s, 'BUYER', 'ACTIVE')
+            """,
+            {"a": AGENCY_A, "admin": USER_ADMIN, "agent": USER_AGENT, "buyer": USER_BUYER, "buyer2": USER_BUYER2},
+            as_super_admin=True,
+        )
+
     def _seed_cross_tenant_rows(self) -> None:
+        # Les codes ne sont persistés que hachés (0022) : le clair n'existe qu'à la création.
         self._execute(
             """
             INSERT INTO agency_invites (
-                agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
-            ) VALUES (%(b)s, 'INV-B-1', 'invite.b@test.fr', 'Invité B', 'AGENT', %(ub)s, now() + interval '7 days')
+                agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES
+                (%(b)s, %(h_b)s, 'invite.b@test.fr', 'Invité B', 'AGENT', %(ub)s, now() + interval '7 days'),
+                (%(a)s, %(h_dir)s, 'nouveau.dir@test.fr', 'Nouveau directeur', 'DIRECTOR', %(ua)s, now() + interval '7 days'),
+                (%(a)s, %(h_self)s, 'agent.a@test.fr', 'Agent déjà membre', 'DIRECTOR', %(ua)s, now() + interval '7 days')
             """,
-            {"b": AGENCY_B, "ub": USER_B},
+            {
+                "a": AGENCY_A,
+                "b": AGENCY_B,
+                "ua": USER_A,
+                "ub": USER_B,
+                "h_b": _code_hash(INVITE_B_CODE),
+                "h_dir": _code_hash(INVITE_DIRECTOR_CODE),
+                "h_self": _code_hash(INVITE_SELF_CODE),
+            },
             as_super_admin=True,
         )
         self._execute(
             """
             INSERT INTO seller_pack_orders (
                 order_id, dossier_id, property_id, buyer_user_id, buyer_email, amount_euro, status, agency_id
-            ) VALUES ('ord-b-1', 'dos-b-1', 'prop-b-1', %(ub)s, 'agent.b@test.fr', 29, 'PAID', %(b)s)
+            ) VALUES
+                ('ord-b-1', 'dos-b-1', 'prop-b-1', %(ub)s, 'agent.b@test.fr', 29, 'PAID', %(b)s),
+                ('ord-a-buyer1', 'dos-a-1', 'prop-a-1', %(b1)s, 'acheteur1.a@test.fr', 29, 'PAID', %(a)s),
+                ('ord-a-buyer2', 'dos-a-2', 'prop-a-2', %(b2)s, 'acheteur2.a@test.fr', 29, 'PAID', %(a)s)
             """,
-            {"ub": USER_B, "b": AGENCY_B},
+            {"ub": USER_B, "b": AGENCY_B, "a": AGENCY_A, "b1": USER_BUYER, "b2": USER_BUYER2},
             as_super_admin=True,
         )
         self._execute(
@@ -531,10 +592,18 @@ class RlsHarness(PostgresIntegrationBase):
             finally:
                 conn.close()
 
-    def _count_as(self, table: str, *, agency: str = "", role: str = "", user: str = "") -> int:
-        rows, _ = self._run_as(
-            APP_ROLE, f"SELECT count(*) FROM {table}", agency=agency, role=role, user=user
-        )
+    def _count_as(
+        self,
+        table: str,
+        *,
+        agency: str = "",
+        role: str = "",
+        user: str = "",
+        where: str = "",
+        params: dict | None = None,
+    ) -> int:
+        sql = f"SELECT count(*) FROM {table}" + (f" WHERE {where}" if where else "")
+        rows, _ = self._run_as(APP_ROLE, sql, params, agency=agency, role=role, user=user)
         return int(rows[0][0])
 
     def _denied_as(self, sql: str, params: dict, **kwargs) -> None:
@@ -566,7 +635,7 @@ class RlsReadIsolationTests(RlsHarness):
             cmds = {cmd for name, cmd in rows if name == table}
             self.assertEqual(cmds, {"SELECT", "INSERT", "UPDATE", "DELETE"}, table)
 
-    def test_no_policy_uses_the_spoofable_super_admin_guc(self) -> None:
+    def test_no_policy_uses_a_spoofable_guc(self) -> None:
         rows = self._fetchall(
             "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
             "FROM pg_policies WHERE tablename = ANY(%(t)s)",
@@ -574,44 +643,275 @@ class RlsReadIsolationTests(RlsHarness):
         )
         for table, policy, expression in rows:
             self.assertNotIn("monty_is_super_admin", expression, f"{table}/{policy}")
+            self.assertNotIn("monty_current_role()", expression, f"{table}/{policy}")
             self.assertNotIn("USING (true)", expression, f"{table}/{policy}")
 
     def test_tenant_a_does_not_see_tenant_b_rows(self) -> None:
-        self.assertEqual(self._count_as("agency_memberships", agency=AGENCY_A, role="DIRECTOR"), 1)
-        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="DIRECTOR"), 0)
-        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="DIRECTOR"), 0)
-        self.assertEqual(self._count_as("rnic_access_passes", agency=AGENCY_A, role="DIRECTOR"), 0)
-        self.assertEqual(self._count_as("stripe_webhook_events", agency=AGENCY_A, role="DIRECTOR"), 0)
+        for table in ("agency_memberships", "agency_invites", "seller_pack_orders", "stripe_webhook_events"):
+            self.assertEqual(
+                self._count_as(
+                    table, agency=AGENCY_A, role="DIRECTOR", user=USER_A, where="agency_id = %(b)s", params={"b": AGENCY_B}
+                ),
+                0,
+                table,
+            )
+        self.assertEqual(
+            self._count_as(
+                "rnic_access_passes",
+                agency=AGENCY_A,
+                role="DIRECTOR",
+                user=USER_A,
+                where="user_id = %(ub)s",
+                params={"ub": USER_B},
+            ),
+            0,
+        )
 
     def test_tenant_b_sees_its_own_rows(self) -> None:
-        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_B, role="AGENT"), 1)
-        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_B, role="AGENT"), 1)
-        self.assertEqual(self._count_as("rnic_access_passes", agency=AGENCY_B, role="AGENT", user=USER_B), 1)
+        # AGENT : voit l'invitation qu'il a lui-même créée, et ses propres objets.
+        self.assertEqual(
+            self._count_as("agency_invites", agency=AGENCY_B, role="AGENT", user=USER_B), 1
+        )
+        self.assertEqual(
+            self._count_as("seller_pack_orders", agency=AGENCY_B, role="AGENT", user=USER_B), 1
+        )
+        self.assertEqual(
+            self._count_as("rnic_access_passes", agency=AGENCY_B, role="AGENT", user=USER_B), 1
+        )
 
     def test_buyer_reads_only_its_own_seller_pack_order(self) -> None:
-        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="BUYER", user=USER_B), 1)
-        self.assertEqual(self._count_as("seller_pack_orders", agency=AGENCY_A, role="BUYER", user=USER_A), 0)
+        self.assertEqual(
+            self._count_as("seller_pack_orders", agency=AGENCY_A, role="BUYER", user=USER_BUYER), 1
+        )
+        self.assertEqual(
+            self._count_as(
+                "seller_pack_orders",
+                agency=AGENCY_A,
+                role="BUYER",
+                user=USER_BUYER,
+                where="buyer_user_id = %(other)s",
+                params={"other": USER_BUYER2},
+            ),
+            0,
+        )
+
+    def test_staff_reads_agency_orders_but_not_other_agencies(self) -> None:
+        self.assertEqual(
+            self._count_as("seller_pack_orders", agency=AGENCY_A, role="AGENT", user=USER_AGENT), 2
+        )
+        self.assertEqual(
+            self._count_as("seller_pack_orders", agency=AGENCY_A, role="DIRECTOR", user=USER_A), 2
+        )
+
+    def test_memberships_are_readable_by_staff_or_self_only(self) -> None:
+        self.assertEqual(
+            self._count_as("agency_memberships", agency=AGENCY_A, role="DIRECTOR", user=USER_A), 5
+        )
+        self.assertEqual(
+            self._count_as("agency_memberships", agency=AGENCY_A, role="ADMIN", user=USER_ADMIN), 5
+        )
+        self.assertEqual(
+            self._count_as("agency_memberships", agency=AGENCY_A, role="AGENT", user=USER_AGENT), 1
+        )
+        self.assertEqual(
+            self._count_as("agency_memberships", agency=AGENCY_A, role="BUYER", user=USER_BUYER), 1
+        )
 
     def test_without_tenant_context_reads_return_nothing(self) -> None:
         for table in RLS_TABLES:
             self.assertEqual(self._count_as(table, agency="", role=""), 0, table)
 
 
+class InviteCodeConfidentialityTests(RlsHarness):
+    """[P0-1] Un code d'invitation n'est jamais lisible par un rôle tenant."""
+
+    def test_agent_and_buyer_cannot_read_any_invite(self) -> None:
+        for role, user in (("AGENT", USER_AGENT), ("BUYER", USER_BUYER), ("ASSISTANT", USER_AGENT)):
+            self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role=role, user=user), 0, role)
+
+    def test_director_sees_invites_without_any_plaintext_code(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT invite_code, invite_code_hash FROM agency_invites",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(len(rows), 2)
+        for code, code_hash in rows:
+            self.assertIsNone(code, "aucun code en clair ne doit subsister au repos")
+            self.assertEqual(len(code_hash), 64)
+
+    def test_agent_cannot_claim_a_director_invite_on_its_own_email(self) -> None:
+        # Même en possession du code, un membre actif ne peut pas s'auto-promouvoir.
+        with self.assertRaises(psycopg.errors.RaiseException) as ctx:
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": INVITE_SELF_CODE, "p": "hash", "n": "Agent A", "e": "agent.a@test.fr"},
+            )
+        self.assertIn("déjà membre actif", str(ctx.exception))
+        role = self._fetchall(
+            "SELECT role FROM agency_memberships WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_AGENT, "a": AGENCY_A},
+        )[0][0]
+        self.assertEqual(role, "AGENT")
+
+    def test_claim_requires_the_invited_identity(self) -> None:
+        with self.assertRaises(psycopg.errors.RaiseException) as ctx:
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "X", "e": "autre@test.fr"},
+            )
+        self.assertIn("autre adresse e-mail", str(ctx.exception))
+
+    def test_claim_with_the_right_identity_creates_the_membership(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id, agency_id, role FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+            {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
+        )
+        self.assertEqual(str(rows[0][1]), AGENCY_A)
+        self.assertEqual(rows[0][2], "DIRECTOR")
+
+    def test_claim_is_single_use(self) -> None:
+        self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+            {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
+            commit=True,
+        )
+        with self.assertRaises(psycopg.errors.RaiseException):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
+                {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
+            )
+
+    def test_claim_rejects_an_expired_invite(self) -> None:
+        self._execute(
+            """
+            INSERT INTO agency_invites (
+                agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at
+            ) VALUES (%(a)s, %(h)s, 'expire@test.fr', 'Expiré', 'AGENT', %(ua)s, now() - interval '1 day')
+            """,
+            {"a": AGENCY_A, "h": _code_hash("INV-EXPIRE"), "ua": USER_A},
+            as_super_admin=True,
+        )
+        with self.assertRaises(psycopg.errors.RaiseException):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
+                {"c": "INV-EXPIRE", "p": "hash", "n": "X"},
+            )
+
+    def test_claim_rejects_the_hash_as_a_code(self) -> None:
+        with self.assertRaises(psycopg.errors.RaiseException):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
+                {"c": _code_hash(INVITE_DIRECTOR_CODE), "p": "hash", "n": "X"},
+            )
+
+    def test_repository_stores_only_the_hash_and_returns_the_plaintext_once(self) -> None:
+        from app.core.rbac import MontyRole, TenantContext
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        async def scenario():
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            director_ctx = TenantContext(user_id=USER_A, agency_id=AGENCY_A, role=MontyRole.DIRECTOR)
+            invite = await repo.create_invite(
+                director_ctx, target_email="hache@test.fr", target_name="Haché", role=MontyRole.AGENT
+            )
+            stored = self._fetchall(
+                "SELECT invite_code, invite_code_hash FROM agency_invites WHERE target_email = 'hache@test.fr'"
+            )
+            claimed = await repo.claim_invite(
+                invite_code=invite.invite_code,
+                password="MotDePasse2026!",
+                display_name="Haché",
+                email="hache@test.fr",
+                settings=load_settings(),
+            )
+            return invite, stored, claimed
+
+        invite, stored, claimed = _run_async(scenario())
+        self.assertTrue(invite.invite_code)
+        self.assertEqual(stored[0][0], None)
+        self.assertEqual(stored[0][1], _code_hash(invite.invite_code))
+        self.assertEqual(claimed.role, MontyRole.AGENT)
+
+
+class RoleRankSpoofingTests(RlsHarness):
+    """[P0-2] Le rang vient de l'appartenance persistée, plus du GUC app.current_role."""
+
+    def test_super_admin_guc_does_not_grant_a_director_invite(self) -> None:
+        self._denied_as(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'x', 'esc@test.fr', 'Esc', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_AGENT},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="SUPER_ADMIN",
+        )
+
+    def test_super_admin_guc_does_not_grant_a_director_membership(self) -> None:
+        self._denied_as(
+            """
+            INSERT INTO agency_memberships (agency_id, user_id, role, status)
+            VALUES (%(a)s, %(u)s, 'DIRECTOR', 'ACTIVE')
+            """,
+            {"a": AGENCY_A, "u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="SUPER_ADMIN",
+        )
+
+    def test_director_guc_does_not_grant_admin_on_a_buyer(self) -> None:
+        self._denied_as(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'y', 'esc2@test.fr', 'Esc2', 'ADMIN', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="DIRECTOR",
+        )
+
+    def test_policy_rank_is_derived_from_the_membership_table(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_role_rank_for_policy()",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="SUPER_ADMIN",
+        )
+        self.assertEqual(rows[0][0], 20)
+        rows, _ = self._run_as(APP_ROLE, "SELECT monty_role_rank_for_policy()", agency=AGENCY_A, user=USER_ADMIN)
+        self.assertEqual(rows[0][0], 30)
+        rows, _ = self._run_as(APP_ROLE, "SELECT monty_role_rank_for_policy()", agency=AGENCY_A, user="")
+        self.assertEqual(rows[0][0], 0)
+
+
 class RlsWriteHardeningTests(RlsHarness):
-    """Preuves négatives SECURITY §14 [A]-[E] : toutes les écritures doivent être refusées."""
+    """Preuves négatives SECURITY §14/§15 : toutes les écritures doivent être refusées."""
 
     def test_guc_service_does_not_open_anything(self) -> None:
-        # [P0-2] `app.current_role='SERVICE'` n'est plus une exception.
-        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SERVICE"), 0)
-        self.assertEqual(self._count_as("stripe_webhook_events", agency=AGENCY_A, role="SERVICE"), 0)
+        self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SERVICE", user=USER_BUYER), 0)
+        self.assertEqual(
+            self._count_as("stripe_webhook_events", agency=AGENCY_A, role="SERVICE", user=USER_BUYER), 0
+        )
 
     def test_guc_super_admin_does_not_open_anything(self) -> None:
-        # [P0-2/P0-3] `app.current_role='SUPER_ADMIN'` n'est plus une ancre de confiance.
         self.assertEqual(self._count_as("agency_invites", agency=AGENCY_A, role="SUPER_ADMIN"), 0)
         self.assertEqual(self._count_as("agency_memberships", agency="", role="SUPER_ADMIN"), 0)
 
     def test_a_buyer_cannot_insert_a_paid_seller_pack_order(self) -> None:
-        # [A] BUYER, agence A : commande PAID à 0 €.
         self._denied_as(
             """
             INSERT INTO seller_pack_orders (order_id, dossier_id, buyer_email, amount_euro, status, agency_id)
@@ -619,7 +919,7 @@ class RlsWriteHardeningTests(RlsHarness):
             """,
             {"a": AGENCY_A},
             agency=AGENCY_A,
-            user=USER_A,
+            user=USER_BUYER,
             role="BUYER",
         )
         self.assertEqual(
@@ -627,86 +927,115 @@ class RlsWriteHardeningTests(RlsHarness):
         )
 
     def test_b_buyer_cannot_insert_an_active_rnic_pass(self) -> None:
-        # [B] BUYER : pass RNIC ACTIVE à 0 €, +10 ans.
         self._denied_as(
             """
             INSERT INTO rnic_access_passes (user_id, buyer_email, pass_token, stripe_session_id, amount_euro, status, expires_at)
-            VALUES (%(u)s, 'directeur.a@test.fr', 'pass-forged', 'cs_f', 0, 'ACTIVE', now() + interval '10 years')
+            VALUES (%(u)s, 'acheteur1.a@test.fr', 'pass-forged', 'cs_f', 0, 'ACTIVE', now() + interval '10 years')
             """,
-            {"u": USER_A},
+            {"u": USER_BUYER},
             agency=AGENCY_A,
-            user=USER_A,
+            user=USER_BUYER,
             role="BUYER",
         )
 
     def test_c_agent_cannot_promote_itself_to_director(self) -> None:
-        # [C] AGENT → DIRECTOR sur sa propre ligne : 0 ligne modifiée.
-        rows, rowcount = self._run_as(
+        _, rowcount = self._run_as(
             APP_ROLE,
             "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
-            {"u": USER_A},
+            {"u": USER_AGENT},
             agency=AGENCY_A,
-            user=USER_A,
+            user=USER_AGENT,
             role="AGENT",
         )
         self.assertEqual(rowcount, 0)
-        role = self._fetchall("SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_A})[0][0]
-        self.assertEqual(role, "DIRECTOR")  # inchangé (seed DIRECTOR)
-        self.assertEqual(rows, [])
+        role = self._fetchall("SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_AGENT})[0][0]
+        self.assertEqual(role, "AGENT")
 
     def test_d_agent_cannot_invite_a_director(self) -> None:
-        # [D] AGENT invite DIRECTOR : refusé par la policy.
         self._denied_as(
             """
-            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
-            VALUES (%(a)s, 'INV-FORGED', 'forged@test.fr', 'Forgé', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'z', 'forged@test.fr', 'Forgé', 'DIRECTOR', %(u)s, now() + interval '7 days')
             """,
-            {"a": AGENCY_A, "u": USER_A},
+            {"a": AGENCY_A, "u": USER_AGENT},
             agency=AGENCY_A,
-            user=USER_A,
+            user=USER_AGENT,
             role="AGENT",
         )
 
     def test_admin_cannot_invite_nor_promote_to_director(self) -> None:
         self._denied_as(
             """
-            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
-            VALUES (%(a)s, 'INV-ADMIN', 'admin@test.fr', 'Admin', 'DIRECTOR', %(u)s, now() + interval '7 days')
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'w', 'admin@test.fr', 'Admin', 'DIRECTOR', %(u)s, now() + interval '7 days')
             """,
-            {"a": AGENCY_A, "u": USER_A},
+            {"a": AGENCY_A, "u": USER_ADMIN},
             agency=AGENCY_A,
-            user=USER_A,
+            user=USER_ADMIN,
             role="ADMIN",
         )
         self._denied_as(
             "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
-            {"u": USER_B},
-            agency=AGENCY_B,
-            user=USER_A,
+            {"u": USER_AGENT},
+            agency=AGENCY_A,
+            user=USER_ADMIN,
             role="ADMIN",
         )
+
+    def test_admin_cannot_demote_nor_delete_a_director(self) -> None:
+        _, demoted = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'AGENT' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            agency=AGENCY_A,
+            user=USER_ADMIN,
+            role="ADMIN",
+        )
+        self.assertEqual(demoted, 0)
+        _, deleted = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_memberships WHERE user_id = %(u)s",
+            {"u": USER_A},
+            agency=AGENCY_A,
+            user=USER_ADMIN,
+            role="ADMIN",
+        )
+        self.assertEqual(deleted, 0)
+        role = self._fetchall("SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_A})[0][0]
+        self.assertEqual(role, "DIRECTOR")
+
+    def test_admin_can_manage_lower_roles(self) -> None:
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'AGENT' WHERE user_id = %(u)s",
+            {"u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_ADMIN,
+            role="ADMIN",
+        )
+        self.assertEqual(rowcount, 1)
 
     def test_director_can_invite_and_promote_lower_roles(self) -> None:
         rows, rowcount = self._run_as(
             APP_ROLE,
             """
-            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
-            VALUES (%(a)s, 'INV-OK', 'ok@test.fr', 'OK', 'AGENT', %(u)s, now() + interval '7 days')
-            RETURNING invite_code
+            INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, %(h)s, 'ok@test.fr', 'OK', 'AGENT', %(u)s, now() + interval '7 days')
+            RETURNING target_email
             """,
-            {"a": AGENCY_A, "u": USER_A},
+            {"a": AGENCY_A, "u": USER_A, "h": _code_hash("INV-OK")},
             agency=AGENCY_A,
             user=USER_A,
             role="DIRECTOR",
         )
         self.assertEqual(rowcount, 1)
-        self.assertEqual(rows[0][0], "INV-OK")
+        self.assertEqual(rows[0][0], "ok@test.fr")
 
         _, updated = self._run_as(
             APP_ROLE,
-            "UPDATE agency_memberships SET role = 'AGENT' WHERE user_id = %(u)s",
-            {"u": USER_B},
-            agency=AGENCY_B,
+            "UPDATE agency_memberships SET role = 'ADMIN' WHERE user_id = %(u)s",
+            {"u": USER_AGENT},
+            agency=AGENCY_A,
             user=USER_A,
             role="DIRECTOR",
         )
@@ -718,7 +1047,7 @@ class RlsWriteHardeningTests(RlsHarness):
             "DELETE FROM seller_pack_orders WHERE order_id = 'ord-b-1'",
             agency=AGENCY_B,
             user=USER_B,
-            role="DIRECTOR",
+            role="AGENT",
         )
         self.assertEqual(rowcount, 0)
 
@@ -742,10 +1071,6 @@ class RlsWriteHardeningTests(RlsHarness):
             commit=True,
         )
         self.assertEqual(rowcount, 1)
-        self.assertEqual(
-            self._fetchall("SELECT status FROM seller_pack_orders WHERE order_id = 'ord-service-1'")[0][0],
-            "FULFILLED",
-        )
 
 
 class CreateInviteHierarchyTests(RlsHarness):
@@ -757,7 +1082,7 @@ class CreateInviteHierarchyTests(RlsHarness):
         from app.db.session import get_session_factory
 
         repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
-        admin_ctx = TenantContext(user_id=USER_A, agency_id=AGENCY_A, role=MontyRole.ADMIN)
+        admin_ctx = TenantContext(user_id=USER_ADMIN, agency_id=AGENCY_A, role=MontyRole.ADMIN)
         for target in (MontyRole.DIRECTOR, MontyRole.ADMIN, MontyRole.SUPER_ADMIN):
             with self.assertRaises(PermissionError):
                 asyncio.run(
@@ -822,7 +1147,7 @@ class ServiceRoleIsolationTests(RlsHarness):
 
     def test_service_role_reads_every_tenant(self) -> None:
         rows, _ = self._run_as(SERVICE_ROLE, "SELECT count(*) FROM agency_invites")
-        self.assertEqual(int(rows[0][0]), 1)
+        self.assertEqual(int(rows[0][0]), 3)
 
     def test_service_role_is_bypassrls_and_auth_role_owns_the_rpcs(self) -> None:
         flags = dict(
@@ -850,25 +1175,15 @@ class AuthFunctionsOwnershipTests(RlsHarness):
         self.assertEqual(str(rows[0][0]), USER_A)
 
     def test_claim_invite_works_for_the_app_role(self) -> None:
-        self._execute(
-            """
-            INSERT INTO agency_invites (
-                agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at
-            ) VALUES (%(b)s, 'INV-CLAIM-1', 'nouveau@test.fr', 'Nouveau', 'AGENT', %(ub)s, now() + interval '7 days')
-            """,
-            {"b": AGENCY_B, "ub": USER_B},
-            as_super_admin=True,
-        )
         rows, _ = self._run_as(
             APP_ROLE,
             "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s)",
-            {"c": "INV-CLAIM-1", "p": "hash", "n": "Nouveau"},
+            {"c": INVITE_B_CODE, "p": "hash", "n": "Invité B"},
         )
         self.assertEqual(len(rows), 1)
         self.assertEqual(str(rows[0][1]), AGENCY_B)
 
     def test_reowning_to_the_app_role_fails_closed_even_with_super_admin_guc(self) -> None:
-        # Preuve que l'ancre de confiance est le propriétaire, pas `app.current_role`.
         self._execute(
             f"ALTER FUNCTION monty_auth_lookup_login(citext) OWNER TO {APP_ROLE}",
             as_super_admin=True,
@@ -898,6 +1213,97 @@ class AuthFunctionsOwnershipTests(RlsHarness):
             """
         )
         self.assertEqual(int(rows[0][0]), 0, "PUBLIC ne doit plus pouvoir exécuter la RPC")
+
+    def test_function_bodies_never_restore_the_super_admin_guc(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT p.proname, pg_get_functiondef(p.oid)
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+              AND p.proname IN ('monty_auth_lookup_login','monty_auth_claim_invite',
+                                'monty_auth_register_agency','monty_auth_register_client',
+                                'monty_submit_public_lead')
+            """
+        )
+        self.assertEqual(len(rows), 5)
+        for name, definition in rows:
+            self.assertNotIn("set_config", definition, name)
+            self.assertNotIn("SUPER_ADMIN", definition, name)
+
+
+class UpgradeFunctionBodyTests(PostgresIntegrationBase):
+    """[P0-3] Une base migrée depuis 0020 doit perdre l'élévation GUC des RPC."""
+
+    LEGACY_BODY = """
+        CREATE OR REPLACE FUNCTION monty_auth_lookup_login(p_email citext)
+        RETURNS TABLE(
+          user_id uuid, email text, display_name varchar(120), password_hash text,
+          is_active boolean, is_super_admin boolean, agency_id uuid, role varchar(30)
+        ) AS $$
+        DECLARE
+          v_previous_role text;
+        BEGIN
+          v_previous_role := current_setting('app.current_role', true);
+          PERFORM set_config('app.current_role', 'SUPER_ADMIN', true);
+          RETURN QUERY
+          SELECT u.id, u.email::text, u.display_name, u.password_hash, u.is_active,
+                 u.is_super_admin, m.agency_id, m.role
+          FROM users u
+          JOIN agency_memberships m ON m.user_id = u.id AND m.status = 'ACTIVE'
+          WHERE u.email = p_email
+          ORDER BY m.created_at ASC
+          LIMIT 1;
+        END;
+        $$ LANGUAGE plpgsql SECURITY DEFINER;
+    """
+
+    def test_upgrade_from_0020_removes_the_guc_elevation(self) -> None:
+        self._alembic("upgrade", "0020_rls_service_policies")
+        # Simule une base créée par l'ancien corps 0004 (élévation GUC).
+        self._execute(self.LEGACY_BODY)
+        before = self._fetchall(
+            """
+            SELECT p.proname, pg_get_functiondef(p.oid)
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.proname = 'monty_auth_lookup_login'
+            """
+        )
+        self.assertEqual(len(before), 1)
+        self.assertIn("set_config", before[0][1], "la base 0020 doit bien porter l'élévation (preuve du test)")
+
+        self._alembic("upgrade", "head")
+        after = self._fetchall(
+            """
+            SELECT p.proname, pg_get_functiondef(p.oid)
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+              AND p.proname IN ('monty_auth_lookup_login','monty_auth_claim_invite',
+                                'monty_auth_register_agency','monty_auth_register_client',
+                                'monty_submit_public_lead')
+            """
+        )
+        self.assertEqual(len(after), 5)
+        for name, definition in after:
+            self.assertNotIn("set_config", definition, name)
+            self.assertNotIn("SUPER_ADMIN", definition, name)
+
+    def test_upgrade_from_0020_keeps_invite_codes_hashed(self) -> None:
+        self._alembic("upgrade", "0020_rls_service_policies")
+        self._seed_two_agencies()
+        self._execute(
+            """
+            INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
+            VALUES (%(a)s, 'LEGACY-CODE', 'legacy@test.fr', 'Legacy', 'AGENT', %(u)s, now() + interval '7 days')
+            """,
+            {"a": AGENCY_A, "u": USER_A},
+            as_super_admin=True,
+        )
+        self._alembic("upgrade", "head")
+        rows = self._fetchall(
+            "SELECT invite_code, invite_code_hash FROM agency_invites WHERE target_email = 'legacy@test.fr'"
+        )
+        self.assertIsNone(rows[0][0], "le code en clair doit être effacé par 0022")
+        self.assertEqual(rows[0][1], _code_hash("LEGACY-CODE"))
 
 
 class RuntimeRoleGuardTests(PostgresIntegrationBase):

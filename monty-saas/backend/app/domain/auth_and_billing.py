@@ -358,6 +358,7 @@ class AuthService:
         invite_code: str,
         password: str,
         display_name: str = "",
+        email: str | None = None,
         settings: Settings,
     ) -> AuthSessionResult:
         invite = self._invites_by_code.get(invite_code.strip())
@@ -365,8 +366,12 @@ class AuthService:
             raise ValueError("Invitation introuvable ou déjà utilisée.")
         if datetime.fromisoformat(invite.expires_at) <= datetime.now(timezone.utc):
             raise ValueError("Invitation expirée.")
+        if email and email.strip().lower() != invite.target_email.lower():
+            raise ValueError("Cette invitation est destinée à une autre adresse e-mail.")
 
         existing_uid = self._user_ids_by_email.get(invite.target_email)
+        if existing_uid is not None and (invite.agency_id, existing_uid) in self._memberships:
+            raise ValueError("Ce compte est déjà membre actif de cette agence.")
         if existing_uid is None:
             pw_hash = hash_password(password)
             uid = f"usr-{uuid.uuid4().hex[:12]}"
