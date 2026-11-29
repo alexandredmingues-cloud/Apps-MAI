@@ -193,7 +193,7 @@ class _CrmScreenState extends State<CrmScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('CRM & Contacts'),
+        title: const Text('CRM & Contacts', overflow: TextOverflow.ellipsis),
         actions: <Widget>[
           IconButton(
             tooltip: 'Actualiser',
@@ -281,52 +281,51 @@ class _CrmScreenState extends State<CrmScreen> {
               ),
             ),
           ),
-          SizedBox(
-            height: 44,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: CrmContactFilter.all.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final filter = CrmContactFilter.all[index];
-                return ChoiceChip(
-                  label: Text(filter.label),
-                  selected: _filter == filter,
-                  onSelected: (_) {
-                    setState(() => _filter = filter);
-                    _load();
-                  },
-                );
-              },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: CrmContactFilter.all
+                  .map((filter) => ChoiceChip(
+                        label: Text(filter.label),
+                        selected: _filter == filter,
+                        onSelected: (_) {
+                          setState(() => _filter = filter);
+                          _load();
+                        },
+                      ))
+                  .toList(growable: false),
             ),
           ),
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<_CrmTab>(
-              segments: <ButtonSegment<_CrmTab>>[
-                ButtonSegment<_CrmTab>(
-                  value: _CrmTab.contacts,
-                  icon: const Icon(Icons.people_outline),
-                  label: Text('Contacts (${_contacts.length})'),
-                ),
-                ButtonSegment<_CrmTab>(
-                  value: _CrmTab.followUps,
-                  icon: const Icon(Icons.notifications_active_outlined),
-                  label: Text('Relances (${_followUps.length})'),
-                ),
-              ],
-              selected: <_CrmTab>{_tab},
-              onSelectionChanged: (selection) =>
-                  setState(() => _tab = selection.first),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedButton<_CrmTab>(
+                segments: <ButtonSegment<_CrmTab>>[
+                  ButtonSegment<_CrmTab>(
+                    value: _CrmTab.contacts,
+                    icon: const Icon(Icons.people_outline),
+                    label: Text('Contacts (${_contacts.length})'),
+                  ),
+                  ButtonSegment<_CrmTab>(
+                    value: _CrmTab.followUps,
+                    icon: const Icon(Icons.notifications_active_outlined),
+                    label: Text('Relances (${_followUps.length})'),
+                  ),
+                ],
+                selected: <_CrmTab>{_tab},
+                onSelectionChanged: (selection) =>
+                    setState(() => _tab = selection.first),
+              ),
             ),
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: _tab == _CrmTab.contacts
-                ? _buildContacts()
-                : _buildFollowUps(),
+            child:
+                _tab == _CrmTab.contacts ? _buildContacts() : _buildFollowUps(),
           ),
         ],
       );
@@ -339,8 +338,7 @@ class _CrmScreenState extends State<CrmScreen> {
       return ErrorView(message: _error!, onRetry: () => _load());
     }
     if (_contacts.isEmpty) {
-      final searching = _search.text.trim().isNotEmpty ||
-          _filter.role != null;
+      final searching = _search.text.trim().isNotEmpty || _filter.role != null;
       return EmptyView(
         icon: Icons.people_outline,
         title: searching ? 'Aucun contact trouvé' : 'Aucun contact',
@@ -431,6 +429,8 @@ class _ContactTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
+      onTap: onTap,
+      excludeSemantics: true,
       label: '${contact.fullName}. $subtitle',
       child: Card(
         color: selected ? theme.colorScheme.primaryContainer : null,
@@ -438,8 +438,8 @@ class _ContactTile extends StatelessWidget {
           leading: CircleAvatar(child: Text(initialsOf(contact.fullName))),
           title: Text(contact.fullName,
               maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(subtitle,
-              maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle:
+              Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
           trailing: const Icon(Icons.chevron_right),
           onTap: onTap,
         ),

@@ -47,7 +47,8 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = session.session;
     if (user == null) {
-      return const Scaffold(body: LoadingView(label: 'Ouverture de la session…'));
+      return const Scaffold(
+          body: LoadingView(label: 'Ouverture de la session…'));
     }
     final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
@@ -95,7 +96,7 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MON-AGENT'),
+        title: const Text('MON-AGENT', overflow: TextOverflow.ellipsis),
         actions: <Widget>[
           if (onRefreshSession != null)
             IconButton(
@@ -116,8 +117,7 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             children: <Widget>[
-              if (session.isOffline)
-                OfflineBanner(onRefresh: onRefreshSession),
+              if (session.isOffline) OfflineBanner(onRefresh: onRefreshSession),
               if (session.error != null)
                 MaterialBanner(
                   leading: const Icon(Icons.info_outline),
@@ -140,7 +140,8 @@ class HomeScreen extends StatelessWidget {
                           children: <Widget>[
                             CircleAvatar(
                               radius: 28,
-                              backgroundColor: brandColor.withValues(alpha: 0.12),
+                              backgroundColor:
+                                  brandColor.withValues(alpha: 0.12),
                               child: Text(
                                 initialsOf(user.effectiveDisplayName),
                                 style: const TextStyle(
@@ -168,14 +169,20 @@ class HomeScreen extends StatelessWidget {
                                   if (user.agencyName.isNotEmpty)
                                     Text(user.agencyName,
                                         style: theme.textTheme.bodyMedium),
+                                  if (session.isOffline) ...<Widget>[
+                                    const SizedBox(height: 6),
+                                    const Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Chip(
+                                        avatar: Icon(Icons.cloud_off_outlined,
+                                            size: 18),
+                                        label: Text('Hors ligne'),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
-                            if (session.isOffline)
-                              const Chip(
-                                avatar: Icon(Icons.cloud_off_outlined, size: 18),
-                                label: Text('Hors ligne'),
-                              ),
                           ],
                         ),
                       ),
@@ -260,8 +267,10 @@ class _ModuleCard extends StatelessWidget {
     final reason = module.unavailableReason;
     final enabled = module.enabled && module.onTap != null;
     return Semantics(
-      button: enabled,
+      button: true,
       enabled: enabled,
+      onTap: enabled ? module.onTap : null,
+      excludeSemantics: true,
       label: '${module.title}. ${module.detail}'
           '${enabled ? '' : '. ${reason ?? 'Indisponible'}'}',
       child: Card(
@@ -290,8 +299,7 @@ class _ModuleCard extends StatelessWidget {
                                 : theme.colorScheme.onSurfaceVariant,
                           )),
                       const SizedBox(height: 2),
-                      Text(module.detail,
-                          style: theme.textTheme.bodySmall),
+                      Text(module.detail, style: theme.textTheme.bodySmall),
                       if (!enabled && reason != null) ...<Widget>[
                         const SizedBox(height: 6),
                         Text(
@@ -340,7 +348,8 @@ class _SessionCard extends StatelessWidget {
             if (user.agencyName.isNotEmpty) Text('Agence : ${user.agencyName}'),
             Text('Permissions actives : ${user.permissions.length}'),
             if (expiry != null)
-              Text('Jeton valable jusqu’au ${formatIsoDateTime(expiry.toIso8601String())}'),
+              Text(
+                  'Jeton valable jusqu’au ${formatIsoDateTime(expiry.toIso8601String())}'),
             if (expiry == null)
               const Text('Expiration du jeton gérée par le serveur.'),
           ],

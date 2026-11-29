@@ -92,9 +92,13 @@ class SessionRepository {
         await signOut();
         return null;
       }
-      if (stored != null &&
-          (error.kind == ApiErrorKind.network ||
-              error.kind == ApiErrorKind.timeout)) {
+      // A backend outage must not erase a valid local session. Only an
+      // explicit auth rejection invalidates the stored token.
+      final transient = error.kind == ApiErrorKind.network ||
+          error.kind == ApiErrorKind.timeout ||
+          error.kind == ApiErrorKind.server ||
+          error.kind == ApiErrorKind.unexpected;
+      if (stored != null && transient) {
         final offline = Session.fromJson(<String, dynamic>{
           ...stored,
           'access_token': token,

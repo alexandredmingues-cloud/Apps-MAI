@@ -106,6 +106,25 @@ void main() {
       expect(unauthorizedCalls, 1);
       client.close();
     });
+
+    test('un 401 non authentifié ne déclenche pas la déconnexion globale',
+        () async {
+      var unauthorizedCalls = 0;
+      final client = ApiClient(
+        baseUrl: 'https://api.example.test',
+        client: MockClient((request) async =>
+            http.Response('{"detail":"Identifiants invalides"}', 401)),
+      )..onUnauthorized = () => unauthorizedCalls++;
+
+      await expectLater(
+        client.login(email: 'bad@example.test', password: 'bad-password'),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.message, 'message', 'Identifiants invalides')),
+      );
+      expect(unauthorizedCalls, 0);
+      client.close();
+    });
   });
 
   group('error mapping', () {
@@ -131,8 +150,14 @@ void main() {
         client: MockClient((request) async => http.Response(
               jsonEncode({
                 'detail': [
-                  {'loc': ['body', 'email'], 'msg': 'invalid email'},
-                  {'loc': ['body', 'password'], 'msg': 'too short'},
+                  {
+                    'loc': ['body', 'email'],
+                    'msg': 'invalid email'
+                  },
+                  {
+                    'loc': ['body', 'password'],
+                    'msg': 'too short'
+                  },
                 ],
               }),
               422,
@@ -210,8 +235,7 @@ void main() {
       client.close();
     });
 
-    test('POST sans body n’envoie pas de contenu ni de Content-Type',
-        () async {
+    test('POST sans body n’envoie pas de contenu ni de Content-Type', () async {
       late http.Request captured;
       final client = ApiClient(
         baseUrl: 'https://api.example.test',
@@ -262,8 +286,7 @@ void main() {
       )..accessToken = 'jwt';
 
       await expectLater(
-        client.postJson('/api/v1/crm/contacts',
-            body: const {'full_name': 'X'}),
+        client.postJson('/api/v1/crm/contacts', body: const {'full_name': 'X'}),
         throwsA(isA<ApiException>()),
       );
       expect(calls, 1);

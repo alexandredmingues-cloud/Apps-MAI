@@ -48,6 +48,11 @@ ThemeData buildAppTheme() {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    segmentedButtonTheme: const SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: WidgetStatePropertyAll<Size>(Size(0, 48)),
+      ),
+    ),
     chipTheme: base.chipTheme.copyWith(
       showCheckmark: false,
     ),

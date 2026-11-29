@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mon_agent_mobile/core/network/api_client.dart';
+import 'package:mon_agent_mobile/features/auth/data/session_repository.dart';
 import 'package:mon_agent_mobile/features/auth/data/session_store.dart';
 import 'package:mon_agent_mobile/features/auth/application/session_controller.dart';
 import 'package:mon_agent_mobile/features/auth/domain/session.dart';
@@ -98,8 +99,8 @@ void main() {
         profile: <String, dynamic>{'display_name': 'Local'},
       );
       final repository = memoryRepository(
-        MockClient((request) async =>
-            http.Response('{"detail":"expired"}', 401)),
+        MockClient(
+            (request) async => http.Response('{"detail":"expired"}', 401)),
         store: store,
       );
 
@@ -133,11 +134,107 @@ void main() {
       expect(session.accessToken, token);
     });
 
+    test('efface la session sur 403 explicite', () async {
+      final store = MemorySessionStore(
+        token: fakeJwt(
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+        ),
+        profile: <String, dynamic>{'display_name': 'Local'},
+      );
+      final repository = memoryRepository(
+        MockClient((request) async =>
+            http.Response('{"detail":"Compte désactivé"}', 403)),
+        store: store,
+      );
+
+      expect(await repository.restore(), isNull);
+      expect(await store.readToken(), isNull);
+    });
+
+    test('conserve la session hors ligne sur erreur serveur 500', () async {
+      final token = fakeJwt(
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      );
+      final store = MemorySessionStore(
+        token: token,
+        profile: <String, dynamic>{
+          'display_name': 'Profil Local',
+          'role': 'AGENT',
+          'permissions': <String>['crm:read'],
+        },
+      );
+      final repository = memoryRepository(
+        MockClient((request) async => http.Response('{"detail":"boom"}', 500)),
+        store: store,
+      );
+
+      final session = await repository.restore();
+
+      expect(session, isNotNull);
+      expect(session!.offline, isTrue);
+      expect(session.displayName, 'Profil Local');
+      expect(await store.readToken(), token);
+    });
+
+    test('conserve la session hors ligne sur timeout', () async {
+      final token = fakeJwt(
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      );
+      final store = MemorySessionStore(
+        token: token,
+        profile: <String, dynamic>{
+          'display_name': 'Profil Local',
+          'role': 'AGENT',
+        },
+      );
+      final api = ApiClient(
+        baseUrl: 'https://api.example.test',
+        timeout: const Duration(milliseconds: 5),
+        retries: 0,
+        client: MockClient((request) async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          return jsonResponse(<String, dynamic>{});
+        }),
+      );
+      final repository = SessionRepository(api: api, store: store);
+
+      final session = await repository.restore();
+
+      expect(session?.offline, isTrue);
+      expect(session?.displayName, 'Profil Local');
+    });
+
+    test('accepte un jeton valide proche de son expiration', () async {
+      final token = fakeJwt(
+        expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+      );
+      final store = MemorySessionStore(
+        token: token,
+        profile: <String, dynamic>{'display_name': 'Profil Local'},
+      );
+      final repository = memoryRepository(
+        MockClient((request) async => jsonResponse(<String, dynamic>{
+              'user_id': 'u1',
+              'role': 'AGENT',
+              'permissions': <String>['crm:read'],
+            })),
+        store: store,
+      );
+
+      final session = await repository.restore();
+
+      expect(session, isNotNull);
+      expect(session!.offline, isFalse);
+      expect(session.isExpired, isFalse);
+      expect(session.expiresAt, isNotNull);
+    });
+
     test('efface un jeton expiré sans appeler le serveur', () async {
       var calls = 0;
       final store = MemorySessionStore(
         token: fakeJwt(
-          expiresAt: DateTime.now().toUtc().subtract(const Duration(minutes: 1)),
+          expiresAt:
+              DateTime.now().toUtc().subtract(const Duration(minutes: 1)),
         ),
         profile: <String, dynamic>{'display_name': 'Local'},
       );
@@ -257,8 +354,8 @@ void main() {
           'Directeur d’agence');
       expect(const Session(accessToken: 'x', role: 'BUYER').roleLabel,
           'Acquéreur');
-      expect(const Session(accessToken: 'x', role: 'UNKNOWN').roleLabel,
-          'Compte');
+      expect(
+          const Session(accessToken: 'x', role: 'UNKNOWN').roleLabel, 'Compte');
     });
   });
 
@@ -291,6 +388,27 @@ void main() {
       expect(controller.isAuthenticated, isTrue);
       expect(controller.session?.role, 'DIRECTOR');
       expect(controller.session?.permissions, contains('team:manage'));
+    });
+
+    test('conserve la session hors ligne si le serveur tombe', () async {
+      final controller = SessionController(
+        repository: memoryRepository(
+          MockClient((request) async {
+            if (request.url.path == '/api/v1/auth/login') {
+              return jsonResponse(sessionPayload());
+            }
+            return http.Response('{"detail":"boom"}', 500);
+          }),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.signIn('agent@example.test', 'password-123');
+
+      await controller.refresh();
+
+      expect(controller.isAuthenticated, isTrue);
+      expect(controller.isOffline, isTrue);
+      expect(controller.session?.displayName, 'Alex Agent');
     });
 
     test('déconnecte si le jeton n’est plus valide', () async {

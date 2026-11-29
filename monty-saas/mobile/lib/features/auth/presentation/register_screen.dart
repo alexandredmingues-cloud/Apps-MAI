@@ -73,6 +73,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return null;
   }
 
+  Widget _countryField(bool busy) => DropdownButtonFormField<String>(
+        initialValue: _country,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Pays'),
+        items: const <DropdownMenuItem<String>>[
+          DropdownMenuItem(value: 'FR', child: Text('France')),
+          DropdownMenuItem(value: 'PT', child: Text('Portugal')),
+        ],
+        onChanged: busy
+            ? null
+            : (value) {
+                if (value != null) setState(() => _country = value);
+              },
+      );
+
+  Widget _clientRoleField(bool busy) => DropdownButtonFormField<String>(
+        initialValue: _clientRole,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Profil'),
+        items: const <DropdownMenuItem<String>>[
+          DropdownMenuItem(value: 'BUYER', child: Text('Acquéreur')),
+          DropdownMenuItem(value: 'SELLER', child: Text('Vendeur')),
+        ],
+        onChanged: busy
+            ? null
+            : (value) {
+                if (value != null) setState(() => _clientRole = value);
+              },
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -80,7 +110,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final error = widget.session.error;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Créer un compte'),
+        title: const Text('Créer un compte', overflow: TextOverflow.ellipsis),
         leading: widget.onLogin == null
             ? null
             : IconButton(
@@ -115,24 +145,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         'appliquées côté serveur après création.',
                       ),
                       const SizedBox(height: 16),
-                      SegmentedButton<RegisterMode>(
-                        segments: const <ButtonSegment<RegisterMode>>[
-                          ButtonSegment<RegisterMode>(
-                            value: RegisterMode.agency,
-                            icon: Icon(Icons.business_outlined),
-                            label: Text('Agence'),
-                          ),
-                          ButtonSegment<RegisterMode>(
-                            value: RegisterMode.client,
-                            icon: Icon(Icons.person_outline),
-                            label: Text('Client'),
-                          ),
-                        ],
-                        selected: <RegisterMode>{_mode},
-                        onSelectionChanged: busy
-                            ? null
-                            : (selection) =>
-                                setState(() => _mode = selection.first),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SegmentedButton<RegisterMode>(
+                          showSelectedIcon: false,
+                          segments: const <ButtonSegment<RegisterMode>>[
+                            ButtonSegment<RegisterMode>(
+                              value: RegisterMode.agency,
+                              icon: Icon(Icons.business_outlined),
+                              label: Text('Agence'),
+                            ),
+                            ButtonSegment<RegisterMode>(
+                              value: RegisterMode.client,
+                              icon: Icon(Icons.person_outline),
+                              label: Text('Client'),
+                            ),
+                          ],
+                          selected: <RegisterMode>{_mode},
+                          onSelectionChanged: busy
+                              ? null
+                              : (selection) =>
+                                  setState(() => _mode = selection.first),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       if (_mode == RegisterMode.agency) ...<Widget>[
@@ -144,10 +178,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             labelText: 'Nom de l’agence *',
                             prefixIcon: Icon(Icons.apartment_outlined),
                           ),
-                          validator: (value) =>
-                              (value?.trim().length ?? 0) < 2
-                                  ? 'Nom d’agence obligatoire.'
-                                  : null,
+                          validator: (value) => (value?.trim().length ?? 0) < 2
+                              ? 'Nom d’agence obligatoire.'
+                              : null,
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -170,10 +203,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           labelText: 'Nom affiché *',
                           prefixIcon: Icon(Icons.badge_outlined),
                         ),
-                        validator: (value) =>
-                            (value?.trim().length ?? 0) < 2
-                                ? 'Nom affiché obligatoire.'
-                                : null,
+                        validator: (value) => (value?.trim().length ?? 0) < 2
+                            ? 'Nom affiché obligatoire.'
+                            : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -197,57 +229,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _country,
-                              decoration: const InputDecoration(
-                                labelText: 'Pays',
-                              ),
-                              items: const <DropdownMenuItem<String>>[
-                                DropdownMenuItem(
-                                    value: 'FR', child: Text('France')),
-                                DropdownMenuItem(
-                                    value: 'PT', child: Text('Portugal')),
-                              ],
-                              onChanged: busy
-                                  ? null
-                                  : (value) {
-                                      if (value != null) {
-                                        setState(() => _country = value);
-                                      }
-                                    },
-                            ),
-                          ),
-                          if (_mode == RegisterMode.client) ...<Widget>[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _clientRole,
-                                decoration: const InputDecoration(
-                                  labelText: 'Profil',
-                                ),
-                                items: const <DropdownMenuItem<String>>[
-                                  DropdownMenuItem(
-                                      value: 'BUYER',
-                                      child: Text('Acquéreur')),
-                                  DropdownMenuItem(
-                                      value: 'SELLER',
-                                      child: Text('Vendeur')),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final country = _countryField(busy);
+                          final role = _mode == RegisterMode.client
+                              ? _clientRoleField(busy)
+                              : null;
+                          if (role == null || constraints.maxWidth < 420) {
+                            return Column(
+                              children: <Widget>[
+                                country,
+                                if (role != null) ...<Widget>[
+                                  const SizedBox(height: 12),
+                                  role,
                                 ],
-                                onChanged: busy
-                                    ? null
-                                    : (value) {
-                                        if (value != null) {
-                                          setState(() => _clientRole = value);
-                                        }
-                                      },
-                              ),
-                            ),
-                          ],
-                        ],
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(child: country),
+                              const SizedBox(width: 12),
+                              Expanded(child: role),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -309,11 +316,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       FilledButton(
                         onPressed: busy ? null : _submit,
                         child: busy
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2),
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('Création en cours…'),
+                                ],
                               )
                             : const Text('Créer mon compte'),
                       ),

@@ -18,8 +18,7 @@ SessionController controllerWith(
 Future<void> fillCommonFields(WidgetTester tester) async {
   await tester.enterText(
       find.widgetWithText(TextFormField, 'Nom affiché *'), 'Camille Martin');
-  await tester.enterText(
-      find.widgetWithText(TextFormField, 'Adresse e-mail *'),
+  await tester.enterText(find.widgetWithText(TextFormField, 'Adresse e-mail *'),
       'camille@example.test');
   await tester.enterText(
       find.widgetWithText(TextFormField, 'Mot de passe *'), 'password-123');
@@ -74,10 +73,8 @@ void main() {
 
     await tester.pumpWidget(wrapApp(RegisterScreen(session: controller)));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Nom de l’agence *'),
-        'Agence Test');
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Ville'), 'Lyon');
+        find.widgetWithText(TextFormField, 'Nom de l’agence *'), 'Agence Test');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Ville'), 'Lyon');
     await fillCommonFields(tester);
     await tester.ensureVisible(find.text('Créer mon compte'));
     await tester.tap(find.text('Créer mon compte'));
@@ -127,6 +124,35 @@ void main() {
     await tester.tap(find.text('Créer mon compte'));
     await tester.pump();
 
-    expect(find.text('Les mots de passe ne correspondent pas.'), findsOneWidget);
+    expect(
+        find.text('Les mots de passe ne correspondent pas.'), findsOneWidget);
+  });
+
+  testWidgets('reste utilisable sur petit écran avec texte agrandi',
+      (tester) async {
+    setSmallScreen(tester);
+    final controller = controllerWith(
+      (request) async => jsonResponse(<String, dynamic>{}),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(
+      RegisterScreen(session: controller),
+      textScaler: const TextScaler.linear(2),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expectMinTapTargets(tester, find.byType(SegmentedButton<RegisterMode>));
+
+    await tester.ensureVisible(find.text('Client'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Client'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Profil'), findsOneWidget);
+    expect(find.text('Pays'), findsOneWidget);
+    expectMinTapTargets(
+        tester, find.byType(DropdownButtonFormField<String>).first);
   });
 }

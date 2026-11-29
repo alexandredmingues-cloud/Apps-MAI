@@ -200,11 +200,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       FilledButton(
                         onPressed: busy ? null : _submit,
                         child: busy
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2),
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('Connexion en cours…'),
+                                ],
                               )
                             : const Text('Se connecter'),
                       ),

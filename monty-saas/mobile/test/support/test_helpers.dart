@@ -118,7 +118,12 @@ Future<SessionController> signedInController({
   return controller;
 }
 
-Widget wrapApp(Widget child, {ThemeData? theme}) => MaterialApp(
+Widget wrapApp(
+  Widget child, {
+  ThemeData? theme,
+  TextScaler? textScaler,
+}) =>
+    MaterialApp(
       theme: theme ?? buildAppTheme(),
       locale: const Locale('fr'),
       supportedLocales: const <Locale>[Locale('fr')],
@@ -127,6 +132,13 @@ Widget wrapApp(Widget child, {ThemeData? theme}) => MaterialApp(
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, app) {
+        final data = MediaQuery.of(context);
+        return MediaQuery(
+          data: data.copyWith(textScaler: textScaler ?? data.textScaler),
+          child: app ?? const SizedBox.shrink(),
+        );
+      },
       home: child,
     );
 
@@ -153,4 +165,37 @@ void setNarrowScreen(WidgetTester tester) {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// 320 x 640 logical pixels: the smallest phone size still common in the field.
+void setSmallScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(320, 640);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Fails with the offending widget when a tap target is smaller than [min].
+void expectMinTapTargets(
+  WidgetTester tester,
+  Finder finder, {
+  double min = 48,
+}) {
+  final elements = finder.evaluate().toList(growable: false);
+  expect(elements, isNotEmpty, reason: 'Aucune cible tactile trouvée.');
+  for (final element in elements) {
+    final rect = tester.getRect(
+      find.byElementPredicate((candidate) => candidate == element),
+    );
+    expect(
+      rect.width,
+      greaterThanOrEqualTo(min),
+      reason: 'Cible trop étroite: $rect',
+    );
+    expect(
+      rect.height,
+      greaterThanOrEqualTo(min),
+      reason: 'Cible trop basse: $rect',
+    );
+  }
 }

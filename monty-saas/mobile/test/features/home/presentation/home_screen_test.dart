@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -80,7 +82,9 @@ void main() {
     )));
     await tester.tap(find.byTooltip('Déconnexion'));
     await tester.pumpAndSettle();
-    expect(find.text('La session locale sera effacée sur cet appareil. Confirmer ?'),
+    expect(
+        find.text(
+            'La session locale sera effacée sur cet appareil. Confirmer ?'),
         findsOneWidget);
 
     await tester.tap(find.text('Se déconnecter'));
@@ -135,5 +139,45 @@ void main() {
 
     expect(find.text('Hors ligne'), findsWidgets);
     expect(find.textContaining('Mode hors connexion'), findsOneWidget);
+  });
+
+  testWidgets('petit écran et texte agrandi restent sans débordement',
+      (tester) async {
+    setSmallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(
+      HomeScreen(session: controller),
+      textScaler: const TextScaler.linear(2),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expectMinTapTargets(tester, find.byType(IconButton));
+  });
+
+  testWidgets('expose le module CRM et les actions avec des libellés clairs',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(HomeScreen(
+      session: controller,
+      onOpenCrm: () {},
+    )));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.bySemanticsLabel(RegExp('CRM & Contacts')),
+      findsOneWidget,
+    );
+    final logout = tester.semantics.find(find.byTooltip('Déconnexion'));
+    final data = logout.getSemanticsData();
+    expect(data.tooltip, 'Déconnexion');
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    handle.dispose();
+    expectMinTapTargets(tester, find.byTooltip('Déconnexion'));
   });
 }

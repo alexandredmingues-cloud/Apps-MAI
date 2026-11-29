@@ -24,7 +24,9 @@ class ContactDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Fiche contact')),
+        appBar: AppBar(
+          title: const Text('Fiche contact', overflow: TextOverflow.ellipsis),
+        ),
         body: ContactDetailView(
           session: session,
           repository: repository,
@@ -352,8 +354,7 @@ class _ContactDetailViewState extends State<ContactDetailView> {
               ),
               if (contact.isRetentionExpired)
                 const _InlineMessage(
-                  message:
-                      'La durée de conservation est dépassée : purge ou '
+                  message: 'La durée de conservation est dépassée : purge ou '
                       'anonymisation à traiter côté serveur.',
                 ),
               if (contact.isAnonymized)

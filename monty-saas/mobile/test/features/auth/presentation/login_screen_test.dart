@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import 'dart:convert';
 
@@ -91,8 +92,7 @@ void main() {
       session: controller,
       apiConfigured: true,
     )));
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Adresse e-mail'),
+    await tester.enterText(find.widgetWithText(TextFormField, 'Adresse e-mail'),
         'camille@test.fr');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Mot de passe'), 'password-123');
@@ -141,5 +141,68 @@ void main() {
     await tester.tap(find.byTooltip('Afficher le mot de passe'));
     await tester.pump();
     expect(find.byTooltip('Masquer le mot de passe'), findsOneWidget);
+  });
+
+  testWidgets('reste utilisable sur petit écran avec texte agrandi',
+      (tester) async {
+    setSmallScreen(tester);
+    final controller = controllerWith(
+      (request) async => jsonResponse(<String, dynamic>{}),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(
+      LoginScreen(session: controller, apiConfigured: true),
+      textScaler: const TextScaler.linear(2),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expectMinTapTargets(tester, find.byType(FilledButton));
+    expectMinTapTargets(tester, find.byTooltip('Afficher le mot de passe'));
+  });
+
+  testWidgets('expose les libellés sémantiques des actions', (tester) async {
+    final handle = tester.ensureSemantics();
+    final controller = controllerWith(
+      (request) async => jsonResponse(<String, dynamic>{}),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(
+      LoginScreen(session: controller, apiConfigured: true),
+    ));
+    await tester.pumpAndSettle();
+
+    final visibility = tester.semantics.find(
+      find.byTooltip('Afficher le mot de passe'),
+    );
+    final data = visibility.getSemanticsData();
+    expect(data.tooltip, 'Afficher le mot de passe');
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    handle.dispose();
+  });
+
+  testWidgets('annonce la connexion en cours', (tester) async {
+    final controller = controllerWith((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      return jsonResponse(sessionPayload());
+    });
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(wrapApp(LoginScreen(
+      session: controller,
+      apiConfigured: true,
+    )));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Adresse e-mail'), 'agent@test.fr');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mot de passe'), 'password-123');
+    await tester.tap(find.text('Se connecter'));
+    await tester.pump();
+
+    expect(find.text('Connexion en cours…'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Connexion en cours…'), findsNothing);
   });
 }

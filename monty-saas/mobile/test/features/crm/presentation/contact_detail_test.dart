@@ -41,8 +41,7 @@ Map<String, dynamic> contactJson() => <String, dynamic>{
     };
 
 void main() {
-  testWidgets('affiche la fiche complète et les notes privées',
-      (tester) async {
+  testWidgets('affiche la fiche complète et les notes privées', (tester) async {
     setTallScreen(tester);
     final controller = await signedInController();
     addTearDown(controller.dispose);
@@ -162,8 +161,7 @@ void main() {
 
     await tester.tap(find.text('Ajouter un échange'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Compte rendu *'),
+    await tester.enterText(find.widgetWithText(TextFormField, 'Compte rendu *'),
         'Appel de qualification');
     await tester.tap(find.text('Enregistrer'));
     await tester.pumpAndSettle();
@@ -202,7 +200,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('Votre rôle ne permet pas de consulter les notes privées.'),
+    expect(
+        find.text('Votre rôle ne permet pas de consulter les notes privées.'),
         findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Note privée'), findsNothing);
     expect(notesCalls, 0);
@@ -226,6 +225,67 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('introuvable'), findsOneWidget);
+    expect(find.text('Réessayer'), findsOneWidget);
+  });
+
+  testWidgets('petit écran et texte agrandi restent sans débordement',
+      (tester) async {
+    setSmallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        return jsonResponse(<String, dynamic>{
+          'contacts': [contactJson()],
+        });
+      }
+      if (request.url.path == '/api/v1/crm/contacts/c-1/private-notes') {
+        return jsonResponse(<String, dynamic>{'notes': <Object>[]});
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(wrapApp(
+      ContactDetailScreen(
+        session: controller,
+        repository: repository,
+        contactId: 'c-1',
+      ),
+      textScaler: const TextScaler.linear(2),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expectMinTapTargets(tester, find.byType(IconButton));
+  });
+
+  testWidgets('signale un 403 sur les notes privées', (tester) async {
+    setTallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        return jsonResponse(<String, dynamic>{
+          'contacts': [contactJson()],
+        });
+      }
+      if (request.url.path == '/api/v1/crm/contacts/c-1/private-notes') {
+        return http.Response('{"detail":"forbidden"}', 403);
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(wrapApp(ContactDetailScreen(
+      session: controller,
+      repository: repository,
+      contactId: 'c-1',
+    )));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Notes privées non autorisées pour votre rôle.'),
+      findsOneWidget,
+    );
     expect(find.text('Réessayer'), findsOneWidget);
   });
 }

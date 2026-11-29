@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mon_agent_mobile/core/network/api_client.dart';
+import 'package:mon_agent_mobile/features/auth/application/session_controller.dart';
+import 'package:mon_agent_mobile/features/auth/data/session_repository.dart';
+import 'package:mon_agent_mobile/features/auth/data/session_store.dart';
 import 'package:mon_agent_mobile/features/crm/data/crm_repository.dart';
 import 'package:mon_agent_mobile/features/crm/presentation/crm_screen.dart';
 
@@ -112,8 +115,7 @@ void main() {
     expect(roleFilter, 'BUYER');
   });
 
-  testWidgets('la recherche est temporisée avant appel réseau',
-      (tester) async {
+  testWidgets('la recherche est temporisée avant appel réseau', (tester) async {
     final controller = await signedInController();
     addTearDown(controller.dispose);
     String? query;
@@ -147,8 +149,8 @@ void main() {
       if (request.method == 'POST' &&
           request.url.path == '/api/v1/crm/contacts') {
         posted = jsonDecode(request.body) as Map<String, dynamic>;
-        return jsonResponse(contactJson(id: 'c-new', name: 'Nouveau Contact'),
-            201);
+        return jsonResponse(
+            contactJson(id: 'c-new', name: 'Nouveau Contact'), 201);
       }
       if (request.url.path == '/api/v1/crm/contacts') {
         return jsonResponse(<String, dynamic>{
@@ -259,7 +261,11 @@ void main() {
       if (request.url.path == '/api/v1/crm/contacts/c-1/private-notes') {
         return jsonResponse(<String, dynamic>{
           'notes': [
-            {'id': 'n-1', 'content': 'Note existante', 'created_at': '2026-11-01T09:00:00Z'},
+            {
+              'id': 'n-1',
+              'content': 'Note existante',
+              'created_at': '2026-11-01T09:00:00Z'
+            },
           ],
         });
       }
@@ -278,5 +284,76 @@ void main() {
 
     expect(find.text('Coordonnées'), findsOneWidget);
     expect(find.text('Note existante'), findsOneWidget);
+  });
+
+  testWidgets('affiche le bandeau hors ligne sans bloquer la liste',
+      (tester) async {
+    final store = MemorySessionStore(
+      token: fakeJwt(
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      ),
+      profile: <String, dynamic>{
+        'display_name': 'Profil Local',
+        'role': 'AGENT',
+        'permissions': agentPermissions,
+      },
+    );
+    final session = SessionController(
+      repository: SessionRepository(
+        api: ApiClient(
+          baseUrl: 'https://api.example.test',
+          client: MockClient(
+              (request) async => throw http.ClientException('offline')),
+          retries: 0,
+        ),
+        store: store,
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.restore();
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        return jsonResponse(<String, dynamic>{
+          'contacts': [contactJson()],
+        });
+      }
+      return jsonResponse(<String, dynamic>{'tasks': <Object>[]});
+    });
+
+    await tester.pumpWidget(wrapApp(CrmScreen(
+      session: session,
+      repository: repository,
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Mode hors connexion'), findsOneWidget);
+    expect(find.text('Camille Martin'), findsOneWidget);
+  });
+
+  testWidgets('petit écran et texte agrandi restent sans débordement',
+      (tester) async {
+    setSmallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        return jsonResponse(<String, dynamic>{
+          'contacts': [contactJson()],
+        });
+      }
+      return jsonResponse(<String, dynamic>{
+        'tasks': [taskJson()],
+      });
+    });
+
+    await tester.pumpWidget(wrapApp(
+      CrmScreen(session: controller, repository: repository),
+      textScaler: const TextScaler.linear(2),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expectMinTapTargets(tester, find.byType(IconButton));
+    expectMinTapTargets(tester, find.byType(ChoiceChip).first);
   });
 }
