@@ -3,7 +3,8 @@
 - Agent : FLUTTER (OpenHands, encadré par Manus)
 - Branche : `agent/flutter-multiplatform`
 - Date : 2026-11-29
-- Commit de code : `6ff50f6` (rapport ajouté dans le commit suivant)
+- Commit(s) de code : `6ff50f6` (socle), `c5b9c4e` (réseau/accessibilité)
+- Rapport : commit suivant
 - Base : PR #4 (`migration/flutter-multiplatform-2026-11`, head `b808623`) + charte `ce04563`
 - Périmètre modifié : `monty-saas/mobile/**` et `.github/workflows/flutter-multiplatform.yml` uniquement
 
@@ -39,6 +40,7 @@
  .../main/java/com/example/ui/auth/AuthScreen.kt    |  22 +-
  .../java/com/example/ExampleRobolectricTest.kt     |   2 +-
  docs/agent-reports/.gitkeep                        |   0
+ docs/agent-reports/FLUTTER.md                      | 285 +++++++++
  docs/agents/CHARTE_FLUTTER.md                      |  49 ++
  docs/agents/COORDINATION.md                        |  41 ++
  docs/agents/RAPPORT_PREUVES_TEMPLATE.md            |  38 ++
@@ -125,7 +127,7 @@
  monty-saas/mobile/lib/app/app_router.dart          | 278 +++++++++
  monty-saas/mobile/lib/app/app_routes.dart          |  39 ++
  monty-saas/mobile/lib/app/splash_screen.dart       |  34 ++
- monty-saas/mobile/lib/app/theme.dart               |  61 ++
+ monty-saas/mobile/lib/app/theme.dart               |  66 +++
  monty-saas/mobile/lib/app/url_strategy.dart        |   1 +
  monty-saas/mobile/lib/app/url_strategy_io.dart     |   1 +
  monty-saas/mobile/lib/app/url_strategy_web.dart    |   3 +
@@ -135,37 +137,37 @@
  monty-saas/mobile/lib/core/ui/responsive.dart      |  48 ++
  monty-saas/mobile/lib/core/ui/status_views.dart    | 140 +++++
  .../auth/application/session_controller.dart       | 159 +++++
- .../lib/features/auth/data/session_repository.dart | 143 +++++
+ .../lib/features/auth/data/session_repository.dart | 147 +++++
  .../lib/features/auth/data/session_store.dart      | 121 ++++
  .../mobile/lib/features/auth/domain/session.dart   | 139 +++++
- .../features/auth/presentation/login_screen.dart   | 234 ++++++++
- .../auth/presentation/register_screen.dart         | 337 +++++++++++
+ .../features/auth/presentation/login_screen.dart   | 241 ++++++++
+ .../auth/presentation/register_screen.dart         | 351 +++++++++++
  .../lib/features/crm/data/crm_repository.dart      | 125 ++++
  .../lib/features/crm/domain/crm_api_models.dart    | 199 +++++++
  .../mobile/lib/features/crm/domain/crm_models.dart | 363 ++++++++++++
- .../crm/presentation/contact_detail_screen.dart    | 639 +++++++++++++++++++++
+ .../crm/presentation/contact_detail_screen.dart    | 640 +++++++++++++++++++++
  .../lib/features/crm/presentation/crm_dialogs.dart | 410 +++++++++++++
  .../lib/features/crm/presentation/crm_screen.dart  | 532 +++++++++++++++++
- .../features/home/presentation/home_screen.dart    | 351 +++++++++++
+ .../features/home/presentation/home_screen.dart    | 360 ++++++++++++
  monty-saas/mobile/lib/main.dart                    |  25 +
  monty-saas/mobile/pubspec.lock                     | 503 ++++++++++++++++
  monty-saas/mobile/pubspec.yaml                     |  22 +
- monty-saas/mobile/test/api_client_test.dart        | 311 ++++++++++
+ monty-saas/mobile/test/api_client_test.dart        | 334 +++++++++++
  .../mobile/test/app/app_navigation_test.dart       | 164 ++++++
  monty-saas/mobile/test/app/app_router_test.dart    |  40 ++
  monty-saas/mobile/test/app/app_routes_test.dart    |  45 ++
  .../test/core/formatting/formatters_test.dart      |  32 ++
  .../mobile/test/core/ui/responsive_test.dart       |  19 +
- .../auth/presentation/login_screen_test.dart       | 145 +++++
- .../auth/presentation/register_screen_test.dart    | 132 +++++
- .../features/auth/session_repository_test.dart     | 317 ++++++++++
+ .../auth/presentation/login_screen_test.dart       | 208 +++++++
+ .../auth/presentation/register_screen_test.dart    | 158 +++++
+ .../features/auth/session_repository_test.dart     | 435 ++++++++++++++
  .../features/crm/data/crm_repository_test.dart     | 205 +++++++
  .../features/crm/domain/crm_api_models_test.dart   | 146 +++++
  .../test/features/crm/domain/crm_models_test.dart  |  77 +++
- .../crm/presentation/contact_detail_test.dart      | 231 ++++++++
- .../features/crm/presentation/crm_screen_test.dart | 282 +++++++++
- .../home/presentation/home_screen_test.dart        | 139 +++++
- monty-saas/mobile/test/support/test_helpers.dart   | 156 +++++
+ .../crm/presentation/contact_detail_test.dart      | 291 ++++++++++
+ .../features/crm/presentation/crm_screen_test.dart | 359 ++++++++++++
+ .../home/presentation/home_screen_test.dart        | 183 ++++++
+ monty-saas/mobile/test/support/test_helpers.dart   | 201 +++++++
  monty-saas/mobile/web/favicon.png                  | Bin 0 -> 917 bytes
  monty-saas/mobile/web/icons/Icon-192.png           | Bin 0 -> 5292 bytes
  monty-saas/mobile/web/icons/Icon-512.png           | Bin 0 -> 8252 bytes
@@ -173,7 +175,7 @@
  monty-saas/mobile/web/icons/Icon-maskable-512.png  | Bin 0 -> 20998 bytes
  monty-saas/mobile/web/index.html                   |  47 ++
  monty-saas/mobile/web/manifest.json                |  35 ++
- 139 files changed, 10806 insertions(+), 164 deletions(-)
+ 140 files changed, 11587 insertions(+), 164 deletions(-)
 ```
 
 Synthèse des apports de ce commit :
@@ -252,11 +254,11 @@ Contrôles d'intégrité :
 | Commande | Résultat | Nombre OK/KO |
 |---|---|---|
 | `flutter analyze` | OK | 0 erreur, 0 warning |
-| `flutter test --reporter expanded` | OK | **96 OK / 0 KO** |
+| `flutter test --reporter expanded` | OK | **112 OK / 0 KO** |
 | `flutter build web --release` | OK | artefact `build/web` |
 | `flutter build apk --debug` | OK | artefact `app-debug.apk` |
 
-Couverture des 96 tests :
+Couverture des 112 tests :
 
 - client API : contrats auth, mapping d'erreurs, retries, timeout, encodage des requêtes ;
 - session : persistance, restauration `/auth/me`, mode hors ligne, expiration JWT, refresh silencieux, 401 global ;
@@ -270,10 +272,11 @@ Couverture des 96 tests :
 - **iOS non compilé localement** : l'environnement est Linux sans Xcode. Le code iOS et les identifiants sont fournis, mais la compilation iOS doit être validée par le job macOS de la CI ou par Manus.
 - **WebAssembly non supporté** : `flutter_secure_storage_web` utilise `dart:js_util` ; le build Web release JS fonctionne, mais un build WASM échouerait. Avertissement non bloquant.
 - **APK release non signé pour la production** : le scaffolding Flutter utilise la clé debug pour `release`. Aucun keystore de production n'est fourni. Le build demandé est `--debug`.
-- **Fiche contact** : `contactById` s'appuie sur la liste `GET /api/v1/crm/contacts` car aucun endpoint `GET /contacts/<built-in function id>` n'est exposé côté backend. Coût acceptable pour un petit portefeuille, à remplacer si l'API ajoute une route dédiée.
+- **Fiche contact** : `contactById` s'appuie sur la liste `GET /api/v1/crm/contacts` car aucun endpoint `GET /contacts/{id}` n'est exposé côté backend. Coût acceptable pour un petit portefeuille, à remplacer si l'API ajoute une route dédiée.
 - **Hors ligne** : la session locale et le profil sont lisibles hors ligne, mais les mutations (création, notes, relances) ne sont pas mises en file d'attente.
 - **CI** : le workflow s'exécute sur PR et sur les branches `migration/...` et `agent/flutter-multiplatform`. Le wrapper Gradle est volontairement versionné malgré le `.gitignore` Flutter pour garantir un build reproductible sans `flutter create`.
 - **PR #4** : non modifiée, non fusionnée, non poussée. Aucune écriture sur `main`, aucun déploiement.
+
 
 ## 7. BLOCAGES POUR MANUS
 
@@ -283,3 +286,46 @@ Couverture des 96 tests :
   - valider le build iOS sur macOS (Xcode absent ici) ;
   - fournir un keystore et la configuration de signature pour un APK/AAB de release ;
   - confirmer si le fallback mémoire du stockage sécurisé sur origine Web non-HTTPS est acceptable, ou imposer HTTPS uniquement.
+
+## 8. Continuation — réseau/session et accessibilité (commit `c5b9c4e`)
+
+### 8.1 Corrections réseau/session
+
+- `SessionRepository.restore` conserve désormais le profil local en mode hors ligne sur **500/5xx**, **timeout** et erreur transitoire, au lieu de déconnecter l'utilisateur sur une panne backend. Seuls 401/403 invalident explicitement le jeton.
+- `SessionController.refresh` revalide `/auth/me` sans repasser par le splash et conserve la session hors ligne si le serveur tombe.
+- Les 401 non authentifiés (mauvais identifiants au login) ne déclenchent plus la déconnexion globale.
+- Les notes privées 403 affichent un message dédié et un bouton « Réessayer ».
+
+### 8.2 Corrections accessibilité/responsive
+
+- Filtres CRM passés d'une liste horizontale à hauteur fixe (44 px) à un `Wrap` : plus de clipping et cibles tactiles de 48 dp.
+- Onglets CRM et sélecteur agence/client rendus défilables horizontalement : plus de débordement à 320 px avec texte x2.
+- Champs Pays/Profil empilés sous 420 px et `DropdownButtonFormField` en `isExpanded` : correction d'un débordement RenderFlex de 41 px.
+- Bandeau « Hors ligne » déplacé sous l'identité pour rester lisible sur petit écran.
+- Titres d'AppBar en `TextOverflow.ellipsis` sous forte mise à l'échelle.
+- `SegmentedButton` garanti à 48 dp via le thème ; boutons de chargement login/inscription accompagnés d'un libellé texte (« Connexion en cours… »).
+- Cartes modules et contacts : sémantique explicite avec `onTap`, `excludeSemantics`, libellé complet et état sélectionné.
+
+### 8.3 Tests ajoutés (96 → 112)
+
+| Domaine | Nouveaux cas |
+|---|---|
+| API | 401 non authentifié sans callback global |
+| Session | 403 explicite, 500 hors ligne, timeout hors ligne, jeton proche expiration, refresh sur panne serveur |
+| CRM | bandeau hors ligne, petit écran 320 px + texte x2, cibles tactiles |
+| Contact | 403 notes privées, petit écran 320 px + texte x2 |
+| Auth | petit écran 320 px + texte x2, libellés sémantiques, annonce « Connexion en cours… » |
+| Accueil | petit écran 320 px + texte x2, sémantique module CRM et action Déconnexion |
+
+### 8.4 Preuves de la continuation
+
+```
+$ flutter analyze
+Analyzing mobile...
+No issues found! (ran in 3.9s)
+
+$ flutter test --reporter expanded
+00:17 +112: All tests passed!
+```
+
+Aucun rebuild APK/Web n'a été nécessaire : les changements de cette continuation sont uniquement Dart/UI/tests, sans modification native Android/iOS.
