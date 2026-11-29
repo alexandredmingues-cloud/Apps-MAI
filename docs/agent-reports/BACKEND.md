@@ -805,3 +805,12 @@ Tests ajoutés : `RlsSecretProvisioningTests` (4 : provisionnement, idempotence,
 absence de secret éphémère).
 
 Total après clôture : `Ran 272 tests, OK (skipped=2)`.
+
+### 13.9 CI (PR #24, commit `6f92d45`)
+
+| Check | Résultat |
+| --- | --- |
+| Backend FastAPI & Domain Tests | success |
+| Frontend Next.js Typecheck & Build | success |
+| Vercel Preview Comments | success |
+| Android Kotlin Compile & Unit Tests | in progress (sans rapport avec le backend) |
