@@ -3,13 +3,18 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import ensure_production_persistence, get_db_session_factory, get_settings, require_permission
+from app.api.v1.deps import (
+    ensure_production_persistence,
+    get_db_session_factory,
+    get_optional_tenant,
+    get_settings,
+    require_permission,
+)
 from app.core.config import Settings
 from app.core.rbac import MontyRole, Permission, TenantContext
-from app.core.security import decode_access_token
 from app.db.postgres_notaries_rnic_repository import PostgresNotariesRnicRepository
 from app.domain.notaries_service import NotaryBookService, search_french_notary_offices
 from app.domain.rnic_copro_service import (
@@ -23,20 +28,6 @@ notaries_rnic_router = APIRouter(tags=["Notaires de France & Copropriétés RNIC
 _notary_book = NotaryBookService()
 _rnic_access = RnicAccessService()
 
-
-def _resolve_optional_tenant(authorization: str | None, settings: Settings) -> TenantContext | None:
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    token = authorization.removeprefix("Bearer ").strip()
-    try:
-        payload = decode_access_token(token, settings.effective_jwt_secret)
-        return TenantContext(
-            user_id=str(payload["sub"]),
-            agency_id=str(payload["aid"]),
-            role=MontyRole(payload["role"]),
-        )
-    except Exception:
-        return None
 
 
 # ==============================================================================
@@ -254,13 +245,12 @@ async def download_notary_transmission_eml(
 
 @notaries_rnic_router.get("/rnic/access-status")
 async def get_rnic_access_status(
-    authorization: str | None = Header(default=None),
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     rnic_pass_token: str = Query(default="", max_length=128),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     ensure_production_persistence(sf, is_production=settings.is_production, service_name="RNIC")
-    ctx = _resolve_optional_tenant(authorization, settings)
     role = ctx.role if ctx else None
     free_for_role = is_rnic_free_for_role(role)
     has_paid_pass = False
@@ -293,12 +283,11 @@ async def search_rnic_coproprietes_endpoint(
     address_query: str = Query(default="", max_length=120),
     page_size: int = Query(default=12, ge=1, le=25),
     rnic_pass_token: str = Query(default="", max_length=128),
-    authorization: str | None = Header(default=None),
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     ensure_production_persistence(sf, is_production=settings.is_production, service_name="RNIC")
-    ctx = _resolve_optional_tenant(authorization, settings)
     role = ctx.role if ctx else None
     has_full = is_rnic_free_for_role(role)
     if not has_full:
