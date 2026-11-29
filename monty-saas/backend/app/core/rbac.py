@@ -39,6 +39,17 @@ class Permission(str, Enum):
     NEWS_ADMIN = "news:admin"
 
 
+# Hiérarchie d'autorité : un acteur ne peut jamais attribuer un rôle supérieur au sien.
+ROLE_AUTHORITY: dict[MontyRole, int] = {
+    MontyRole.SUPER_ADMIN: 100,
+    MontyRole.DIRECTOR: 80,
+    MontyRole.ADMIN: 60,
+    MontyRole.AGENT: 40,
+    MontyRole.ASSISTANT: 20,
+    MontyRole.BUYER: 10,
+    MontyRole.SELLER: 10,
+}
+
 ROLE_PERMISSIONS: dict[MontyRole, frozenset[Permission]] = {
     MontyRole.SUPER_ADMIN: frozenset(Permission),
     MontyRole.DIRECTOR: frozenset({
@@ -132,6 +143,14 @@ class TenantContext:
             return
         if not self.agency_id or self.agency_id != resource_agency_id:
             raise PermissionError("Isolation multi-agence : accès inter-agences interdit.")
+
+    def assert_can_grant_role(self, target_role: MontyRole) -> None:
+        if target_role == MontyRole.SUPER_ADMIN:
+            raise PermissionError("Impossible d'attribuer le rôle SUPER_ADMIN.")
+        if ROLE_AUTHORITY.get(target_role, 100) > ROLE_AUTHORITY.get(self.role, 0):
+            raise PermissionError(
+                f"Un {self.role.value} ne peut pas attribuer un rôle de niveau supérieur ({target_role.value})."
+            )
 
     def can_read_private_note(self, author_user_id: str, note_agency_id: str) -> bool:
         if self.role == MontyRole.SUPER_ADMIN:

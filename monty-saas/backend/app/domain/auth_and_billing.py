@@ -12,7 +12,7 @@ from app.core.security import (
     InputSanitizer,
     create_access_token,
     hash_password,
-    verify_password,
+    verify_password_or_dummy,
     verify_stripe_webhook_signature,
 )
 from app.domain.country_packs import CountryCode
@@ -277,9 +277,10 @@ class AuthService:
         clean_email = InputSanitizer.sanitize_text(email, 160).lower()
         uid = self._user_ids_by_email.get(clean_email)
         if not uid:
+            verify_password_or_dummy(password, None)
             raise ValueError("Identifiants invalides.")
         user = self._users_by_id[uid]
-        if not user.is_active or not verify_password(password, user.password_hash):
+        if not user.is_active or not verify_password_or_dummy(password, user.password_hash):
             raise ValueError("Identifiants invalides.")
 
         membership = next(
@@ -318,8 +319,7 @@ class AuthService:
         ttl_hours: int = 72,
     ) -> InviteRecord:
         ctx.require_permission(Permission.TEAM_MANAGE)
-        if role == MontyRole.SUPER_ADMIN:
-            raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        ctx.assert_can_grant_role(role)
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120)
         if "@" not in clean_email:

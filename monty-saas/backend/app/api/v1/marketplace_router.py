@@ -37,8 +37,8 @@ _market = MarketplaceService()
 _feeds_service = AuthorizedListingFeedsService(_market)
 
 
-def _listing_dto(item) -> dict:
-    return {
+def _listing_dto(item, *, include_internal: bool = False) -> dict:
+    dto = {
         "id": item.id,
         "country_code": item.country_code.value,
         "publisher_type": item.publisher_type.value,
@@ -59,7 +59,6 @@ def _listing_dto(item) -> dict:
         "latitude": item.latitude,
         "longitude": item.longitude,
         "moderation_status": item.moderation_status.value,
-        "moderation_note": item.moderation_note,
         "sale_timeline": {
             "status": item.sale_timeline.status,
             "low_days": item.sale_timeline.low_days,
@@ -83,6 +82,9 @@ def _listing_dto(item) -> dict:
         ),
         "published_at": item.published_at,
     }
+    if include_internal:
+        dto["moderation_note"] = item.moderation_note
+    return dto
 
 
 def _feed_dto(f) -> dict:
@@ -381,7 +383,7 @@ async def publish_marketplace_listing(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return _listing_dto(created)
+    return _listing_dto(created, include_internal=True)
 
 
 @marketplace_router.get("/moderation/pending")
@@ -393,7 +395,7 @@ async def list_pending_moderation_listings(
         items = await PostgresMarketplaceRepository(sf).list_pending_moderation(ctx)
     else:
         items = _market.list_pending_moderation(ctx)
-    return {"count": len(items), "listings": [_listing_dto(item) for item in items]}
+    return {"count": len(items), "listings": [_listing_dto(item, include_internal=True) for item in items]}
 
 
 class ModerationDecisionRequest(BaseModel):
@@ -427,7 +429,7 @@ async def moderate_marketplace_listing(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return _listing_dto(updated)
+    return _listing_dto(updated, include_internal=True)
 
 
 @marketplace_router.get("/feeds")

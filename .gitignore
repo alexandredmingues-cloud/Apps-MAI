@@ -23,6 +23,7 @@ monty-saas/backend/.env
 monty-saas/frontend/.env*
 monty-saas/frontend/.next/
 monty-saas/frontend/node_modules/
+monty-saas/frontend/tsconfig.tsbuildinfo
 __pycache__/
 *.py[cod]
 

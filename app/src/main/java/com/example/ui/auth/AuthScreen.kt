@@ -99,9 +99,7 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = googleServerClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -130,6 +128,19 @@ fun attemptAutoSignIn(
     }
 }
 
+/**
+ * `default_web_client_id` est généré par le plugin Google Services à partir de
+ * `google-services.json`, fichier absent du dépôt (et volontairement ignoré).
+ * La stratégie Gradle `MissingGoogleServicesStrategy.WARN` laisse donc la
+ * compilation se poursuivre, mais la référence `R.string.default_web_client_id`
+ * n'existe plus : le lookup par nom garde la dégradation gracieuse prévue.
+ */
+private fun googleServerClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
@@ -138,9 +149,7 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = googleServerClientId(context) ?: run {
         onAuthError("Configuration Google Sign-In manquante (default_web_client_id introuvable).")
         return
     }

@@ -51,6 +51,14 @@ class PostgresNotariesRnicRepository:
         async with tenant_db_session(self._sf, ctx) as session:
             yield session
 
+    @asynccontextmanager
+    async def _open_service_session(self):
+        """Session serveur : seule voie autorisée par la RLS de `rnic_access_passes` (émission/vérification de pass)."""
+        async with self._sf() as session:
+            async with session.begin():
+                await session.execute(self._text("SELECT set_config('app.current_role', 'SERVICE', true)"))
+                yield session
+
     @staticmethod
     def _row_to_notary(row: Any) -> AgencyNotaryContact:
         email = str(row.get("email") or "").lower()
@@ -366,7 +374,7 @@ class PostgresNotariesRnicRepository:
             except ValueError:
                 uid_val = ""
 
-        async with self._sf() as session:
+        async with self._open_service_session() as session:
             async with session.begin():
                 row = (
                     await session.execute(
@@ -377,7 +385,7 @@ class PostgresNotariesRnicRepository:
                             ) VALUES (
                               CAST(NULLIF(:uid, '') AS uuid), :email, :token, :sid, :amt, 'ACTIVE', :exp
                             )
-                            ON CONFLICT (stripe_session_id) DO UPDATE SET
+                            ON CONFLICT (stripe_session_id) WHERE stripe_session_id <> '' DO UPDATE SET
                               status = 'ACTIVE',
                               expires_at = EXCLUDED.expires_at
                             RETURNING id, user_id, buyer_email::text AS buyer_email, pass_token,
@@ -416,7 +424,7 @@ class PostgresNotariesRnicRepository:
         if not pass_token and not uid_val:
             return False
 
-        async with self._sf() as session:
+        async with self._open_service_session() as session:
             row = (
                 await session.execute(
                     self._text(
