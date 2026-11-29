@@ -10,7 +10,7 @@
 - Branche courante vérifiée : `agent/integration-orchestration`.
 - `origin/main` = `341a4816e8fde1bc9e481758b6adf59f0b288ddd` (14 commits, clone initialement superficiel puis désapprofondi).
 - Arbre de travail propre, aucun commit local sur `main`.
-- 49 branches distantes, dont 6 branches agent et 14 PR ouvertes.
+- 49 branches distantes, dont 6 branches agent et 14 PR ouvertes au moment de l'analyse (la PR #22 a ensuite été créée par INTEGRATION).
 - Cinq branches agent (`SECURITY`, `BACKEND`, `CRM-REAL-ESTATE`, `QA-PERFORMANCE`, `INTEGRATION`) ne contenaient qu'un commit documentaire.
 - `agent/flutter-multiplatform` contenait les 41 commits de PR #4 plus un commit documentaire ; son parent direct était `b808623`, head de PR #4.
 - Aucun rapport `docs/agent-reports/<AGENT>.md` n'était encore livré par les autres agents.
@@ -186,6 +186,17 @@ WARN  plusieurs révisions filles pour 0012_v3_orchestrator_and_seller_orders:
 RÉSULTAT : OK (2 avertissements, 0 échec bloquant)
 ```
 
+### 4.10 Ouverture de la PR en brouillon
+
+```
+$ POST /repos/alexandredmingues-cloud/Apps-MAI/pulls
+HTTP=201
+number=22 draft=True
+html_url=https://github.com/alexandredmingues-cloud/Apps-MAI/pull/22
+```
+
+Aucune fusion n'a été demandée ni effectuée.
+
 ## 5. Tests finaux
 
 | Commande | Résultat | Nombre OK/KO |
@@ -209,7 +220,9 @@ Aucune régression n'est introduite par cette branche : elle ne touche aucun fic
 - **Tests non exécutés localement** : Firestore, Next.js, Android, Flutter (outils absents). La CI de PR #4 est verte sur Flutter/Android/backend/frontend ; la CI générale ne se déclenche que sur `main`/`develop` ou PR vers ces branches.
 - **Périmètre** : INTEGRATION ne peut ni corriger ni fusionner les branches des autres agents ; toute correction de code doit être déléguée.
 
-## 7. PR candidate — titre et corps prêts
+## 7. PR candidate — PR #22 ouverte en brouillon
+
+La PR **#22** a été ouverte en brouillon : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/22
 
 **Titre** : `docs(integration): cartographie des branches, ordre d'intégration et modèle de PR`
 
@@ -220,7 +233,7 @@ Cette PR a été créée par un agent IA (OpenHands) pour le compte de l'agent I
 
 ## Résumé
 
-Cartographie les six branches agent et les 14 PR ouvertes, détecte les doublons et conflits, documente les dépendances de migrations Alembic, vérifie l'absence de régression de sécurité et propose un ordre d'intégration minimal. Prépare aussi le modèle de description de PR.
+Cartographie les six branches agent et les 14 PR ouvertes existantes, détecte les doublons et conflits, documente les dépendances de migrations Alembic, vérifie l'absence de régression de sécurité et propose un ordre d'intégration minimal. Prépare aussi le modèle de description de PR.
 
 ## Périmètre
 
@@ -271,4 +284,4 @@ Aucune fusion, aucun déploiement, aucune modification de `main` ni de PR #4.
 - [ ] **Blocage — PR #2** : base devenue obsolète (non-ancêtre du head) ; rebase requis avant toute fusion.
 - [ ] **Blocage — Quota Vercel** : les statuts de commit sont rouges par rate limit, pas par échec de code. Prévoir un re-run après 24 h ou désactiver le déploiement automatique des branches agent.
 - [ ] **Blocage — Tests locaux incomplets** : Flutter, Firestore, Next.js et Android ne peuvent pas être exécutés ici (SDK/Java/dépendances absents). QA-PERFORMANCE ou la CI doivent fournir la validation finale.
-- [ ] **Blocage — PR de cette branche** : `GITHUB_TOKEN` et `gh` ne sont pas disponibles dans la session (`gh auth status` non connecté). Le titre et le corps sont prêts ci-dessus ; Manus doit ouvrir la PR en brouillon ou fournir un jeton.
+- [x] **PR de cette branche** : PR **#22** ouverte en brouillon, sans fusion. Aucune action requise, sinon la revue et la décision de Manus.

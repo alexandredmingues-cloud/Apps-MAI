@@ -45,6 +45,8 @@ Faits marquants :
 
 ## 3. Cartographie des PR ouvertes
 
+Au moment de l'analyse, 14 PR étaient ouvertes. La PR **#22** a ensuite été ouverte en brouillon par INTEGRATION.
+
 | PR | État | Head | Base | Commits head/base | Dépendance constatée |
 |---|---|---|---|---|---|
 | #1 | ouverte | `audit/production-readiness-2026-11` | `main` | 12 | Autonome |
@@ -61,6 +63,7 @@ Faits marquants :
 | #19 | brouillon | `infra/free-tier-migration-assessment-2026-11` | `main` | 7 | Autonome |
 | #20 | brouillon | `feat/apk-storage-chain` | `main` | 10 | Autonome, ajoute migrations 0013/0014 |
 | #21 | brouillon | `security/firebase-role-resolution` | `main` | 11 | = #20 + 1 commit |
+| #22 | brouillon | `agent/integration-orchestration` | `main` | 3 | Documentaire, créée par INTEGRATION ; aucune fusion |
 
 PR fermées référencées dans les descriptions : **#18** (`hardening/rls-p0-fixes`, fermée non fusionnée le 2026-11-29T01:48Z) et **#3** (`fix/supabase-session-pooler`, fermée non fusionnée). Les branches correspondantes existent toujours et ne doivent pas être supprimées.
 
@@ -228,7 +231,7 @@ Phase 4 : #1 / #2 / #5 / #6 / #19 après rebase et validation
 
 | Branche | PR candidate | Décision |
 |---|---|---|
-| `agent/integration-orchestration` | « docs(integration): cartographie des branches, ordre d'intégration et modèle de PR » | **À ouvrir en brouillon** (titre/corps prêts dans `docs/agent-reports/INTEGRATION.md`) |
+| `agent/integration-orchestration` | « docs(integration): cartographie des branches, ordre d'intégration et modèle de PR » | **PR #22 ouverte en brouillon** (aucune fusion) |
 | `agent/security-rls-auth` | « docs(security): charte de mission et coordination » | Ouvrir après Phase 0, après rebase et retrait des doublons |
 | `agent/backend-api-storage` | « docs(backend): charte de mission et coordination » | Idem |
 | `agent/crm-real-estate` | « docs(crm): charte de mission et coordination » | Idem |
