@@ -86,6 +86,8 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install Android SDK packages
         run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
       # Le plugin Play Services génère R.string.default_web_client_id depuis
