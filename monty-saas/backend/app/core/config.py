@@ -68,6 +68,9 @@ class Settings:
     firebase_project_id: str = ""
     platform_admin_user_ids: tuple[str, ...] = ()
     local_llm_allow_private_hosts: bool = False
+    auth_rate_limit_enabled: bool = True
+    trust_proxy_headers: bool = False
+    max_apk_bytes: int = 96 * 1024 * 1024
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -159,4 +162,7 @@ def load_settings() -> Settings:
         firebase_project_id=os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
         platform_admin_user_ids=platform_admins,
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
+        auth_rate_limit_enabled=_parse_bool(os.environ.get("AUTH_RATE_LIMIT_ENABLED"), default=True),
+        trust_proxy_headers=_parse_bool(os.environ.get("TRUST_PROXY_HEADERS"), default=False),
+        max_apk_bytes=int(os.environ.get("MAX_APK_BYTES", str(96 * 1024 * 1024))),
     )

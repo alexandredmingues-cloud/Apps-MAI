@@ -49,6 +49,16 @@ def _release_dto(rel: MobileAppRelease, *, storage: ObjectStorageAdapter | None 
     return dto
 
 
+def _assert_apk_size(size: int, settings: Settings) -> None:
+    """Un corps non borné saturerait la mémoire du worker : plafond dur par requête."""
+    limit = int(settings.max_apk_bytes)
+    if size > limit:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"APK trop volumineux ({size} octets) : limite {limit} octets.",
+        )
+
+
 def _require_platform_release_admin(ctx: TenantContext, settings: Settings) -> None:
     """La distribution APK est globale : seuls les administrateurs plateforme listés peuvent la modifier."""
     if not is_platform_admin(ctx, settings):
@@ -145,9 +155,13 @@ async def admin_list_mobile_releases(
     }
 
 
+# Plafond dur côté schéma (96 Mio décodés -> ~128 M caractères base64).
+APK_BASE64_MAX_LENGTH = 134_217_728
+
+
 class UploadApkBase64Request(BaseModel):
     file_name: str = Field(min_length=5, max_length=180)
-    content_base64: str = Field(min_length=64)
+    content_base64: str = Field(min_length=64, max_length=APK_BASE64_MAX_LENGTH)
     version_name: str = Field(min_length=1, max_length=32)
     version_code: int = Field(ge=1, le=999999)
     package_id: str = Field(default="com.aistudio.montyimmo.kxmpzq", max_length=140)
@@ -165,10 +179,12 @@ async def admin_upload_mobile_apk(
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     _require_platform_release_admin(ctx, settings)
+    _assert_apk_size((len(body.content_base64) * 3) // 4, settings)
     try:
         raw_bytes = base64.b64decode(body.content_base64, validate=True)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Encodage base64 APK invalide.") from exc
+    _assert_apk_size(len(raw_bytes), settings)
 
     try:
         rel = mobile_releases_service.register_uploaded_apk(
@@ -215,7 +231,11 @@ async def admin_upload_mobile_apk_binary(
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     _require_platform_release_admin(ctx, settings)
+    declared_length = request.headers.get("content-length", "")
+    if declared_length.isdigit():
+        _assert_apk_size(int(declared_length), settings)
     raw_bytes = await request.body()
+    _assert_apk_size(len(raw_bytes), settings)
     try:
         rel = mobile_releases_service.register_uploaded_apk(
             ctx,

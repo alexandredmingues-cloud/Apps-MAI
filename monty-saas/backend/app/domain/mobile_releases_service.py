@@ -163,7 +163,7 @@ class MobileReleasesService:
         if not ctx.has_permission(Permission.PLATFORM_ADMIN):
             raise PermissionError("Seul un administrateur plateforme peut publier un APK mobile global.")
 
-        safe_name = pathlib.Path(file_name).name
+        safe_name = InputSanitizer.safe_file_name(file_name)
         if not safe_name.endswith(".apk"):
             safe_name = f"{safe_name}.apk"
         ok, err = validate_apk_bytes(raw_bytes, safe_name)

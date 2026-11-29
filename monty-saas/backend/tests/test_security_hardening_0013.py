@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -68,8 +69,9 @@ class FirebaseExchangeTests(unittest.IsolatedAsyncioTestCase):
         body = api_router_module.FirebaseExchangeRequest(
             id_token="a" * 32, preferred_role=role, agency_id=agency_id
         )
+        request = SimpleNamespace(client=SimpleNamespace(host="203.0.113.7"), headers={})
         with patch.object(api_router_module, "_verify_firebase_token_via_google", return_value=claims):
-            return await api_router_module.exchange_firebase_session(body, settings=_settings())
+            return await api_router_module.exchange_firebase_session(body, request, settings=_settings())
 
     async def test_staff_claim_does_not_crash_and_uses_claimed_agency(self) -> None:
         # Régression : `MontyRole.ADMIN_STAFF` n'existe pas -> AttributeError/500 avant correction.
@@ -418,3 +420,35 @@ class MigrationRlsCoverageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApkUploadGuardTests(unittest.TestCase):
+    """Un upload non borné saturait la mémoire du worker (corps complet bufferisé)."""
+
+    def test_size_guard_rejects_oversized_payload(self) -> None:
+        from app.api.v1 import mobile_releases_router as apk_module
+
+        import dataclasses
+
+        settings = dataclasses.replace(_settings(), max_apk_bytes=1024)
+        apk_module._assert_apk_size(1024, settings)  # limite exacte acceptée
+        with self.assertRaises(HTTPException) as raised:
+            apk_module._assert_apk_size(1025, settings)
+        self.assertEqual(raised.exception.status_code, 413)
+
+    def test_base64_field_is_bounded(self) -> None:
+        from app.api.v1 import mobile_releases_router as apk_module
+
+        metadata = apk_module.UploadApkBase64Request.model_fields["content_base64"].metadata
+        limits = {getattr(item, "max_length", None) for item in metadata if hasattr(item, "max_length")}
+        self.assertEqual(limits, {apk_module.APK_BASE64_MAX_LENGTH})
+
+    def test_apk_file_name_is_sanitized(self) -> None:
+        from app.domain.mobile_releases_service import MobileReleasesService
+
+        self.assertEqual(
+            InputSanitizer.safe_file_name("C:\\temp\\monty apk final.apk"),
+            "monty_apk_final.apk",
+        )
+        self.assertNotIn("..", InputSanitizer.safe_file_name("../../monty.apk"))
+        self.assertIsNotNone(MobileReleasesService)

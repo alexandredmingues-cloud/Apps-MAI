@@ -9,13 +9,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
 from app.api.v1.billing_router import billing_router
 from app.api.v1.crm_router import crm_router
 from app.api.v1.deps import (
+    enforce_auth_rate_limit,
     get_current_tenant,
     get_db_session_factory,
     get_settings,
@@ -217,9 +218,11 @@ class RegisterAgencyRequest(BaseModel):
 @router.post("/auth/register", response_model=SessionResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
 async def register_agency_account(
     body: RegisterAgencyRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "register", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_agency_director(
@@ -271,9 +274,11 @@ class RegisterClientRequest(BaseModel):
 )
 async def register_client_account(
     body: RegisterClientRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "register", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_client_account(
@@ -315,9 +320,11 @@ class LoginRequest(BaseModel):
 @router.post("/auth/login", response_model=SessionResponse, tags=["Auth"])
 async def login_account(
     body: LoginRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "login", body.email)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).login(
@@ -394,9 +401,11 @@ class ClaimInviteRequest(BaseModel):
 @router.post("/team/invites/claim", response_model=SessionResponse, tags=["Équipe & Invitations"])
 async def claim_team_invite(
     body: ClaimInviteRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(request, settings, "invite_claim", body.invite_code)
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).claim_invite(
@@ -499,9 +508,11 @@ def _verify_firebase_token_via_google(
 @router.post("/auth/firebase-exchange", response_model=SessionResponse, tags=["Auth"])
 async def exchange_firebase_session(
     body: FirebaseExchangeRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
 ) -> SessionResponse:
     """Échange un Firebase ID Token vérifié contre un JWT SaaS Monty (convergence Mobile <-> SaaS)."""
+    enforce_auth_rate_limit(request, settings, "firebase_exchange")
     try:
         claims = _verify_firebase_token_via_google(body.id_token, settings=settings)
     except Exception as exc:

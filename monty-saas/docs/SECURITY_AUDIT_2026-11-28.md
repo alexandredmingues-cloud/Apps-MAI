@@ -19,8 +19,11 @@ Chaque constat ci-dessous est accompagné de la preuve d'exécution (commande + 
 | 5 | P2 | 2 tests CI rouges en permanence (APK de release absent de l'arbre de travail) | Tests conditionnés à l'artefact |
 | 6 | P2 | `postcss` ≤ 8.5.22 embarqué par Next.js : 4 avis (XSS stringify, lecture arbitraire de `.map`) | Corrigé (`overrides`), `npm audit` = 0 |
 | 7 | P2 | `pytest-asyncio` 1.5 sans `asyncio_default_fixture_loop_scope` (rupture annoncée) | Configuré |
-| 8 | P3 | `put_bytes` retombe silencieusement sur le disque local si l'upload distant échoue | Documenté |
-| 9 | P3 | `monty-saas/frontend/tsconfig.tsbuildinfo` versionné (bruit de diff à chaque `tsc`) | Documenté |
+| 8 | P1 | Aucune limitation de débit sur `login` / `register*` / `invite claim` / `firebase-exchange` (bourrage d'identifiants) | Corrigé + tests |
+| 9 | P2 | Corps d'upload APK non borné (`content_base64` sans `max_length`, `request.body()` complet) | Corrigé + tests |
+| 10 | P3 | Nom d'APK assaini via `Path().name` : `C:\x\a.apk` conservé tel quel sous Linux | Corrigé |
+| 11 | P3 | `put_bytes` retombe silencieusement sur le disque local si l'upload distant échoue | Documenté |
+| 12 | P3 | `monty-saas/frontend/tsconfig.tsbuildinfo` versionné (bruit de diff à chaque `tsc`) | Documenté |
 
 ---
 
@@ -150,6 +153,52 @@ le comportement avant la prochaine montée majeure du plugin.
 
 ---
 
+## 6 bis. P1 — Aucune protection anti-brute-force sur l'authentification
+
+**Constat.** `POST /auth/login`, `/auth/register`, `/auth/register-client`,
+`/team/invites/claim` et `/auth/firebase-exchange` sont non authentifiés et n'étaient
+soumis à aucun limiteur. `get_current_tenant()` protège les routes authentifiées
+(120 req/min/utilisateur) mais rien ne bornait les tentatives de mot de passe :
+bourrage d'identifiants illimité, énumération de comptes par le message d'erreur,
+création massive de comptes, coût PBKDF2 comme levier de déni de service.
+
+**Correction** (`app/api/v1/deps.py` + `app/api/v1/router.py`).
+`enforce_auth_rate_limit()` s'appuie sur le limiteur à fenêtre glissante déjà
+distribué (Redis, dégradation mémoire) :
+
+| Portée | Limite IP | Limite compte |
+|--------|-----------|---------------|
+| `login` | 30 / min | 5 / 5 min |
+| `register` | 10 / h | 5 / h |
+| `invite_claim` | 10 / 5 min | 5 / 5 min |
+| `firebase_exchange` | 30 / min | — |
+
+Le compte n'apparaît jamais en clair dans la clé Redis (`sha256[:32]`). La réponse
+429 porte un en-tête `Retry-After`. L'IP provient de `request.client.host` ;
+`X-Forwarded-For` n'est pris en compte que si `TRUST_PROXY_HEADERS=true`, afin
+d'éviter un contournement par en-tête forgé. Interrupteurs : `AUTH_RATE_LIMIT_ENABLED`
+(coupure d'urgence) et `TRUST_PROXY_HEADERS`.
+
+**Preuve** (`tests/test_auth_throttling.py`, 8 tests) : blocage à la 6ᵉ tentative sur
+un compte, non-blocage des autres comptes, réouverture après la fenêtre, plafond IP
+anti-aspersion, `X-Forwarded-For` ignoré sans proxy déclaré, coupure d'urgence,
+absence d'e-mail en clair dans la clé, et 429 réel renvoyé par `login_account`.
+
+---
+
+## 6 ter. P2 — Upload APK non borné
+
+`content_base64` n'avait pas de `max_length` et `upload-binary` lisait `request.body()`
+entier en mémoire sans plafond : un administrateur plateforme (ou un jeton volé)
+pouvait saturer un worker avec un corps de plusieurs Go.
+
+**Correction.** `max_length` au schéma (≈ 96 Mio décodés), contrôle pré-décodage sur la
+longueur base64, contrôle post-décodage, et rejet 413 sur `Content-Length` avant
+lecture du corps. Plafond configurable par `MAX_APK_BYTES` (défaut 96 Mio). Le nom
+d'APK passe désormais par `safe_file_name()` (`C:\temp\x.apk` → `x.apk`).
+
+---
+
 ## 7. Risques résiduels (non corrigés, documentés)
 
 1. `ObjectStorageAdapter.put_bytes()` retombe sur le disque local si Supabase/S3 échoue, sans distinguer
@@ -170,10 +219,10 @@ le comportement avant la prochaine montée majeure du plugin.
 
 ```
 $ python -m pytest -q
-117 passed, 3 skipped
+128 passed, 4 skipped
 
 $ ENVIRONMENT=development ENABLE_DEV_AUTH=true python -m unittest discover -s tests
-Ran 120 tests ... OK (skipped=3)
+Ran 132 tests ... OK (skipped=4)
 
 $ python -m compileall -q app tests
 (ok)
@@ -199,8 +248,10 @@ donnée CRM), contexte non-UUID en *fail-closed*, titularité des pass RNIC et d
 ## 9. Collaboration
 
 - Branche dédiée `hardening/rls-p0-fixes`, aucun commit sur `main`, aucune PR ouverte ni fusionnée.
-- Fichiers touchés par ce cycle : `alembic/env.py`, `app/core/{security,storage}.py`,
-  `app/api/v1/price_index_router.py`, `app/domain/interconnections_service.py`,
-  `app/db/postgres_interconnections_repository.py`, `tests/*`, `pytest.ini`, `monty-saas/frontend/package*.json`.
+- Fichiers touchés par ce cycle : `alembic/env.py`, `app/core/{config,security,storage}.py`,
+  `app/api/v1/{deps,router,price_index_router,mobile_releases_router,billing_router,marketplace_router}.py`,
+  `app/domain/{interconnections_service,mobile_releases_service,auth_and_billing}.py`,
+  `app/db/postgres_*.py`, `tests/*`, `pytest.ini`, `alembic/versions/0013_*`,
+  `scripts/verify_rls_postgres.sql`, `monty-saas/frontend/package*.json`.
 - Conflits potentiels avec un travail parallèle : `alembic/env.py` et `app/core/security.py` sont des points
   de passage fréquents ; à rebaser en premier en cas de divergence.
