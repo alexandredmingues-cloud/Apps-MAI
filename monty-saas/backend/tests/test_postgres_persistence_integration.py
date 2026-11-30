@@ -22,8 +22,9 @@ from app.db.session import normalize_async_pg_url, tenant_db_session  # noqa: E4
 
 _TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
 _TEST_RLS_SECRET = "monty-persistence-test-rls-secret-0123456789abcdef"
+_TEST_JWT_SECRET = "monty-persistence-test-jwt-secret-0123456789abcdef"
 os.environ.setdefault("RLS_CONTEXT_SECRET", _TEST_RLS_SECRET)
-os.environ.setdefault("JWT_SECRET", "monty-persistence-test-jwt-secret-0123456789abcdef")
+os.environ.setdefault("JWT_SECRET", _TEST_JWT_SECRET)
 
 
 def _sync_url() -> str:
@@ -43,6 +44,10 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
 
     @classmethod
     def setUpClass(cls) -> None:
+        # unittest may import the migration tests first; their secrets differ.
+        # Force the API-side secret to match the one provisioned in PostgreSQL.
+        os.environ["RLS_CONTEXT_SECRET"] = _TEST_RLS_SECRET
+        os.environ["JWT_SECRET"] = _TEST_JWT_SECRET
         env = {**os.environ, "DATABASE_URL_SYNC": _sync_url(), "PYTHONPATH": str(BACKEND_DIR)}
         result = subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
