@@ -69,7 +69,7 @@ Arguments d'instrumentation (absents ⇒ test **ignoré explicitement**, jamais 
   d'auth réelle utilise donc un compte Email/Password de test.
 - Sans `google-services.json` réel et sans compte de test, les tests instrumentés d'auth sont
   ignorés. Ils ne doivent pas être présentés comme exécutés.
-- L'environnement de la mission ne dispose pas de `/dev/kvm` : aucun émulateur n'a pu démarrer.
-  Les tests instrumentés ont été **compilés et empaquetés** (`assembleDebugAndroidTest`), pas
-  exécutés. L'exécution réelle est déléguée au workflow `android-instrumented.yml` (runner KVM)
-  ou à un appareil physique.
+- L'environnement **local** de la mission ne dispose pas de `/dev/kvm` : aucun émulateur n'y a
+  démarré. En revanche, le workflow `android-instrumented.yml` a réellement exécuté les tests sur
+  l'émulateur GitHub Actions (API 34) : 5 tests, 2 passés, 3 ignorés (config Firebase/identifiants
+  absents), et le smoke test install/lancement est passé.
