@@ -44,8 +44,8 @@ jobs:
       - name: Install & verify frontend
         run: |
           npm ci
+          npm run lint
           npm run typecheck
-          npm run lint || true
           NODE_ENV=production npm run build
 
   android-kotlin:

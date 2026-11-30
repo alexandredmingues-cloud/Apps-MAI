@@ -77,6 +77,7 @@ class HealthResponse(BaseModel):
     database_reachable: bool | None = None
     database_latency_ms: float | None = None
     storage_mode: str
+    rls_enforced: bool | None = None
     dev_auth_enabled: bool
     redis_configured: bool
     redis_reachable: bool | None = None
@@ -93,15 +94,32 @@ async def health_check(
 ) -> HealthResponse:
     db_reachable: bool | None = None
     db_latency_ms: float | None = None
+    rls_enforced: bool | None = None
     redis_reachable: bool | None = None
     redis_latency_ms: float | None = None
     overall_status = "ok"
+
+    if sf is None and settings.is_production:
+        # Sans PostgreSQL en production, tous les domaines basculent en mémoire (données non persistées).
+        overall_status = "degraded"
 
     if sf is not None:
         t0 = time.perf_counter()
         try:
             async with sf() as session:
                 await session.execute(text("SELECT 1"))
+                # Un rôle superuser ou BYPASSRLS contourne toutes les politiques RLS :
+                # l'isolation multi-agence ne tient alors que par les filtres applicatifs.
+                rls_enforced = bool(
+                    (
+                        await session.execute(
+                            text(
+                                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                                "WHERE rolname = current_user"
+                            )
+                        )
+                    ).scalar()
+                )
             db_reachable = True
             db_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         except Exception:
@@ -144,6 +162,7 @@ async def health_check(
         database_reachable=db_reachable,
         database_latency_ms=db_latency_ms,
         storage_mode="postgresql_rls" if settings.database_url else "in_memory_fallback",
+        rls_enforced=rls_enforced,
         dev_auth_enabled=settings.can_issue_dev_session,
         redis_configured=bool(settings.redis_url),
         redis_reachable=redis_reachable,

@@ -1,0 +1,104 @@
+"""Garde-fous : les requêtes PostgreSQL du CRM doivent filtrer explicitement sur l'agence.
+
+La RLS ne protège que si le rôle applicatif n'est ni superuser ni BYPASSRLS. Ces tests
+vérifient que le filtre applicatif reste présent, indépendamment de la base.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+import sys
+import unittest
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.rbac import MontyRole, TenantContext  # noqa: E402
+from app.db import postgres_repositories as repo_module  # noqa: E402
+from app.db.postgres_repositories import PostgresCrmRepository  # noqa: E402
+
+AGENCY_A = "11111111-1111-1111-1111-111111111111"
+
+
+class _CapturingResult:
+    def __init__(self, rows: list[dict] | None = None) -> None:
+        self._rows = rows or []
+
+    def mappings(self) -> "_CapturingResult":
+        return self
+
+    def all(self) -> list:
+        return list(self._rows)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+    def one(self):
+        return self._rows[0]
+
+    def scalars(self) -> "_CapturingResult":
+        return self
+
+    def scalar(self):
+        return self._rows[0] if self._rows else None
+
+
+class _CapturingSession:
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, dict]] = []
+
+    async def execute(self, statement, params=None) -> _CapturingResult:
+        sql = str(getattr(statement, "text", statement))
+        self.statements.append((sql, dict(params or {})))
+        return _CapturingResult()
+
+
+class _FakeFactory:
+    def __init__(self, session: _CapturingSession) -> None:
+        self._session = session
+
+    def __call__(self):
+        session = self._session
+
+        @asynccontextmanager
+        async def _ctx():
+            yield session
+
+        return _ctx()
+
+
+class PostgresTenantFilterTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.session = _CapturingSession()
+        self.ctx = TenantContext(user_id="usr-1", agency_id=AGENCY_A, role=MontyRole.DIRECTOR)
+        self.repo = PostgresCrmRepository(_FakeFactory(self.session))
+        self._original = repo_module.tenant_db_session
+        repo_module.tenant_db_session = self._fake_tenant_session
+
+    def tearDown(self) -> None:
+        repo_module.tenant_db_session = self._original
+
+    @asynccontextmanager
+    async def _fake_tenant_session(self, _sf, _ctx):
+        yield self.session
+
+    async def test_list_contacts_filters_on_agency(self) -> None:
+        await self.repo.list_contacts(self.ctx)
+        sql, params = self.session.statements[-1]
+        self.assertIn("agency_id = CAST(:tenant_agency_id AS uuid)", sql)
+        self.assertEqual(params["tenant_agency_id"], AGENCY_A)
+
+    async def test_private_notes_require_contact_in_tenant(self) -> None:
+        with self.assertRaises(PermissionError):
+            await self.repo.list_private_notes(
+                self.ctx, contact_id="22222222-2222-2222-2222-222222222222"
+            )
+        contact_sql, params = self.session.statements[0]
+        self.assertIn("AND agency_id = CAST(:aid AS uuid)", contact_sql)
+        self.assertEqual(params["aid"], AGENCY_A)
+
+
+if __name__ == "__main__":
+    unittest.main()

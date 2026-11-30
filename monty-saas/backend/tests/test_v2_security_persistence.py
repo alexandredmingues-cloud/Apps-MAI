@@ -257,6 +257,15 @@ class V2StripeBillingAndWorkersTests(unittest.TestCase):
             country_code=CountryCode.FR,
             retention_until=(date.today() - timedelta(days=3)).isoformat(),
         )
+        crm.create_contact(
+            director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=420000,
+        )
         csv_text = (
             "nom;email;telephone;ville;budget;role;pays\n"
             "Sofia Costa;sofia@exemplo.pt;+351910001122;Lisboa;410000;BUYER;PT\n"

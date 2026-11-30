@@ -30,58 +30,8 @@ import type {
 
 type PipelineTab = "properties" | "matching" | "visits" | "transactions";
 
-const SAMPLE_PROPERTIES: PortfolioProperty[] = [
-  {
-    id: "prop-lyon-t3",
-    title: "T3 Lumineux Terrasse Part-Dieu",
-    sector: "Lyon 3e Part-Dieu",
-    property_type: "Appartement",
-    price: 418000,
-    surface: 78,
-    bedrooms: 2,
-    dpe: "B",
-    mandate: "EXCLUSIF",
-    docs_ratio: 0.85,
-  },
-  {
-    id: "prop-montpellier-maison",
-    title: "Maison Contemporaine Jardin Beaux-Arts",
-    sector: "Montpellier Beaux-Arts",
-    property_type: "Maison",
-    price: 595000,
-    surface: 132,
-    bedrooms: 4,
-    dpe: "C",
-    mandate: "EXCLUSIF",
-    docs_ratio: 0.72,
-  },
-];
-
-const SAMPLE_VISITS: PortfolioVisit[] = [
-  {
-    id: "vis-1",
-    property_id: "prop-lyon-t3",
-    property_title: "T3 Lumineux Terrasse Part-Dieu",
-    buyer_name: "Camille Laurent",
-    date_label: "Jeudi 17h30",
-    status: "PLANIFIEE",
-    feedback: "Financement HCSF vérifié à 31,4 %.",
-  },
-];
-
-const SAMPLE_TRANSACTIONS: PortfolioTransaction[] = [
-  {
-    id: "tx-1",
-    property_id: "prop-montpellier-maison",
-    property_title: "Maison Contemporaine Jardin Beaux-Arts",
-    buyer_name: "Marc & Claire V.",
-    offer_euro: 582000,
-    stage: "COMPROMIS",
-    notary_target_date: "2026-12-20",
-  },
-];
-
-const SAMPLE_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
+// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques) : jamais présenté comme une donnée DVF réelle.
+const DEMO_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
   mutation_id: `dvf-2025-${idx + 1}`,
   date_mutation: `2025-0${(idx % 9) + 1}-14`,
   year: 2025,
@@ -98,8 +48,9 @@ export function PortfolioMatchingPipelinePanel({
 }) {
   const [tab, setTab] = useState<PipelineTab>(initialTab);
   const [storageMode, setStorageMode] = useState<"api" | "local">("local");
-  const [properties, setProperties] = useState<PortfolioProperty[]>(SAMPLE_PROPERTIES);
-  const [selectedPropId, setSelectedPropId] = useState<string>(SAMPLE_PROPERTIES[0].id);
+  const [persistence, setPersistence] = useState<"postgresql" | "memory" | "unknown">("unknown");
+  const [properties, setProperties] = useState<PortfolioProperty[]>([]);
+  const [selectedPropId, setSelectedPropId] = useState<string>("");
 
   // Création nouveau bien
   const [showAddProperty, setShowAddProperty] = useState(false);
@@ -124,11 +75,11 @@ export function PortfolioMatchingPipelinePanel({
   const [matchResult, setMatchResult] = useState<MatchingCalculationResult | null>(null);
 
   // Visites & Transactions
-  const [visits, setVisits] = useState<PortfolioVisit[]>(SAMPLE_VISITS);
+  const [visits, setVisits] = useState<PortfolioVisit[]>([]);
   const [newVisitBuyer, setNewVisitBuyer] = useState("");
   const [newVisitDate, setNewVisitDate] = useState("");
 
-  const [transactions, setTransactions] = useState<PortfolioTransaction[]>(SAMPLE_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<PortfolioTransaction[]>([]);
   const [showAddTx, setShowAddTx] = useState(false);
   const [newTxBuyer, setNewTxBuyer] = useState("");
   const [newTxOffer, setNewTxOffer] = useState(390000);
@@ -164,6 +115,14 @@ export function PortfolioMatchingPipelinePanel({
       setTransactions(tRes.transactions);
       setAgendaItems(agRes.items);
       setStorageMode("api");
+      const health = await montyApi.health().catch(() => null);
+      setPersistence(
+        health?.storage_mode === "postgresql_rls"
+          ? "postgresql"
+          : health?.storage_mode === "in_memory_fallback"
+            ? "memory"
+            : "unknown",
+      );
     } catch {
       setStorageMode("local");
     }
@@ -187,7 +146,7 @@ export function PortfolioMatchingPipelinePanel({
     setLoading(true);
     try {
       if (!hasInMemoryAccessToken()) {
-        setErrorMsg("Session Pro requise : connectez-vous depuis le Dashboard pour enregistrer ce mandat en base PostgreSQL RLS.");
+        setErrorMsg("Session Pro requise : connectez-vous depuis le Dashboard pour enregistrer ce mandat via l'API.");
         return;
       }
       const created = await montyApi.createPortfolioProperty({
@@ -224,7 +183,7 @@ export function PortfolioMatchingPipelinePanel({
     setLoading(true);
     try {
       const dvf = await montyApi.calculateDvf({
-        comparables: SAMPLE_DVF_COMPARABLES,
+        comparables: DEMO_DVF_COMPARABLES,
         property_kind: selectedProp.property_type,
         surface_m2: selectedProp.surface,
         dpe: selectedProp.dpe,
@@ -256,7 +215,7 @@ export function PortfolioMatchingPipelinePanel({
         surface_m2: selectedProp.surface,
         dpe: selectedProp.dpe,
         condition_label: "Bon état",
-        comparables: SAMPLE_DVF_COMPARABLES,
+        comparables: DEMO_DVF_COMPARABLES,
       });
       setPriceIndexResult(pi);
     } catch (err) {
@@ -387,7 +346,13 @@ export function PortfolioMatchingPipelinePanel({
         <div>
           <p className="text-xs uppercase tracking-widest text-goldChampagne font-semibold">
             Portefeuille Biens • Score Monty DVF V2 • Matching • Visites • Transactions (
-            {storageMode === "api" ? "Persistance PostgreSQL RLS" : "Mode local démo"})
+            {storageMode !== "api"
+              ? "Non connecté — aucune donnée affichée"
+              : persistence === "postgresql"
+                ? "Persistance PostgreSQL RLS"
+                : persistence === "memory"
+                  ? "API connectée — stockage mémoire non persistant"
+                  : "API connectée — persistance non vérifiée"})
           </p>
           <h2 className="font-display text-2xl font-bold mt-1">
             Pilotage Commercial &amp; Pipeline Mandats
@@ -586,6 +551,11 @@ export function PortfolioMatchingPipelinePanel({
             </button>
           </div>
 
+          <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
+            Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
+            flux DVF réel. Résultat non contractuel.
+          </p>
+
           {dvfResult && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -717,6 +687,11 @@ export function PortfolioMatchingPipelinePanel({
             </form>
           )}
           <div className="space-y-2 text-xs">
+            {visits.length === 0 && (
+              <p className="text-xs text-slateMuted rounded-xl border border-dashed border-borderSubtle bg-ivoryWarm p-4">
+                Aucune visite enregistrée pour cette agence.
+              </p>
+            )}
             {visits.map((v) => (
               <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-ivoryWarm border border-borderSubtle">
                 <div>
@@ -812,6 +787,11 @@ export function PortfolioMatchingPipelinePanel({
               </form>
             )}
             <div className="space-y-2.5 text-xs">
+              {transactions.length === 0 && (
+                <p className="text-xs text-slateMuted rounded-xl border border-dashed border-borderSubtle bg-ivoryWarm p-4">
+                  Aucune offre ni transaction enregistrée pour cette agence.
+                </p>
+              )}
               {transactions.map((t) => (
                 <div key={t.id} className="p-3.5 rounded-xl bg-ivoryWarm border border-borderSubtle flex flex-wrap items-center justify-between gap-3">
                   <div>

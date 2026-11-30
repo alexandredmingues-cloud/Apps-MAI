@@ -107,68 +107,6 @@ class CrmService:
         self._private_notes: dict[str, list[AdvisorPrivateNote]] = {}
         self._exchanges: dict[str, list[ContactExchange]] = {}
         self._tasks: dict[str, FollowUpTask] = {}
-        self._seed_demo_agency_contacts()
-
-    def _seed_demo_agency_contacts(self) -> None:
-        today = date.today()
-        seeds = [
-            CrmContact(
-                id="cnt-fr-1",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-director",
-                country_code=CountryCode.FR,
-                full_name="Camille Laurent",
-                email="camille.laurent@exemple.fr",
-                phone="06 42 18 90 11",
-                role=ContactRole.BUYER,
-                city="Lyon",
-                budget_euro=420000,
-                legal_basis=LEGAL_BASIS_PRECONTRACT,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_PRECONTRACT, today).isoformat(),
-                created_at=(today - timedelta(days=20)).isoformat(),
-                last_contact_at=(today - timedelta(days=4)).isoformat(),
-                last_visit_days_ago=4,
-            ),
-            CrmContact(
-                id="cnt-fr-2",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-agent",
-                country_code=CountryCode.FR,
-                full_name="Thomas Mercier",
-                email="thomas.mercier@exemple.fr",
-                phone="06 77 31 04 55",
-                role=ContactRole.SELLER,
-                city="Bordeaux",
-                budget_euro=540000,
-                legal_basis=LEGAL_BASIS_MANDATE,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_MANDATE, today).isoformat(),
-                created_at=(today - timedelta(days=35)).isoformat(),
-                last_contact_at=(today - timedelta(days=9)).isoformat(),
-                has_missing_docs=True,
-                pending_offer_days=8,
-            ),
-            CrmContact(
-                id="cnt-pt-1",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-director",
-                country_code=CountryCode.PT,
-                full_name="Inês Ferreira",
-                email="ines.ferreira@exemplo.pt",
-                phone="+351 912 345 678",
-                role=ContactRole.BUYER,
-                city="Lisboa",
-                budget_euro=360000,
-                legal_basis=LEGAL_BASIS_CONSENT,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_CONSENT, today).isoformat(),
-                created_at=(today - timedelta(days=10)).isoformat(),
-                last_contact_at=(today - timedelta(days=2)).isoformat(),
-            ),
-        ]
-        for c in seeds:
-            self._contacts[c.id] = c
 
     def list_contacts(
         self,

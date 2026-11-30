@@ -201,72 +201,7 @@ class PortfolioAndLeadsService:
         self._visits: dict[str, PortfolioVisit] = {}
         self._transactions: dict[str, PortfolioTransaction] = {}
         self._leads: dict[str, PublicInboundLead] = {}
-        self._lead_keywords: list[LeadKeywordRule] = [
-            LeadKeywordRule("kw-1", "agency-france-reseau", "VENDEURS", "estimation", "France", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-2", "agency-france-reseau", "ACQUEREURS", "terrasse", "Lyon / Montpellier", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-3", "agency-france-reseau", "INVESTISSEURS", "rendement", "France / Portugal", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-4", "agency-france-reseau", "BAILLEURS", "gestion locative", "France", "2026-11-25T09:00:00+00:00"),
-        ]
-        self._seed_demo_agency()
-
-    def _seed_demo_agency(self) -> None:
-        aid = "agency-france-reseau"
-        p1 = PortfolioProperty(
-            id="prop-lyon-t3",
-            agency_id=aid,
-            title="T3 Lumineux Terrasse Part-Dieu",
-            sector="Lyon 3e Part-Dieu",
-            property_type="Appartement",
-            price=418000,
-            surface=78,
-            bedrooms=2,
-            dpe="B",
-            mandate="EXCLUSIF",
-            docs_ratio=0.85,
-            created_at="2026-11-20T10:00:00+00:00",
-        )
-        p2 = PortfolioProperty(
-            id="prop-montpellier-maison",
-            agency_id=aid,
-            title="Maison Contemporaine Jardin Beaux-Arts",
-            sector="Montpellier Beaux-Arts",
-            property_type="Maison",
-            price=595000,
-            surface=132,
-            bedrooms=4,
-            dpe="C",
-            mandate="EXCLUSIF",
-            docs_ratio=0.72,
-            created_at="2026-11-21T10:00:00+00:00",
-        )
-        self._properties[p1.id] = p1
-        self._properties[p2.id] = p2
-
-        v1 = PortfolioVisit(
-            id="vis-1",
-            agency_id=aid,
-            property_id=p1.id,
-            property_title=p1.title,
-            buyer_name="Camille Laurent",
-            date_label="Jeudi 17h30",
-            status=VisitStatus.PLANIFIEE,
-            feedback="Financement HCSF vérifié à 31,4 %.",
-            created_at="2026-11-22T14:00:00+00:00",
-        )
-        self._visits[v1.id] = v1
-
-        t1 = PortfolioTransaction(
-            id="tx-1",
-            agency_id=aid,
-            property_id=p2.id,
-            property_title=p2.title,
-            buyer_name="Marc & Claire V.",
-            offer_euro=582000,
-            stage=TransactionStage.COMPROMIS,
-            notary_target_date="2026-12-20",
-            created_at="2026-11-22T16:00:00+00:00",
-        )
-        self._transactions[t1.id] = t1
+        self._lead_keywords: list[LeadKeywordRule] = []
 
     # --- PORTEFEUILLE BIENS ---
     def list_properties(self, ctx: TenantContext) -> list[PortfolioProperty]:
