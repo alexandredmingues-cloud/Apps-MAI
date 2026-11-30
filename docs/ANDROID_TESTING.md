@@ -59,7 +59,9 @@ Arguments d'instrumentation (absents ⇒ test **ignoré explicitement**, jamais 
 - Runner Ubuntu + KVM + `reactivecircus/android-emulator-runner` (API 34, google_apis, x86_64).
 - Injection optionnelle de `google-services.json` depuis `GOOGLE_SERVICES_JSON_BASE64`.
 - `debug.keystore` généré automatiquement par AGP dans `~/.android/debug.keystore` (aucun secret).
-- `assembleDebug` + `connectedDebugAndroidTest` + smoke install/lancement.
+- `scripts/android_ci_instrumented.sh` exécute `assembleDebug`, `connectedDebugAndroidTest` et le
+  smoke install/lancement dans un seul shell : le runner exécute chaque ligne YAML dans un shell
+  séparé, donc un script unique est indispensable pour propager réellement les codes de sortie.
 - Publication en artefacts : rapports de tests, résultats instrumentés, APK, logcat, capture,
   dump UI (même en cas d'échec via `if: always()`).
 
