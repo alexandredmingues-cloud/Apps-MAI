@@ -366,7 +366,8 @@ class PostgresNotariesRnicRepository:
             except ValueError:
                 uid_val = ""
 
-        async with self._sf() as session:
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
             async with session.begin():
                 row = (
                     await session.execute(
@@ -416,7 +417,8 @@ class PostgresNotariesRnicRepository:
         if not pass_token and not uid_val:
             return False
 
-        async with self._sf() as session:
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
             row = (
                 await session.execute(
                     self._text(

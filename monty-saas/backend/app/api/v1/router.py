@@ -389,6 +389,8 @@ class ClaimInviteRequest(BaseModel):
     invite_code: str = Field(min_length=8, max_length=128)
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(default="", max_length=120)
+    # Identité du destinataire : obligatoire, doit correspondre à l'invitation.
+    email: str = Field(min_length=5, max_length=160)
 
 
 @router.post("/team/invites/claim", response_model=SessionResponse, tags=["Équipe & Invitations"])
@@ -403,6 +405,7 @@ async def claim_team_invite(
                 invite_code=body.invite_code,
                 password=body.password,
                 display_name=body.display_name,
+                email=body.email,
                 settings=settings,
             )
         else:
@@ -410,7 +413,64 @@ async def claim_team_invite(
                 invite_code=body.invite_code,
                 password=body.password,
                 display_name=body.display_name,
+                email=body.email,
                 settings=settings,
+            )
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return SessionResponse(
+        access_token=res.access_token,
+        user_id=res.user_id,
+        agency_id=res.agency_id,
+        agency_name=res.agency_name,
+        display_name=res.display_name,
+        email=res.email,
+        role=res.role,
+        permissions=res.permissions,
+    )
+
+
+class AuthenticatedClaimInviteRequest(BaseModel):
+    invite_code: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=120)
+    # Doit correspondre à l'adresse de l'invitation **et** à celle du compte connecté.
+    email: str = Field(min_length=5, max_length=160)
+
+
+@router.post(
+    "/team/invites/claim-authenticated",
+    response_model=SessionResponse,
+    tags=["Équipe & Invitations"],
+)
+async def claim_team_invite_authenticated(
+    body: AuthenticatedClaimInviteRequest,
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> SessionResponse:
+    """Réclame une invitation pour un compte **déjà existant** (session requise).
+
+    Le contexte RLS signé porte le `sub` du compte : le RPC n'accepte de rattacher
+    l'invitation qu'à ce compte, et refuse toute adresse qui n'est pas la sienne.
+    """
+    try:
+        if sf is not None:
+            res = await PostgresAuthRepository(sf).claim_invite(
+                invite_code=body.invite_code,
+                password="",
+                display_name=body.display_name,
+                email=body.email,
+                settings=settings,
+                actor=ctx,
+            )
+        else:
+            res = _auth_service.claim_invite(
+                invite_code=body.invite_code,
+                password="",
+                display_name=body.display_name,
+                email=body.email,
+                settings=settings,
+                actor=ctx,
             )
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -485,38 +545,105 @@ def _verify_firebase_token_via_google(
     if exp_raw is not None and int(exp_raw) < int(time.time()):
         raise ValueError("Jeton Firebase expiré.")
 
-    if settings.firebase_project_id:
-        aud = str(claims.get("aud") or "").strip()
-        iss = str(claims.get("iss") or "").strip()
-        if aud != settings.firebase_project_id and settings.firebase_project_id not in iss:
-            raise ValueError("Jeton émis pour un autre projet Firebase.")
+    project_id = (settings.firebase_project_id or "").strip()
+    if not project_id:
+        raise ValueError("FIREBASE_PROJECT_ID non configuré : vérification du jeton impossible.")
+    aud = str(claims.get("aud") or "").strip()
+    if aud != project_id:
+        raise ValueError("Jeton émis pour un autre projet Firebase (aud).")
+    expected_iss = f"https://securetoken.google.com/{project_id}"
+    iss = str(claims.get("iss") or "").strip()
+    if iss != expected_iss:
+        raise ValueError("Émetteur du jeton Firebase invalide (iss).")
     return claims
+
+
+_DEFAULT_PUBLIC_AGENCY_ID = "agency-france-reseau"
+_PRO_FIREBASE_ROLES = frozenset({MontyRole.DIRECTOR, MontyRole.ADMIN, MontyRole.AGENT, MontyRole.ASSISTANT})
+
+
+def _resolve_firebase_role(claims: dict[str, Any], preferred_role: MontyRole) -> MontyRole:
+    """Rôle SaaS maximal accordé après vérification du jeton Firebase (fail-closed).
+
+    - sans claim serveur ``staff``/``advisor`` : jamais un rôle pro ;
+    - claim ``advisor`` : plafonné à AGENT (jamais DIRECTOR/ADMIN) ;
+    - claim ``staff`` : au plus le rôle pro demandé, jamais SUPER_ADMIN.
+    """
+    safe_claims = claims if isinstance(claims, dict) else {}
+    pref = preferred_role if isinstance(preferred_role, MontyRole) else MontyRole.BUYER
+    is_staff = safe_claims.get("staff") is True
+    is_advisor = safe_claims.get("advisor") is True
+    client_role = pref if pref in (MontyRole.BUYER, MontyRole.SELLER) else MontyRole.BUYER
+
+    if not (is_staff or is_advisor):
+        return client_role
+    if is_staff:
+        if pref in (MontyRole.DIRECTOR, MontyRole.ADMIN, MontyRole.AGENT, MontyRole.ASSISTANT):
+            return pref
+        return client_role
+    if pref in (MontyRole.BUYER, MontyRole.SELLER):
+        return pref
+    return MontyRole.AGENT
+
+
+def _resolve_firebase_agency(
+    role: MontyRole,
+    requested_agency: str,
+    memberships: list[dict[str, Any]],
+) -> str:
+    """Agence du JWT, dérivée des appartenances ACTIVE persistées (jamais du client seul)."""
+    requested = (requested_agency or "").strip()
+    allowed = [str(item["agency_id"]) for item in memberships if item.get("agency_id")]
+    if allowed:
+        if requested and requested in allowed:
+            return requested
+        if requested and requested != _DEFAULT_PUBLIC_AGENCY_ID:
+            raise PermissionError("L'agence demandée ne correspond à aucune appartenance active.")
+        return allowed[0]
+    if role in _PRO_FIREBASE_ROLES:
+        raise PermissionError("Aucune appartenance active : rôle professionnel refusé.")
+    if requested and requested != _DEFAULT_PUBLIC_AGENCY_ID:
+        raise PermissionError("Aucune appartenance active : agence demandée refusée.")
+    return _DEFAULT_PUBLIC_AGENCY_ID
 
 
 @router.post("/auth/firebase-exchange", response_model=SessionResponse, tags=["Auth"])
 async def exchange_firebase_session(
     body: FirebaseExchangeRequest,
     settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
     """Échange un Firebase ID Token vérifié contre un JWT SaaS Monty (convergence Mobile <-> SaaS)."""
+    if not (settings.firebase_project_id or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="FIREBASE_PROJECT_ID non configuré : échange de session refusé.",
+        )
     try:
         claims = _verify_firebase_token_via_google(body.id_token, settings=settings)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
 
     uid = str(claims.get("sub") or claims.get("user_id") or "")
-    email = str(claims.get("email") or "")
+    email = str(claims.get("email") or "").strip().lower()
     display_name = str(claims.get("name") or email.split("@")[0] or "Utilisateur Mobile")
-    has_staff_claim = bool(claims.get("staff") is True or claims.get("advisor") is True)
-    # Fail-closed sur l'élévation de rôle : seuls les claims staff/advisor vérifiés peuvent demander un rôle pro
-    if has_staff_claim and body.preferred_role in (MontyRole.AGENT, MontyRole.DIRECTOR, MontyRole.ADMIN_STAFF):
-        eff_role = body.preferred_role
-    elif body.preferred_role == MontyRole.SELLER:
-        eff_role = MontyRole.SELLER
-    else:
-        eff_role = MontyRole.BUYER
+    if not email or claims.get("email_verified") not in (True, "true", "True"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Adresse e-mail Firebase vérifiée obligatoire.",
+        )
 
-    safe_agency = body.agency_id.strip() or "agency-france-reseau"
+    eff_role = _resolve_firebase_role(claims, body.preferred_role)
+    if sf is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Base de données indisponible : vérification d'appartenance impossible.",
+        )
+    memberships = await PostgresAuthRepository(sf).list_active_memberships_for_email(email)
+    try:
+        safe_agency = _resolve_firebase_agency(eff_role, body.agency_id, memberships)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     token = create_access_token(
         subject_user_id=f"fb:{uid}",
         agency_id=safe_agency,

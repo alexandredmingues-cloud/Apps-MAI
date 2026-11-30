@@ -13,6 +13,8 @@ from app.domain.interconnections_service import (
     AgencyNotificationRecord,
     ClientDocumentRecord,
     ClientFavoriteRecord,
+    sanitize_document_file_name,
+    sanitize_document_mime_type,
 )
 
 
@@ -383,8 +385,9 @@ class PostgresInterconnectionsRepository:
     ) -> ClientDocumentRecord:
         self._require_portal_or_pro(ctx)
         clean_title = InputSanitizer.sanitize_text(title, 180)
-        clean_file = InputSanitizer.sanitize_text(file_name, 200)
-        if not clean_title or not clean_file:
+        clean_file = sanitize_document_file_name(file_name)
+        clean_mime = sanitize_document_mime_type(mime_type)
+        if not clean_title:
             raise ValueError("Titre et nom de fichier obligatoires.")
         clean_cat = InputSanitizer.sanitize_text(doc_category, 48).upper() or "FINANCEMENT"
         async with self._open_tenant_session(ctx) as session:
@@ -407,7 +410,7 @@ class PostgresInterconnectionsRepository:
                         "title": clean_title,
                         "cat": clean_cat,
                         "fname": clean_file,
-                        "mime": InputSanitizer.sanitize_text(mime_type, 100) or "application/pdf",
+                        "mime": clean_mime,
                         "fsize": max(0, int(file_size_bytes)),
                         "notes": InputSanitizer.sanitize_text(notes, 600),
                     },

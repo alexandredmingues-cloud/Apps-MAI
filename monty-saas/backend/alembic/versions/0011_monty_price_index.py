@@ -7,7 +7,7 @@ import pathlib
 from alembic import op
 
 revision = "0011_monty_price_index"
-down_revision = "0010_monty_ai_and_mobile_releases"
+down_revision = "0010_monty_ai_mobile"
 branch_labels = None
 depends_on = None
 

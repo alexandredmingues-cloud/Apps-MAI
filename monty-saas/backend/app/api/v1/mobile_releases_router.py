@@ -170,6 +170,8 @@ async def admin_upload_mobile_apk(
             release_notes=body.release_notes,
             publish_now=body.publish_now,
             mark_recommended=body.mark_recommended,
+            expected_cert_sha256=settings.apk_signing_cert_sha256,
+            apksigner_bin=settings.apksigner_bin,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
@@ -214,6 +216,8 @@ async def admin_upload_mobile_apk_binary(
             release_notes=release_notes,
             publish_now=publish_now,
             mark_recommended=mark_recommended,
+            expected_cert_sha256=settings.apk_signing_cert_sha256,
+            apksigner_bin=settings.apksigner_bin,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc

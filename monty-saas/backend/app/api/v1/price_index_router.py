@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field
 
 from app.api.v1.deps import get_current_tenant, get_db_session_factory, require_permission
 from app.core.rbac import MontyRole, Permission, TenantContext
+from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
 from app.domain.ademe_dpe_service import ademe_dpe_service
 from app.domain.country_packs import CountryCode
+from app.domain.geocoding_service import geocode_french_address
 from app.domain.monty_price_index_service import PriceIndexHistoryRecord, monty_price_engine
 from app.domain.real_estate_engines import DvfComparable
 
@@ -37,6 +39,7 @@ class PriceIndexEvaluateRequest(BaseModel):
     title: str = Field(default="Bien analysé", max_length=200)
     country_code: CountryCode = CountryCode.FR
     city: str = Field(min_length=2, max_length=120)
+    address: str = Field(default="", max_length=180)
     sector_label: str = Field(default="", max_length=120)
     postal_code: str = Field(default="", max_length=16)
     property_kind: str = Field(default="Appartement", max_length=60)
@@ -83,6 +86,7 @@ async def evaluate_monty_price_index(
             surface_m2=c.surface_m2,
             property_type=c.property_type,
             distance_meters=c.distance_meters,
+            source="comparables_fournis",
         )
         for c in body.comparables
     ]
@@ -91,6 +95,55 @@ async def evaluate_monty_price_index(
     if _use_pg_agency(sf, body.agency_id):
         pg_ctx = TenantContext(user_id="price-index-eval", agency_id=body.agency_id, role=MontyRole.BUYER)
         cfg_override = await PostgresV3OrchestratorRepository(sf).get_price_index_config(pg_ctx)
+
+    effective_cfg = cfg_override or monty_price_engine.get_config(body.agency_id)
+    live_comps: list[DvfComparable] = []
+    source_label = ""
+    geocoding_info: dict[str, Any] = {}
+    address_query = " ".join(part for part in (body.address, body.postal_code, body.city) if part).strip()
+    live_requested = bool(body.address or body.postal_code)
+    if live_requested:
+        geo = await asyncio.to_thread(
+            geocode_french_address,
+            address_query,
+            country_code=body.country_code,
+            fallback_city=body.city,
+        )
+        geocoding_info = {
+            "label": geo.label,
+            "latitude": geo.latitude,
+            "longitude": geo.longitude,
+            "source": geo.source,
+            "postcode": geo.postcode,
+            "precision": "adresse" if geo.source == "ban_api_adresse" else "centroide_commune",
+        }
+        if sf is not None:
+            dvf_repo = PostgresV2OpsRepository(sf)
+            if geo.source == "ban_api_adresse":
+                live_comps = await dvf_repo.list_dvf_comparables_near(
+                    latitude=geo.latitude,
+                    longitude=geo.longitude,
+                    radius_m=effective_cfg.max_comparable_distance_m,
+                    max_age_months=effective_cfg.max_comparable_age_months,
+                    property_type=body.property_kind,
+                    surface_min_m2=max(1, round(body.surface_m2 * 0.55)),
+                    surface_max_m2=max(1, round(body.surface_m2 * 1.45)),
+                )
+                if live_comps:
+                    source_label = f"DVF PostgreSQL géolocalisé autour de {geo.label}"
+            if not live_comps and body.postal_code:
+                live_comps = await dvf_repo.list_dvf_comparables_by_sector(
+                    sector_code=body.postal_code,
+                    max_age_months=effective_cfg.max_comparable_age_months,
+                    property_type=body.property_kind,
+                    surface_min_m2=max(1, round(body.surface_m2 * 0.55)),
+                    surface_max_m2=max(1, round(body.surface_m2 * 1.45)),
+                )
+                if live_comps:
+                    source_label = f"DVF PostgreSQL secteur {body.postal_code} (distance non géolocalisée)"
+
+    explicit_pool = live_comps or comps or None
+    allow_synthetic = not live_requested or (sf is None and not explicit_pool)
     try:
         res = monty_price_engine.evaluate_property(
             agency_id=body.agency_id,
@@ -108,9 +161,13 @@ async def evaluate_monty_price_index(
             has_exterior=body.has_exterior,
             has_parking=body.has_parking,
             estimated_works_euro=body.estimated_works_euro,
-            explicit_comparables=comps or None,
+            explicit_comparables=explicit_pool,
             record_history=True,
             config_override=cfg_override,
+            allow_synthetic_fallback=allow_synthetic,
+            source_label_override=source_label if live_comps else "",
+            filter_surface=bool(live_comps),
+            geocoding_info=geocoding_info,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

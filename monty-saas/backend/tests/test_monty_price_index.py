@@ -125,6 +125,85 @@ class MontyPriceIndexTests(unittest.TestCase):
         self.assertTrue(pt_res["display_badge"])
         self.assertIn("Portugal", pt_res["comparables"]["source_label"])
 
+    def test_live_dvf_mode_never_falls_back_to_synthetic_data(self) -> None:
+        engine = MontyPriceEngine()
+        res = engine.evaluate_property(
+            title="Adresse sans ventes DVF",
+            city="Lyon",
+            postal_code="69003",
+            property_kind="Appartement",
+            asking_price_euro=350_000,
+            surface_m2=80,
+            allow_synthetic_fallback=False,
+        )
+        self.assertFalse(res["display_badge"])
+        self.assertEqual(res["category"], PriceIndexCategory.DONNEES_INSUFFISANTES.value)
+        self.assertFalse(res["data_is_live"])
+        self.assertEqual(res["comparables"]["comparables_retained_count"], 0)
+
+    def test_live_comparables_expose_provenance_freshness_and_surface_filter(self) -> None:
+        engine = MontyPriceEngine()
+        comps = [
+            DvfComparable(
+                mutation_id=f"live-{idx}",
+                date_mutation="2026-06-15",
+                year=2026,
+                price_euro=pm2 * 80,
+                surface_m2=80,
+                property_type="Appartement",
+                distance_meters=120 + idx * 40,
+                latitude=45.7649,
+                longitude=4.8357,
+                source="dvf_cache_geo",
+            )
+            for idx, pm2 in enumerate([3900, 4000, 4050, 4100])
+        ]
+        res = engine.evaluate_property(
+            title="T3 Croix-Rousse",
+            city="Lyon",
+            postal_code="69003",
+            property_kind="Appartement",
+            asking_price_euro=330_000,
+            surface_m2=80,
+            explicit_comparables=comps,
+            allow_synthetic_fallback=False,
+            source_label_override="DVF PostgreSQL géolocalisé autour de 12 rue Test, Lyon",
+            filter_surface=True,
+            geocoding_info={"source": "ban_api_adresse", "precision": "adresse"},
+        )
+        self.assertTrue(res["display_badge"])
+        self.assertTrue(res["data_is_live"])
+        self.assertEqual(res["data_provenance"], "dvf_postgres")
+        self.assertIsNotNone(res["data_freshness_days"])
+        self.assertIn("DVF PostgreSQL", res["comparables"]["source_label"])
+        self.assertEqual(len(res["comparables"]["comparables_detail"]), 4)
+        self.assertIn("price_per_m2", res["comparables"]["comparables_detail"][0])
+        self.assertIn("distance_meters", res["comparables"]["comparables_detail"][0])
+        self.assertEqual(res["geocoding"]["precision"], "adresse")
+
+    def test_old_and_non_residential_comparables_are_excluded(self) -> None:
+        engine = MontyPriceEngine()
+        comps = [
+            DvfComparable(f"old-{i}", "2020-01-01", 2020, 300_000, 80, "Appartement", 200, source="dvf_cache_geo")
+            for i in range(3)
+        ] + [
+            DvfComparable(f"terrain-{i}", "2026-06-01", 2026, 200_000, 500, "Terrain", 200, source="dvf_cache_geo")
+            for i in range(3)
+        ]
+        res = engine.evaluate_property(
+            title="Données non pertinentes",
+            city="Lyon",
+            postal_code="69003",
+            property_kind="Appartement",
+            asking_price_euro=300_000,
+            surface_m2=80,
+            explicit_comparables=comps,
+            allow_synthetic_fallback=False,
+            filter_surface=True,
+        )
+        self.assertFalse(res["display_badge"])
+        self.assertEqual(res["category"], PriceIndexCategory.DONNEES_INSUFFISANTES.value)
+
     def test_admin_threshold_validation_and_tenant_history_isolation(self) -> None:
         engine = MontyPriceEngine()
         dir_a = TenantContext(user_id="u-a", agency_id="ag-a", role=MontyRole.DIRECTOR)

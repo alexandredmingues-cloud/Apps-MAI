@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import json
 import re
 import secrets
@@ -10,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
 from app.core.rgpd import (
     LEGAL_BASIS_CONSENT,
     build_rgpd_portability_export,
@@ -22,9 +23,9 @@ from app.core.security import (
     InputSanitizer,
     create_access_token,
     hash_password,
-    verify_password,
+    verify_password_or_dummy,
 )
-from app.db.session import tenant_db_session
+from app.db.session import get_service_session_factory, set_rls_context, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
 from app.domain.country_packs import CountryCode, get_country_pack
 from app.domain.crm_service import (
@@ -36,6 +37,8 @@ from app.domain.crm_service import (
     FollowUpPriority,
     FollowUpTask,
 )
+_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
+
 from app.domain.marketplace_service import (
     ListingModerationStatus,
     MarketplaceListing,
@@ -91,11 +94,47 @@ async def write_audit_log(
     )
 
 
+_SYSTEM_RLS_USER_ID = "00000000-0000-0000-0000-000000000000"
+
+
 class PostgresAuthRepository:
     """Authentification & gestion d'équipe persistées dans PostgreSQL avec fonctions SECURITY DEFINER + RLS."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sf = session_factory
+
+    async def list_active_memberships_for_email(self, email: str) -> list[dict[str, str]]:
+        """Appartenances ACTIVE d'un compte identifié par son e-mail vérifié.
+
+        Lecture inter-agences : la session est ouverte en contexte système SUPER_ADMIN
+        (les tables `users` et `agency_memberships` sont sous FORCE RLS).
+        """
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        if "@" not in clean_email:
+            return []
+        system_ctx = TenantContext(
+            user_id=_SYSTEM_ACTOR_ID,
+            agency_id=_SYSTEM_ACTOR_ID,
+            role=MontyRole.SUPER_ADMIN,
+        )
+        async with tenant_db_session(self._sf, system_ctx) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT m.agency_id::text AS agency_id, m.role AS role
+                        FROM agency_memberships m
+                        JOIN users u ON u.id = m.user_id
+                        WHERE u.email = :email
+                          AND u.is_active = true
+                          AND m.status = 'ACTIVE'
+                        ORDER BY m.created_at ASC
+                        """
+                    ),
+                    {"email": clean_email},
+                )
+            ).mappings().all()
+        return [{"agency_id": row["agency_id"], "role": row["role"]} for row in rows]
 
     async def register_agency_director(
         self,
@@ -145,16 +184,11 @@ class PostgresAuthRepository:
                     )
                 ).mappings().one()
 
-                await session.execute(
-                    text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                    {"aid": row["agency_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_user_id', :uid, true)"),
-                    {"uid": row["user_id"]},
-                )
-                await session.execute(
-                    text("SELECT set_config('app.current_role', 'DIRECTOR', true)"),
+                await set_rls_context(
+                    session,
+                    user_id=row["user_id"],
+                    agency_id=row["agency_id"],
+                    role="DIRECTOR",
                 )
                 await write_audit_log(
                     session,
@@ -263,7 +297,10 @@ class PostgresAuthRepository:
                         {"email": clean_email},
                     )
                 ).mappings().first()
-                if row is None or not row["is_active"] or not verify_password(password, row["password_hash"]):
+                if row is None:
+                    verify_password_or_dummy(password, None)
+                    raise ValueError("Identifiants invalides.")
+                if not row["is_active"] or not verify_password_or_dummy(password, row["password_hash"]):
                     raise ValueError("Identifiants invalides.")
 
                 await session.execute(
@@ -302,12 +339,18 @@ class PostgresAuthRepository:
         ctx.require_permission(Permission.TEAM_MANAGE)
         if role == MontyRole.SUPER_ADMIN:
             raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        if not can_assign_role(ctx.role, role):
+            raise PermissionError(
+                f"Le rôle {ctx.role.value} ne peut pas attribuer le rôle {role.value}."
+            )
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120) or clean_email.split("@")[0]
         if "@" not in clean_email:
             raise ValueError("Adresse e-mail cible invalide.")
 
         invite_code = secrets.token_urlsafe(24)
+        # Seul le hash est persisté : le code en clair n'existe qu'à la création.
+        invite_code_hash = hashlib.sha256(invite_code.encode("utf-8")).hexdigest()
         expires_at = datetime.now(timezone.utc) + timedelta(hours=ttl_hours)
 
         async with tenant_db_session(self._sf, ctx) as session:
@@ -333,14 +376,14 @@ class PostgresAuthRepository:
                 await session.execute(
                     text(
                         """
-                        INSERT INTO agency_invites (agency_id, invite_code, target_email, target_name, role, invited_by_user_id, expires_at)
-                        VALUES (CAST(:aid AS uuid), :code, :email, :name, :role, CAST(:actor AS uuid), :expires_at)
+                        INSERT INTO agency_invites (agency_id, invite_code_hash, target_email, target_name, role, invited_by_user_id, expires_at)
+                        VALUES (CAST(:aid AS uuid), :code_hash, :email, :name, :role, CAST(:actor AS uuid), :expires_at)
                         RETURNING id::text, expires_at
                         """
                     ),
                     {
                         "aid": ctx.agency_id,
-                        "code": invite_code,
+                        "code_hash": invite_code_hash,
                         "email": clean_email,
                         "name": clean_name,
                         "role": role.value,
@@ -376,22 +419,45 @@ class PostgresAuthRepository:
         *,
         invite_code: str,
         password: str,
+        email: str,
         display_name: str = "",
         settings: Settings,
+        actor: TenantContext | None = None,
     ) -> AuthSessionResult:
+        """Réclame une invitation.
+
+        `actor` non nul = parcours authentifié : le contexte signé porte le `sub` du compte,
+        seule condition qui autorise le RPC à rattacher une invitation à un compte existant.
+        """
+        if not email or len(email.strip()) < 5:
+            raise ValueError("Adresse e-mail du destinataire obligatoire pour réclamer une invitation.")
+        if actor is not None and not password:
+            password = secrets.token_urlsafe(32)  # inutilisé : le compte existe déjà
         pw_hash = hash_password(password)
         clean_name = InputSanitizer.sanitize_text(display_name, 120)
         async with self._sf() as session:
             async with session.begin():
+                if actor is not None:
+                    await set_rls_context(
+                        session,
+                        user_id=actor.user_id,
+                        agency_id=actor.agency_id,
+                        role=actor.role.value,
+                    )
                 row = (
                     await session.execute(
                         text(
                             """
                             SELECT user_id::text, agency_id::text, role, email
-                            FROM monty_auth_claim_invite(:code, :pw_hash, :display_name)
+                            FROM monty_auth_claim_invite(:code, :pw_hash, :display_name, :email)
                             """
                         ),
-                        {"code": invite_code.strip(), "pw_hash": pw_hash, "display_name": clean_name},
+                        {
+                            "code": invite_code.strip(),
+                            "pw_hash": pw_hash,
+                            "display_name": clean_name,
+                            "email": email.strip().lower(),
+                        },
                     )
                 ).mappings().one()
         role_enum = MontyRole(row["role"])
@@ -1400,7 +1466,9 @@ class PostgresBillingRepository:
         subscription_id: str,
     ) -> bool:
         plan = SAAS_PLANS.get(plan_code, SAAS_PLANS["AGENCY"])
-        async with self._sf() as session:
+        # Table sous FORCE RLS : le webhook écrit via le pool `SERVICE` (rôle PostgreSQL dédié).
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
             async with session.begin():
                 inserted = (
                     await session.execute(
@@ -1419,12 +1487,11 @@ class PostgresBillingRepository:
                     return False
 
                 if agency_id:
-                    await session.execute(
-                        text("SELECT set_config('app.current_agency_id', :aid, true)"),
-                        {"aid": agency_id},
-                    )
-                    await session.execute(
-                        text("SELECT set_config('app.current_role', 'DIRECTOR', true)")
+                    await set_rls_context(
+                        session,
+                        user_id=_SYSTEM_RLS_USER_ID,
+                        agency_id=agency_id,
+                        role="SYSTEM",
                     )
                     await session.execute(
                         text(

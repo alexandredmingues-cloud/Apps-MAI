@@ -429,6 +429,13 @@ async def stripe_webhook_handler(
         if metadata.get("order_type") == "SELLER_PACK":
             order_id = str(metadata.get("order_id") or "").strip()
             if sf is not None:
+                # Effet métier idempotent appliqué AVANT l'enregistrement de l'événement :
+                # si l'écriture échoue, Stripe rejoue l'événement au lieu de le perdre.
+                if event_type == "checkout.session.completed" and order_id:
+                    await PostgresV3OrchestratorRepository(sf).mark_seller_pack_order_paid(
+                        order_id=order_id,
+                        stripe_session_id=str(obj.get("id") or event_id),
+                    )
                 processed = await PostgresBillingRepository(sf).record_webhook_and_update_agency(
                     event_id=event_id,
                     event_type=event_type,
@@ -440,11 +447,6 @@ async def stripe_webhook_handler(
                 )
                 if not processed:
                     return {"status": "duplicate_ignored", "event_id": event_id, "event_type": event_type}
-                if event_type == "checkout.session.completed" and order_id:
-                    await PostgresV3OrchestratorRepository(sf).mark_seller_pack_order_paid(
-                        order_id=order_id,
-                        stripe_session_id=str(obj.get("id") or event_id),
-                    )
                 return {
                     "status": "processed",
                     "event_id": event_id,
@@ -477,6 +479,16 @@ async def stripe_webhook_handler(
 
         if metadata.get("pass_type") == "RNIC_PARTICULIER":
             if sf is not None:
+                rec = None
+                if event_type == "checkout.session.completed":
+                    # Pass émis (upsert idempotent sur stripe_session_id) avant l'idempotence de l'événement.
+                    rec = await PostgresNotariesRnicRepository(sf).issue_active_rnic_pass(
+                        user_id=str(metadata.get("user_id") or "") or None,
+                        buyer_email=str(metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"),
+                        stripe_session_id=str(obj.get("id") or event_id),
+                        pass_token=str(metadata.get("pass_token") or ""),
+                        amount_euro=settings.rnic_particulier_price_euro,
+                    )
                 processed = await PostgresBillingRepository(sf).record_webhook_and_update_agency(
                     event_id=event_id,
                     event_type=event_type,
@@ -488,14 +500,7 @@ async def stripe_webhook_handler(
                 )
                 if not processed:
                     return {"status": "duplicate_ignored", "event_id": event_id, "event_type": event_type}
-                if event_type == "checkout.session.completed":
-                    rec = await PostgresNotariesRnicRepository(sf).issue_active_rnic_pass(
-                        user_id=str(metadata.get("user_id") or "") or None,
-                        buyer_email=str(metadata.get("buyer_email") or obj.get("customer_email") or "particulier@monty.fr"),
-                        stripe_session_id=str(obj.get("id") or event_id),
-                        pass_token=str(metadata.get("pass_token") or ""),
-                        amount_euro=settings.rnic_particulier_price_euro,
-                    )
+                if rec is not None:
                     return {
                         "status": "processed",
                         "event_id": event_id,

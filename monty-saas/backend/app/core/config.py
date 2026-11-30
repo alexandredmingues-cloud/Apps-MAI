@@ -68,6 +68,15 @@ class Settings:
     firebase_project_id: str = ""
     platform_admin_user_ids: tuple[str, ...] = ()
     local_llm_allow_private_hosts: bool = False
+    service_database_url: str = ""
+    rls_context_secret: str = ""
+    allowed_hosts: tuple[str, ...] = ()
+    auth_rate_limit_enabled: bool = True
+    trust_proxy_headers: bool = False
+    max_apk_bytes: int = 96 * 1024 * 1024
+    apk_signing_cert_sha256: str = ""
+    apksigner_bin: str = ""
+    storage_allow_local_fallback: bool = False
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -87,6 +96,25 @@ class Settings:
         return _PROCESS_EPHEMERAL_DEV_SECRET
 
     @property
+    def effective_rls_context_secret(self) -> str:
+        """Secret HMAC du contexte RLS signé (doit être identique à celui provisionné en base)."""
+        if self.rls_context_secret:
+            if len(self.rls_context_secret) < 32:
+                raise RuntimeError("RLS_CONTEXT_SECRET doit contenir au moins 32 caractères.")
+            if self.jwt_secret and secrets.compare_digest(self.rls_context_secret, self.jwt_secret):
+                raise RuntimeError("RLS_CONTEXT_SECRET doit être distinct de JWT_SECRET.")
+            return self.rls_context_secret
+        if self.is_production:
+            raise RuntimeError("RLS_CONTEXT_SECRET doit être configuré en production.")
+        if self.jwt_secret:
+            return self.jwt_secret
+        # Jamais de secret éphémère : le jeton doit rester vérifiable par la base et par
+        # tous les process (worker, plusieurs instances uvicorn).
+        raise RuntimeError(
+            "RLS_CONTEXT_SECRET (ou JWT_SECRET hors production) doit être configuré."
+        )
+
+    @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
 
@@ -104,15 +132,20 @@ def load_settings() -> Settings:
         origins = [o for o in origins if o != "*"]
     raw_anthropic_keys = os.environ.get("ANTHROPIC_API_KEYS", "")
     anthropic_keys = tuple(k.strip() for k in raw_anthropic_keys.split(",") if k.strip())
+    raw_allowed_hosts = os.environ.get("ALLOWED_HOSTS", "")
+    allowed_hosts = tuple(h.strip() for h in raw_allowed_hosts.split(",") if h.strip())
     raw_platform_admins = os.environ.get("PLATFORM_ADMIN_USER_IDS", "")
     platform_admins = tuple(u.strip() for u in raw_platform_admins.split(",") if u.strip())
     return Settings(
         environment=env,
         database_url=os.environ.get("DATABASE_URL", "").strip(),
+        service_database_url=os.environ.get("SERVICE_DATABASE_URL", "").strip(),
         redis_url=os.environ.get("REDIS_URL", "").strip(),
         jwt_secret=os.environ.get("JWT_SECRET", "").strip(),
+        rls_context_secret=os.environ.get("RLS_CONTEXT_SECRET", "").strip(),
         jwt_ttl_minutes=int(os.environ.get("JWT_TTL_MINUTES", "60")),
         allowed_origins=origins,
+        allowed_hosts=allowed_hosts,
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
         openai_model_fast=os.environ.get("OPENAI_MODEL_FAST", "gpt-4.1-mini").strip(),
         openai_model_complex=os.environ.get("OPENAI_MODEL_COMPLEX", "gpt-4.1").strip(),
@@ -158,5 +191,11 @@ def load_settings() -> Settings:
         seller_pack_price_euro=int(os.environ.get("SELLER_PACK_PRICE_EURO", "29")),
         firebase_project_id=os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
         platform_admin_user_ids=platform_admins,
+        auth_rate_limit_enabled=_parse_bool(os.environ.get("AUTH_RATE_LIMIT_ENABLED"), default=True),
+        trust_proxy_headers=_parse_bool(os.environ.get("TRUST_PROXY_HEADERS"), default=False),
+        max_apk_bytes=int(os.environ.get("MAX_APK_BYTES", str(96 * 1024 * 1024))),
+        apk_signing_cert_sha256=os.environ.get("APK_SIGNING_CERT_SHA256", "").strip(),
+        apksigner_bin=os.environ.get("APKSIGNER_BIN", "").strip(),
+        storage_allow_local_fallback=_parse_bool(os.environ.get("STORAGE_ALLOW_LOCAL_FALLBACK"), default=False),
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
     )

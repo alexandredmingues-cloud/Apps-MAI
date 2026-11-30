@@ -7,12 +7,12 @@ import secrets
 import uuid
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
 from app.core.security import (
     InputSanitizer,
     create_access_token,
     hash_password,
-    verify_password,
+    verify_password_or_dummy,
     verify_stripe_webhook_signature,
 )
 from app.domain.country_packs import CountryCode
@@ -277,9 +277,10 @@ class AuthService:
         clean_email = InputSanitizer.sanitize_text(email, 160).lower()
         uid = self._user_ids_by_email.get(clean_email)
         if not uid:
+            verify_password_or_dummy(password, None)
             raise ValueError("Identifiants invalides.")
         user = self._users_by_id[uid]
-        if not user.is_active or not verify_password(password, user.password_hash):
+        if not user.is_active or not verify_password_or_dummy(password, user.password_hash):
             raise ValueError("Identifiants invalides.")
 
         membership = next(
@@ -320,6 +321,12 @@ class AuthService:
         ctx.require_permission(Permission.TEAM_MANAGE)
         if role == MontyRole.SUPER_ADMIN:
             raise PermissionError("Impossible d'inviter un rôle SUPER_ADMIN.")
+        # Fail-closed : interdit d'attribuer un rôle supérieur ou égal au sien
+        # (ex. un ADMIN ne peut jamais créer un DIRECTOR, donc BILLING_MANAGE).
+        if not can_assign_role(ctx.role, role):
+            raise PermissionError(
+                "Escalade de privilèges interdite : le rôle invité dépasse les droits de l'invitant."
+            )
         clean_email = InputSanitizer.sanitize_text(target_email, 160).lower()
         clean_name = InputSanitizer.sanitize_text(target_name, 120)
         if "@" not in clean_email:
@@ -353,17 +360,32 @@ class AuthService:
         *,
         invite_code: str,
         password: str,
+        email: str,
         display_name: str = "",
         settings: Settings,
+        actor: TenantContext | None = None,
     ) -> AuthSessionResult:
+        if not email or len(email.strip()) < 5:
+            raise ValueError("Adresse e-mail du destinataire obligatoire pour réclamer une invitation.")
         invite = self._invites_by_code.get(invite_code.strip())
         if invite is None or invite.used_at:
             raise ValueError("Invitation introuvable ou déjà utilisée.")
         if datetime.fromisoformat(invite.expires_at) <= datetime.now(timezone.utc):
             raise ValueError("Invitation expirée.")
+        if email.strip().lower() != invite.target_email.lower():
+            raise ValueError("Cette invitation est destinée à une autre adresse e-mail.")
 
         existing_uid = self._user_ids_by_email.get(invite.target_email)
+        if existing_uid is not None:
+            if actor is None or actor.user_id != existing_uid:
+                raise ValueError(
+                    "Ce compte existe déjà : authentifiez-vous avant de réclamer cette invitation."
+                )
         if existing_uid is None:
+            if actor is not None:
+                raise ValueError(
+                    "Cette invitation est destinée à une autre adresse e-mail que celle de votre compte."
+                )
             pw_hash = hash_password(password)
             uid = f"usr-{uuid.uuid4().hex[:12]}"
             user = UserAccountRecord(
@@ -376,6 +398,12 @@ class AuthService:
             self._user_ids_by_email[invite.target_email] = uid
         else:
             user = self._users_by_id[existing_uid]
+            # Anti-prise de contrôle : un code d'invitation ne doit pas permettre
+            # d'obtenir un jeton pour un compte existant sans en connaître le mot de passe.
+            if not verify_password(password, user.password_hash):
+                raise ValueError(
+                    "Un compte existe déjà pour cette invitation : connectez-vous avec son mot de passe."
+                )
 
         membership = MembershipRecord(agency_id=invite.agency_id, user_id=user.id, role=invite.role)
         self._memberships[(invite.agency_id, user.id)] = membership
@@ -449,6 +477,9 @@ class BillingService:
         return list(SAAS_PLANS.values())
 
     def get_agency_billing(self, ctx: TenantContext) -> AgencyBillingState:
+        # Défense en profondeur : l'état de facturation (y compris les
+        # identifiants Stripe de l'agence) exige la permission BILLING_MANAGE.
+        ctx.require_permission(Permission.BILLING_MANAGE)
         return self._billing_by_agency.get(
             ctx.agency_id,
             AgencyBillingState(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 import math
 import statistics
@@ -86,6 +86,10 @@ class ComparableStats:
     avg_distance_m: int
     source_label: str
     data_date: str
+    data_is_live: bool = False
+    data_freshness_days: int | None = None
+    data_provenance: str = ""
+    comparables_detail: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ComparableTransactionService:
@@ -105,15 +109,23 @@ class ComparableTransactionService:
         postal_code: str = "",
         explicit_comparables: list[DvfComparable] | None = None,
         config: PriceIndexConfig,
+        allow_synthetic_fallback: bool = True,
+        source_label_override: str = "",
+        filter_surface: bool = False,
     ) -> ComparableStats:
-        pool: list[DvfComparable] = list(explicit_comparables or [])
-        source_label = "Comparables fournis"
-        if not pool and postal_code and self._dvf.get_cached_comparables(postal_code):
+        pool: list[DvfComparable] = []
+        seen: set[str] = set()
+        for comp in explicit_comparables or []:
+            if comp.mutation_id not in seen:
+                seen.add(comp.mutation_id)
+                pool.append(comp)
+        source_label = source_label_override or "Comparables fournis"
+        if not pool and allow_synthetic_fallback and postal_code and self._dvf.get_cached_comparables(postal_code):
             pool = self._dvf.get_cached_comparables(postal_code)
             source_label = f"Base DVF officielle (secteur {postal_code})"
 
-        # Référentiel secteurs Montpellier
-        if not pool:
+        if not pool and allow_synthetic_fallback:
+            # Référentiel secteurs Montpellier
             combined_loc = f"{city} {sector_label}".lower()
             for sec in MONTPELLIER_SECTORS:
                 short = sec.name.split(" (")[0].lower()
@@ -128,40 +140,42 @@ class ComparableTransactionService:
                             surface_m2=max(20, surface_m2),
                             property_type=property_kind,
                             distance_meters=180 + i * 160,
+                            source="referentiel_secteur",
                         )
                         for i in range(6)
                     ]
                     source_label = f"Référentiel marché local Monty ({sec.name})"
                     break
 
-        # Référentiel national FR/PT par ville connue
-        if not pool:
-            city_key = city.strip().lower()
-            matched_city = next((k for k in CITY_COORDINATES if k in city_key), None)
-            if matched_city:
-                _lat, _lon, c_code, region, ref_m2 = CITY_COORDINATES[matched_city]
-                adj_m2 = round(ref_m2 * (1.07 if "maison" in property_kind.lower() else 1.0))
-                pool = [
-                    DvfComparable(
-                        mutation_id=f"city-{matched_city}-{i}",
-                        date_mutation=f"2026-0{(i % 6) + 1}-10",
-                        year=2026,
-                        price_euro=round((adj_m2 + (i - 2) * 125) * max(20, surface_m2)),
-                        surface_m2=max(20, surface_m2),
-                        property_type=property_kind,
-                        distance_meters=350 + i * 240,
+            # Référentiel national FR/PT par ville connue
+            if not pool:
+                city_key = city.strip().lower()
+                matched_city = next((k for k in CITY_COORDINATES if k in city_key), None)
+                if matched_city:
+                    _lat, _lon, c_code, region, ref_m2 = CITY_COORDINATES[matched_city]
+                    adj_m2 = round(ref_m2 * (1.07 if "maison" in property_kind.lower() else 1.0))
+                    pool = [
+                        DvfComparable(
+                            mutation_id=f"city-{matched_city}-{i}",
+                            date_mutation=f"2026-0{(i % 6) + 1}-10",
+                            year=2026,
+                            price_euro=round((adj_m2 + (i - 2) * 125) * max(20, surface_m2)),
+                            surface_m2=max(20, surface_m2),
+                            property_type=property_kind,
+                            distance_meters=350 + i * 240,
+                            source="referentiel_ville",
+                        )
+                        for i in range(5)
+                    ]
+                    source_label = (
+                        f"Référentiel marché Portugal ({matched_city.title()}, {region})"
+                        if c_code == CountryCode.PT
+                        else f"Repères DVF / marché ({matched_city.title()}, {region})"
                     )
-                    for i in range(5)
-                ]
-                source_label = (
-                    f"Référentiel marché Portugal ({matched_city.title()}, {region})"
-                    if c_code == CountryCode.PT
-                    else f"Repères DVF / marché ({matched_city.title()}, {region})"
-                )
 
-        if not pool:
+        def _empty(reason: str) -> ComparableStats:
             return ComparableStats(
-                comparables_found_count=0,
+                comparables_found_count=len(pool),
                 comparables_retained_count=0,
                 outliers_removed_count=0,
                 median_price_m2=0,
@@ -170,20 +184,59 @@ class ComparableTransactionService:
                 q3_price_m2=0,
                 dispersion_cv=1.0,
                 avg_distance_m=0,
-                source_label="Aucune transaction comparable disponible",
+                source_label=reason,
                 data_date="",
+                data_is_live=False,
+                data_freshness_days=None,
+                data_provenance=source_label_override or "",
             )
 
-        # Filtrage distance & type de bien compatible
+        if not pool:
+            return _empty("Aucune transaction comparable disponible")
+
+        # Une donnée trop ancienne ne doit jamais être présentée comme un comparable actuel.
+        cutoff = date.today() - timedelta(days=max(1, config.max_comparable_age_months) * 31)
+        dated: list[DvfComparable] = []
+        for comp in pool:
+            try:
+                comp_date = date.fromisoformat(comp.date_mutation[:10])
+            except ValueError:
+                continue
+            if comp_date >= cutoff:
+                dated.append(comp)
+        pool = dated
+        if not pool:
+            return _empty("Aucune transaction comparable récente dans la fenêtre configurée")
+
+        # Exclut les locaux non résidentiels / dépendances qui faussent le prix au m².
+        excluded_kinds = ("terrain", "dépendance", "dependance", "garage", "parking", "cave", "local commercial")
+        housing = [c for c in pool if not any(kind in c.property_type.lower() for kind in excluded_kinds)]
+        pool = housing
+        if not pool:
+            return _empty("Aucune mutation résidentielle comparable")
+
+        if filter_surface:
+            surface_filtered = [
+                c for c in pool
+                if 0.55 * max(1, surface_m2) <= c.surface_m2 <= 1.45 * max(1, surface_m2)
+            ]
+            pool = surface_filtered
+            if not pool:
+                return _empty("Aucune mutation de surface comparable")
+
         dist_filtered = [
             c for c in pool if c.distance_meters <= config.max_comparable_distance_m
-        ] or pool
+        ]
+        if not dist_filtered:
+            return _empty("Aucune transaction comparable dans le rayon configuré")
         kind_lower = property_kind.lower()
         same_kind = [
             c for c in dist_filtered
             if (kind_lower in c.property_type.lower()) or (c.property_type.lower() in kind_lower)
         ]
-        working = same_kind if len(same_kind) >= 2 else dist_filtered
+        if not same_kind:
+            return _empty("Aucune transaction du même type de bien")
+        working = same_kind
 
         # Prix/m² + filtrage valeurs aberrantes IQR
         per_m2_pairs = sorted(
@@ -224,6 +277,33 @@ class ComparableTransactionService:
         cv = round(stdev_v / mean_v, 3) if mean_v > 0 else 0.0
         avg_dist = round(sum(p[1].distance_meters for p in retained) / len(retained))
         latest_date = max(p[1].date_mutation for p in retained)
+        try:
+            freshness_days = max(0, (date.today() - date.fromisoformat(latest_date[:10])).days)
+        except ValueError:
+            freshness_days = None
+        sources = {c.source for _price, c in retained}
+        data_is_live = any(src in {"dvf_cache_geo", "dvf_cache_sector", "dvf_api"} for src in sources)
+        if any(src in {"dvf_cache_geo", "dvf_cache_sector"} for src in sources):
+            provenance = "dvf_postgres"
+        elif "dvf_api" in sources:
+            provenance = "dvf_api"
+        else:
+            provenance = "referentiel_indicatif"
+        comparables_detail = [
+            {
+                "mutation_id": comp.mutation_id,
+                "date_mutation": comp.date_mutation[:10],
+                "price_euro": comp.price_euro,
+                "surface_m2": comp.surface_m2,
+                "price_per_m2": comp.price_per_m2,
+                "distance_meters": comp.distance_meters,
+                "property_type": comp.property_type,
+                "source": comp.source,
+                "latitude": comp.latitude,
+                "longitude": comp.longitude,
+            }
+            for _price, comp in retained
+        ]
 
         return ComparableStats(
             comparables_found_count=len(pool),
@@ -237,6 +317,10 @@ class ComparableTransactionService:
             avg_distance_m=avg_dist,
             source_label=source_label,
             data_date=latest_date,
+            data_is_live=data_is_live,
+            data_freshness_days=freshness_days,
+            data_provenance=provenance,
+            comparables_detail=comparables_detail,
         )
 
 
@@ -345,6 +429,16 @@ class PriceConfidenceService:
         elif stats.dispersion_cv >= 0.25:
             score -= 15
 
+        if stats.data_freshness_days is not None:
+            if stats.data_freshness_days <= 180:
+                score += 6
+            elif stats.data_freshness_days > 730:
+                score -= 20
+            elif stats.data_freshness_days > 365:
+                score -= 10
+        if not stats.data_is_live:
+            score -= 8
+
         score = max(20, min(96, score))
         if score >= 78:
             return PriceConfidenceTier.HIGH, score, "Fiabilité élevée", True
@@ -432,6 +526,10 @@ class MontyPriceEngine:
         explicit_comparables: list[DvfComparable] | None = None,
         record_history: bool = True,
         config_override: PriceIndexConfig | None = None,
+        allow_synthetic_fallback: bool = True,
+        source_label_override: str = "",
+        filter_surface: bool = False,
+        geocoding_info: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         cfg = config_override or self.get_config(agency_id)
         if asking_price_euro <= 0 or surface_m2 <= 0:
@@ -447,6 +545,9 @@ class MontyPriceEngine:
             postal_code=postal_code,
             explicit_comparables=explicit_comparables,
             config=cfg,
+            allow_synthetic_fallback=allow_synthetic_fallback,
+            source_label_override=source_label_override,
+            filter_surface=filter_surface,
         )
         tier, reliability_score, confidence_label, display_badge = PriceConfidenceService.evaluate_confidence(stats, cfg)
 
@@ -467,6 +568,10 @@ class MontyPriceEngine:
                 "gap_percent": 0.0,
                 "gap_euro": 0,
                 "comparables": stats.__dict__,
+                "data_is_live": stats.data_is_live,
+                "data_freshness_days": stats.data_freshness_days,
+                "data_provenance": stats.data_provenance,
+                "geocoding": geocoding_info or {},
                 "adjustment_factors": [],
                 "thresholds": {
                     "excellent_deal_pct": cfg.excellent_deal_pct,
@@ -556,6 +661,10 @@ class MontyPriceEngine:
             "gap_percent": gap_pct,
             "gap_euro": gap_euro,
             "comparables": stats.__dict__,
+            "data_is_live": stats.data_is_live,
+            "data_freshness_days": stats.data_freshness_days,
+            "data_provenance": stats.data_provenance,
+            "geocoding": geocoding_info or {},
             "adjustment_factors": factors,
             "thresholds": {
                 "excellent_deal_pct": cfg.excellent_deal_pct,

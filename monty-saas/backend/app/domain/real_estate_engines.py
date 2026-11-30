@@ -487,6 +487,9 @@ class DvfComparable:
     surface_m2: int
     property_type: str
     distance_meters: int
+    latitude: float | None = None
+    longitude: float | None = None
+    source: str = "dvf"
 
     @property
     def price_per_m2(self) -> int:

@@ -6,7 +6,7 @@ import pathlib
 
 from alembic import op
 
-revision = "0012_v3_orchestrator_and_seller_orders"
+revision = "0012_v3_seller_orders"
 down_revision = "0011_monty_price_index"
 branch_labels = None
 depends_on = None
