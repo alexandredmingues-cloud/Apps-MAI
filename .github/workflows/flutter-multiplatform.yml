@@ -8,7 +8,7 @@ on:
   push:
     branches:
       - "migration/flutter-multiplatform-2026-11"
-      - "agent/flutter-multiplatform"
+      - "agent/flutter-*"
     paths:
       - "monty-saas/mobile/**"
       - ".github/workflows/flutter-multiplatform.yml"
