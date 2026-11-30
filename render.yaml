@@ -66,6 +66,10 @@ services:
         sync: false
       - key: APKSIGNER_BIN
         value: /usr/bin/apksigner
+      - key: STORAGE_LOCAL_ROOT
+        value: /opt/render/project/src/monty-saas/backend/storage/uploads
+      - key: DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS
+        value: "5.0"
       - key: PLATFORM_ADMIN_USER_IDS
         sync: false
       - key: LOCAL_LLM_ALLOW_PRIVATE_HOSTS

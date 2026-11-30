@@ -83,9 +83,9 @@ class ObjectStorageAdapter:
 
     def __init__(self, settings: Settings, local_root: pathlib.Path | None = None) -> None:
         self._settings = settings
-        self._local_root = local_root or (
-            pathlib.Path(__file__).resolve().parents[2] / "storage" / "uploads"
-        )
+        configured_root = settings.storage_local_root.strip()
+        default_root = pathlib.Path(__file__).resolve().parents[2] / "storage" / "uploads"
+        self._local_root = local_root or (pathlib.Path(configured_root) if configured_root else default_root)
         self._local_root.mkdir(parents=True, exist_ok=True)
 
     @staticmethod

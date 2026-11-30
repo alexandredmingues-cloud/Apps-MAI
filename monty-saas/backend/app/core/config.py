@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import secrets
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 # Secret éphémère stable au niveau du processus worker (évite l'invalidation des JWT entre requêtes en dev)
 _PROCESS_EPHEMERAL_DEV_SECRET: str = secrets.token_urlsafe(32)
@@ -77,6 +78,8 @@ class Settings:
     apk_signing_cert_sha256: str = ""
     apksigner_bin: str = ""
     storage_allow_local_fallback: bool = False
+    storage_local_root: str = ""
+    database_startup_check_timeout_seconds: float = 5.0
 
     @property
     def effective_anthropic_keys(self) -> list[str]:
@@ -117,6 +120,52 @@ class Settings:
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
+
+    @property
+    def database_scheme(self) -> str:
+        url = self.database_url.strip()
+        return urlsplit(url).scheme.lower() if url else ""
+
+    @property
+    def database_is_postgres(self) -> bool:
+        scheme = self.database_scheme
+        return scheme in {"postgres", "postgresql"} or scheme.startswith("postgresql+")
+
+    @property
+    def storage_backend_configured(self) -> str:
+        if self.supabase_url and self.supabase_service_role_key:
+            return "supabase"
+        if self.s3_endpoint and self.s3_bucket and self.s3_access_key and self.s3_secret_key:
+            return "s3"
+        return "local"
+
+    @property
+    def storage_persistent(self) -> bool:
+        """Le repli disque local n'est persistant que si son point de montage est explicitement configuré."""
+        return self.storage_backend_configured in {"supabase", "s3"} or bool(self.storage_local_root)
+
+    def production_config_errors(self) -> list[str]:
+        if not self.is_production:
+            return []
+        errors: list[str] = []
+        if not self.database_url:
+            errors.append("DATABASE_URL (PostgreSQL/Supabase) est obligatoire en production.")
+        elif not self.database_is_postgres:
+            errors.append(
+                "DATABASE_URL doit pointer vers PostgreSQL "
+                f"(postgres:// ou postgresql+asyncpg://), schéma reçu: '{self.database_scheme}'."
+            )
+        try:
+            _ = self.effective_jwt_secret
+        except RuntimeError as exc:
+            errors.append(str(exc))
+        return errors
+
+    def assert_production_ready(self) -> None:
+        """Fail-fast: refuse de démarrer en production sans base PostgreSQL ni JWT sûr."""
+        errors = self.production_config_errors()
+        if errors:
+            raise RuntimeError("Configuration de production invalide : " + " | ".join(errors))
 
     @property
     def can_issue_dev_session(self) -> bool:
@@ -198,4 +247,8 @@ def load_settings() -> Settings:
         apksigner_bin=os.environ.get("APKSIGNER_BIN", "").strip(),
         storage_allow_local_fallback=_parse_bool(os.environ.get("STORAGE_ALLOW_LOCAL_FALLBACK"), default=False),
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
+        storage_local_root=os.environ.get("STORAGE_LOCAL_ROOT", "").strip(),
+        database_startup_check_timeout_seconds=float(
+            os.environ.get("DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS", "5.0")
+        ),
     )

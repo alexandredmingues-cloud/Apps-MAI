@@ -15,7 +15,16 @@ def get_settings() -> Settings:
 
 
 def get_db_session_factory(settings: Settings = Depends(get_settings)):
-    return get_session_factory(settings.database_url)
+    factory = get_session_factory(settings.database_url)
+    if factory is None:
+        # Fail-closed : en production, aucun router ne doit silencieusement basculer en mémoire.
+        if settings.is_production:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Base PostgreSQL non configurée : le repli mémoire est interdit en production.",
+            )
+        return None
+    return factory
 
 
 def get_current_tenant(

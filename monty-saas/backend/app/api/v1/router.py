@@ -76,7 +76,10 @@ class HealthResponse(BaseModel):
     database_configured: bool
     database_reachable: bool | None = None
     database_latency_ms: float | None = None
+    database_required_in_production: bool = False
     storage_mode: str
+    storage_backend: str = "local"
+    storage_persistent: bool = False
     dev_auth_enabled: bool
     redis_configured: bool
     redis_reachable: bool | None = None
@@ -143,7 +146,10 @@ async def health_check(
         database_configured=bool(settings.database_url),
         database_reachable=db_reachable,
         database_latency_ms=db_latency_ms,
+        database_required_in_production=settings.is_production,
         storage_mode="postgresql_rls" if settings.database_url else "in_memory_fallback",
+        storage_backend=settings.storage_backend_configured,
+        storage_persistent=settings.storage_persistent,
         dev_auth_enabled=settings.can_issue_dev_session,
         redis_configured=bool(settings.redis_url),
         redis_reachable=redis_reachable,
