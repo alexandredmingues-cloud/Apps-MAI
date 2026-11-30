@@ -4,7 +4,8 @@
 - Branche : `integration/firebase-rls-2026-11-29` (branche de PR #40)
 - Base : `main`
 - Date : 2026-11-30
-- Commit(s) : `5bd2442` (`fix(price-index): use geolocated DVF comparables and cryptographic APK signatures`)
+- Commit(s) : `5bd2442` (correctifs) + commits de documentation sur la même branche
+- HEAD de code vérifié : `5bd2442` ; HEAD final (docs inclus) également au vert
 - Environnement : Python 3.13.15, PostgreSQL 17.12, apksigner 35.0.2-1, OpenSSL 3.5.7, Node 20
 
 ## 1. État initial constaté
@@ -101,7 +102,7 @@ npm run typecheck        → OK
 npm run lint             → OK (warnings préexistants)
 NEXT_TELEMETRY_DISABLED=1 npm run build → OK
 
-# CI exact-HEAD 5bd2442
+# CI exact-HEAD 5bd2442 (code) puis HEAD de documentation
 Vercel Preview Comments                 → success
 Firestore Security Rules                → success
 Frontend Next.js Typecheck & Build      → success

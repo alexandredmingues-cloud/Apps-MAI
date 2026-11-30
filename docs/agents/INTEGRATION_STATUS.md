@@ -13,7 +13,7 @@ Base : `main` (lecture seule)
 | Firestore Security Rules | success |
 | Vercel Preview Comments | success |
 
-HEAD vérifié : `5bd2442` — tous les jobs au vert.
+HEAD de code vérifié : `5bd2442` — tous les jobs au vert ; HEAD final (documentation incluse) également au vert.
 
 ## Issues traitées
 
