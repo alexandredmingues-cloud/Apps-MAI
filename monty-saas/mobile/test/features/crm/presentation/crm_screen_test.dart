@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -355,5 +356,54 @@ void main() {
     expect(tester.takeException(), isNull);
     expectMinTapTargets(tester, find.byType(IconButton));
     expectMinTapTargets(tester, find.byType(ChoiceChip).first);
+  });
+
+  testWidgets('une réponse lente n’écrase pas une recherche plus récente',
+      (tester) async {
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final slowSearch = Completer<void>();
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        final role = request.url.queryParameters['role'];
+        final query = request.url.queryParameters['query'] ?? '';
+        if (role == 'BUYER') {
+          return jsonResponse(<String, dynamic>{
+            'contacts': [
+              contactJson(id: 'c-fast', name: 'Acheteur Récent', role: 'BUYER'),
+            ],
+          });
+        }
+        if (query == 'dupont') {
+          await slowSearch.future;
+          return jsonResponse(<String, dynamic>{
+            'contacts': [
+              contactJson(id: 'c-slow', name: 'Dupont Obsolète', role: 'LEAD'),
+            ],
+          });
+        }
+        return jsonResponse(<String, dynamic>{'contacts': <Object>[]});
+      }
+      return jsonResponse(<String, dynamic>{'tasks': <Object>[]});
+    });
+
+    await tester.pumpWidget(wrapApp(
+      CrmScreen(session: controller, repository: repository),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'dupont');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Dupont Obsolète'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Acquéreurs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Acheteur Récent'), findsOneWidget);
+
+    slowSearch.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Acheteur Récent'), findsOneWidget);
+    expect(find.text('Dupont Obsolète'), findsNothing);
   });
 }

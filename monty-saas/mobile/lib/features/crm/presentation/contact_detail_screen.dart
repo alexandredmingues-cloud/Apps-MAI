@@ -67,6 +67,10 @@ class _ContactDetailViewState extends State<ContactDetailView> {
   String? _error;
   String? _notesError;
 
+  /// Incremented on every reload so a slow response for a previous contact
+  /// cannot overwrite the state of the contact currently displayed.
+  int _loadGeneration = 0;
+
   bool get _canReadNotes => widget.session.can('private_notes:read');
   bool get _canWriteNotes => widget.session.can('private_notes:write');
 
@@ -92,14 +96,17 @@ class _ContactDetailViewState extends State<ContactDetailView> {
   }
 
   Future<void> _load() async {
-    await _loadContact();
-    await _loadNotes();
+    final generation = ++_loadGeneration;
+    await _loadContact(generation: generation);
+    if (!mounted || generation != _loadGeneration) return;
+    await _loadNotes(generation: generation);
   }
 
-  Future<void> _loadContact() async {
+  Future<void> _loadContact({int? generation}) async {
+    final requestGeneration = generation ?? _loadGeneration;
     try {
       final contact = await widget.repository.contactById(widget.contactId);
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() {
         _contact = contact;
         _error = contact == null
@@ -108,13 +115,13 @@ class _ContactDetailViewState extends State<ContactDetailView> {
         _loading = false;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() {
         _error = error.message;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() {
         _error = 'Impossible de charger la fiche contact.';
         _loading = false;
@@ -122,28 +129,31 @@ class _ContactDetailViewState extends State<ContactDetailView> {
     }
   }
 
-  Future<void> _loadNotes() async {
-    if (!_canReadNotes || _contact == null) return;
+  Future<void> _loadNotes({int? generation}) async {
+    final requestGeneration = generation ?? _loadGeneration;
+    if (!mounted || !_canReadNotes || _contact == null) return;
     setState(() {
       _loadingNotes = true;
       _notesError = null;
     });
     try {
       final notes = await widget.repository.privateNotes(widget.contactId);
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() => _notes = notes);
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() {
         _notesError = error.kind == ApiErrorKind.forbidden
             ? 'Notes privées non autorisées pour votre rôle.'
             : error.message;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _loadGeneration) return;
       setState(() => _notesError = 'Notes privées indisponibles.');
     } finally {
-      if (mounted) setState(() => _loadingNotes = false);
+      if (mounted && requestGeneration == _loadGeneration) {
+        setState(() => _loadingNotes = false);
+      }
     }
   }
 
