@@ -76,9 +76,13 @@ Arguments d'instrumentation (absents ⇒ test **ignoré explicitement**, jamais 
   (« contient le stub CI »).
 - **Local** : `scripts/check_firebase_stub.sh release` → exit 0 sur configuration réaliste,
   exit 1 sur stub.
-- **CI émulateur** : le workflow `android-instrumented.yml` exécute l'installation, le lancement,
-  le smoke test et les tests instrumentés sur l'émulateur GitHub Actions (API 34). Les résultats
-  et artefacts de l'exécution courante sont dans l'onglet Actions de la PR #56.
+- **CI émulateur (run `46502688316`)** : 5 tests instrumentés, **2 passés, 0 échec, 3 ignorés**
+  (`backendHealthEndpointIsReachable`, `useAppContext`), smoke install/lancement **PASS**
+  (`topResumedActivity=com.aistudio.montyimmo.kxmpzq/com.example.MainActivity`).
+  Artefacts téléchargés et vérifiés : `screenshot.png`, `ui-dump.xml`, `logcat.txt`,
+  `adb-install.log`, `am-start.log`, `resumed-activity.log`, `TEST-emulator-5554 - 14-_app-.xml`.
+- Le workflow postérieur au correctif de propagation des codes de sortie est relancé sur le head
+  final ; ses résultats sont dans l'onglet Actions de la PR #56.
 
 ## Limites honnêtes
 
