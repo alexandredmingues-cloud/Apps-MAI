@@ -415,11 +415,13 @@ class RlsSignedContextMigrationTests(unittest.TestCase):
         block = block[: block.index(";")]
         self.assertIn("monty_role_rank_for_policy() > monty_role_rank(role)", block)
 
-    def test_downgrade_restores_guc_and_drops_the_secret(self) -> None:
-        downgrade = self.source[self.source.index("_DOWNGRADE_SQL") :]
-        self.assertIn("current_setting('app.current_agency_id'", downgrade)
-        self.assertIn("DROP SCHEMA IF EXISTS monty_private CASCADE", downgrade)
-        self.assertIn("i.invite_code_hash = v_code_hash", downgrade)
+    def test_downgrade_is_refused_because_it_would_restore_unsigned_guc(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        message = str(raised.exception)
+        self.assertIn("forward-only", message)
+        self.assertIn("unsigned RLS context", message)
+        self.assertNotIn("_DOWNGRADE_SQL", self.source)
 
 
 class MigrationParentResolutionTests(unittest.TestCase):
@@ -485,10 +487,13 @@ class RlsRoleRankCapMigrationTests(unittest.TestCase):
         self.assertIn("v_authenticated IS NOT NULL", body)
         self.assertIn("autre adresse e-mail que celle de votre compte", body)
 
-    def test_downgrade_restores_the_uncapped_rank(self) -> None:
-        downgrade = self.source[self.source.index("_DOWNGRADE_SQL") :]
-        self.assertIn("GREATEST(", downgrade)
-        self.assertNotIn("LEAST(", downgrade)
+    def test_downgrade_is_refused_because_it_would_restore_the_uncapped_rank(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        message = str(raised.exception)
+        self.assertIn("forward-only", message)
+        self.assertIn("unsigned RLS context", message)
+        self.assertNotIn("_DOWNGRADE_SQL", self.source)
 
 
 class MigrationConcurrencyTests(unittest.TestCase):

@@ -262,7 +262,8 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
         self.assertEqual(version, HEAD_REVISION)
 
     def test_downgrade_0009_restores_0008_contract_then_upgrades_back(self) -> None:
-        self._alembic("upgrade", "head")
+        # Scénario historique isolé : ne pas traverser 0023/0024, forward-only.
+        self._alembic("upgrade", "0009_notaries_rnic")
         self._seed_two_agencies()
         self._execute(
             """
@@ -286,7 +287,7 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
         )[0]
         self.assertNotIn("agency_notifications", function_body)
 
-        self._alembic("upgrade", "head")
+        self._alembic("upgrade", "0009_notaries_rnic")
         (constraint_def,) = self._fetchall(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'public_inbound_leads_lead_kind_check'"
         )[0]
