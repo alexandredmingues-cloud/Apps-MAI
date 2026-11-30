@@ -25,8 +25,9 @@ pour A, ferme le pool, rouvre un nouvel engine, relit le contact, puis un **proc
 neuf** relit la ligne (preuve de persistance après redémarrage). Il vérifie aussi que B ne voit
 pas la ligne et qu'une écriture inter-agence est refusée par RLS.
 
-Suite complète exécutée le même jour : `python -m unittest discover -s tests` →
-**364 tests, OK (2 skipped)**, avec les tests PostgreSQL réels activés.
+Suite complète exécutée le même jour avec `TEST_DATABASE_URL` et
+`TEST_DATABASE_URL_SYNC` : `python -m unittest discover -s tests` →
+**366 tests, OK, 0 skipped**, y compris la persistance et la RLS PostgreSQL réelles.
 
 ## Projet Supabase dédié — état vérifié, migration non terminée
 
