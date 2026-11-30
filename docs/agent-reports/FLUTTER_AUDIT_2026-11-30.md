@@ -15,6 +15,7 @@
 | PR #4 (brouillon) | head `aed6a5501b63ec0b8c42a9331809d22091ec086d`, base `main`, 37 fichiers, +2313/−164 | API GitHub |
 | PR #27 (brouillon, empilée sur #4) | head `070ad2ad56618494a9ed34fc77b1750e9ed3cda3`, 122 fichiers, +9963/−493 | API GitHub |
 | PR #47 (brouillon, docs) | `21ea61c8e3`, 1 fichier | API GitHub |
+| PR #51 (brouillon, cette session) | `agent/flutter-audit-2026-11-30`, base `agent/flutter-multiplatform`, 6 fichiers | API GitHub |
 | PR ouvertes | 25 au total, toutes en brouillon sauf #1, #2, #30 | API GitHub |
 | Dernier CI Flutter sur `070ad2a` | run `46253927429` : succès (analyze, 112 tests, APK debug, Web release, iOS simulateur) | API GitHub Actions + logs téléchargés |
 | Contenu Dart sur `main` | 0 fichier (`find -name "*.dart"`) | arborescence |
@@ -138,13 +139,24 @@ Reproduction des défauts (avant correctif, sur les 3 nouveaux tests) :
   Found 0 widgets with text "Acheteur Récent"
 ```
 
+CI sur le commit d'audit `a26c628` (branche poussée, runs `46412348051` et `46412373612`, tous deux **succès**) :
+
+```
+Static analysis        → No issues found! (15.6s)
+Widget tests           → 00:14 +115: All tests passed!
+Build Android APK debug→ ✓ Built build/app/outputs/flutter-apk/app-debug.apk
+Build Flutter Web      → ✓ Built build/web
+iOS simulateur         → No issues found! / 00:29 +115: All tests passed!
+                         ✓ Built build/ios/iphonesimulator/Runner.app
+```
+
 ## 7. Tests non exécutés et raisons
 
 | Test exigé | Statut | Raison |
 |---|---|---|
-| Build APK debug local | **non exécuté** | Ni JDK ni Android SDK dans cet environnement. Preuve indirecte : CI run `46253927429` a produit `app-debug.apk` sur le commit de base. |
+| Build APK debug local | **non exécuté localement** | Ni JDK ni Android SDK dans cet environnement. **Vérifié en CI sur le commit d'audit** (`a26c628`, run `46412348051`). |
 | Build APK/AAB **release signé** | **non exécuté** | Aucun keystore de production fourni; interdit d'utiliser une clé réelle. |
-| Build iOS | **non exécuté localement** | Pas de macOS/Xcode. Preuve CI : `flutter build ios --simulator --no-codesign` → `✓ Built build/ios/iphonesimulator/Runner.app` (run `46253927429`). |
+| Build iOS local | **non exécuté localement** | Pas de macOS/Xcode. **Vérifié en CI sur le commit d'audit** : `✓ Built build/ios/iphonesimulator/Runner.app`, sans signature. |
 | Installation émulateur/appareil | **non exécuté** | Aucun émulateur ni appareil disponible. |
 | Tests d'intégration bout-en-bout avec backend réel | **non exécuté** | Aucun backend démarré, aucune base PostgreSQL; les tests existants simulent l'API. |
 | Comparaison fonctionnelle Kotlin ↔ Flutter sur appareil | **non exécutée** | Nécessite un build Kotlin instrumenté et un appareil. |
@@ -187,11 +199,11 @@ Reproduction des défauts (avant correctif, sur les 3 nouveaux tests) :
 | Deep links Web | Partiellement fonctionnelle — code vérifié, hébergement et réécriture SPA absents |
 | Sécurité du jeton sur Web | Défectueuse au regard du risque XSS (R1) — non corrigée |
 | Biens, acquéreurs, vendeur, documents, DVF, HCSF, carte, IA, paiement | Absentes |
-| Build Web release | Fonctionnelle et vérifiée (build local + CI) |
-| Build Android debug | Vérifiée en CI sur le commit de base — non reproduite localement |
+| Build Web release | Fonctionnelle et vérifiée (build local + CI sur le commit d'audit) |
+| Build Android debug | Fonctionnelle et vérifiée en CI sur le commit d'audit |
 | Build Android release signé | Absente (pas de keystore) |
-| Build iOS | Vérifiée en CI (simulateur, sans signature) — non reproduite localement |
-| Tests unitaires/widget | Fonctionnelle et vérifiée — 115/115 |
+| Build iOS | Fonctionnelle et vérifiée en CI (simulateur, sans signature) sur le commit d'audit |
+| Tests unitaires/widget | Fonctionnelle et vérifiée — 115/115 en local et en CI |
 | Tests d'intégration réels | Absents |
 
 ## 12. Décisions demandées
