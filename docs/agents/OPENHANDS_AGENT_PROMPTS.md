@@ -4,7 +4,9 @@
 **Dépôt :** `alexandredmingues-cloud/Apps-MAI`  
 **Branche documentaire :** `docs/openhands-agent-prompts-2026-11-30`
 
-Ce document contient les instructions à copier dans six sessions OpenHands indépendantes. Il définit les responsabilités, les limites de modification et les preuves exigées. Il ne prouve pas que les sessions ont été créées ou démarrées.
+Ce document contient les instructions à copier dans six sessions OpenHands indépendantes. Il définit les responsabilités, les limites de modification et les preuves exigées.
+
+**Sessions créées le 30 novembre 2026 (11:36–11:37 UTC).** Les six sessions existent et exécutent réellement des actions sur le dépôt (sandbox `RUNNING`, appels d'outils `terminal` observés). Le registre vérifié figure en section 7. Une session en cours d'exécution ne vaut pas encore validation : les résultats, tests et SHA doivent être rapportés par chaque agent.
 
 ---
 
@@ -332,12 +334,27 @@ Tu es le coordinateur de MON-AGENT. Tu répartis les missions, limites les cheva
 
 | Agent | Session OpenHands | Branche | État réel | Dernier SHA | Tests | Blocages |
 |---|---|---|---|---|---|---|
-| SECURITY | À renseigner | À renseigner | Non confirmé | — | — | — |
-| BACKEND | À renseigner | À renseigner | Non confirmé | — | — | — |
-| FLUTTER | À renseigner | À renseigner | Non confirmé | — | — | — |
-| CRM | À renseigner | À renseigner | Non confirmé | — | — | — |
-| QA | À renseigner | À renseigner | Non confirmé | — | — | — |
-| INTEGRATION | À renseigner | À renseigner | Non confirmé | — | — | — |
+| SECURITY | `69f4dc1c02db488cb9d06c711ff8588f` | `agent/security-audit-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+| BACKEND | `018b93e869d6487993c7ee28794a2154` | `agent/backend-audit-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+| FLUTTER | `6b420bfb19c34719b142cc5635e4137b` | `agent/flutter-audit-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+| CRM | `6855680c10924662bbdeba71b78a9639` | `agent/crm-real-estate-audit-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+| QA | `4b14d6c5c54948eb849198c7dc0ae9df` | `agent/qa-performance-audit-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+| INTEGRATION | `7189e9e9247a4614b2b25faab32646de` | `agent/integration-map-2026-11-30` | En cours d'exécution — sandbox `RUNNING` (30/11 11:39 UTC) | — (non encore rapporté) | — | — |
+
+### Registre vérifié des sessions (30 novembre 2026, 11:39 UTC)
+
+Preuves relevées via l'API OpenHands Cloud (`GET /api/v1/app-conversations`, `GET /api/v1/conversation/{id}/events/search`) : statut d'exécution `running`, sandbox `RUNNING`, et appels d'outils `terminal` effectifs dans chaque session.
+
+| Agent | `app_conversation_id` | `start_task_id` | Sandbox | URL Canvas | Actions observées |
+|---|---|---|---|---|---|
+| SECURITY | `69f4dc1c02db488cb9d06c711ff8588f` | `9bf45284cd5b43c98608181c5e659fc6` | `4HDjTuL0JdpOT8rCe1XPdo` | https://app.all-hands.dev/canvas/conversations/69f4dc1c02db488cb9d06c711ff8588f | 24 |
+| BACKEND | `018b93e869d6487993c7ee28794a2154` | `48a78b46a6cb4f7aa3ba4747fe4acec8` | à confirmer | https://app.all-hands.dev/canvas/conversations/018b93e869d6487993c7ee28794a2154 | 24 |
+| FLUTTER | `6b420bfb19c34719b142cc5635e4137b` | `4b7616c17cdf4aabbc096be6c6334481` | à confirmer | https://app.all-hands.dev/canvas/conversations/6b420bfb19c34719b142cc5635e4137b | 30 |
+| CRM | `6855680c10924662bbdeba71b78a9639` | `22347b8f716748baa0dbdff2219e4aaa` | à confirmer | https://app.all-hands.dev/canvas/conversations/6855680c10924662bbdeba71b78a9639 | 32 |
+| QA | `4b14d6c5c54948eb849198c7dc0ae9df` | `96f59372e17c42c3850bf41d5cb53eb4` | à confirmer | https://app.all-hands.dev/canvas/conversations/4b14d6c5c54948eb849198c7dc0ae9df | 30 |
+| INTEGRATION | `7189e9e9247a4614b2b25faab32646de` | `038f2b10bb124be68cdb7a90e2bcc670` | à confirmer | https://app.all-hands.dev/canvas/conversations/7189e9e9247a4614b2b25faab32646de | 27 |
+
+Prompt transmis à chaque session : gouvernance commune (section 0), section spécialisée de l'agent, état réel du dépôt au 30/11 (branches et PR existantes, PR #4 à préserver), et premier livrable exigé (audit court, branche dédiée, rapport structuré). Aucun agent n'a reçu d'autorité de fusion ou de déploiement.
 
 ---
 
