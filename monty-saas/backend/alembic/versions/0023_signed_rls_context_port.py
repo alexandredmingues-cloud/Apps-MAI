@@ -1,9 +1,4 @@
-"""Port du contexte RLS signé (audit SECURITY §16) : plus aucun GUC brut d'autorisation.
-
-Contenu : voir `0023_signed_rls_context_port.sql`.
-Le downgrade restaure les helpers GUC de 0022 (identité non signée), l'ancienne policy
-DELETE des invitations et la signature 4 arguments avec `p_email` optionnel.
-"""
+"""Le downgrade est volontairement interdit : revenir aux GUC non signés réintroduirait une usurpation d'identité tenant. Utiliser une restauration de sauvegarde revue ou une migration corrective forward-only."""
 
 from __future__ import annotations
 
