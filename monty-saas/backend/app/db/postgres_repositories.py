@@ -23,7 +23,7 @@ from app.core.security import (
     InputSanitizer,
     create_access_token,
     hash_password,
-    verify_password,
+    verify_password_or_dummy,
 )
 from app.db.session import get_service_session_factory, set_rls_context, tenant_db_session
 from app.domain.auth_and_billing import AgencyBillingState, AuthSessionResult, InviteRecord, SAAS_PLANS
@@ -297,7 +297,10 @@ class PostgresAuthRepository:
                         {"email": clean_email},
                     )
                 ).mappings().first()
-                if row is None or not row["is_active"] or not verify_password(password, row["password_hash"]):
+                if row is None:
+                    verify_password_or_dummy(password, None)
+                    raise ValueError("Identifiants invalides.")
+                if not row["is_active"] or not verify_password_or_dummy(password, row["password_hash"]):
                     raise ValueError("Identifiants invalides.")
 
                 await session.execute(

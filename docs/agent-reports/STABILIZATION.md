@@ -2,7 +2,7 @@
 
 **Date UTC** : 2026-11-30
 **HEAD de départ** : `5958c48`
-**HEAD testé (code)** : `f673906`
+**HEAD testé (code)** : port #21 HTTP/login timing (commit de stabilisation suivant)
 **HEAD CI** : `69eec54` — run `46330424804`
 **Branche** : `integration/firebase-rls-2026-11-29`
 **Interdits respectés** : aucun merge dans `main`, aucun déploiement, aucune DB/secrets de
@@ -78,9 +78,9 @@ npm run build → OK
 
 **NE PAS FUSIONNER.** La branche est un candidat stabilisé, pas une branche prête :
 - tests backend/Firestore/frontend verts et migrations sûres ;
-- mais #21/#5 code/tests partiels et audit indépendant en attente. La CI exact-HEAD est verte
-  sur `69eec54`.
+- mais throttling/storage fail-fast/RNIC/billing restent partiels et l’audit indépendant
+  est en attente. La CI exact-HEAD est verte sur le run final de la PR #40.
 
-Prochaines actions : porter les modules #21/#5 manquants avec leurs tests ; faire la revue
-indépendante ; revalider la CI sur le commit final ; ensuite seulement recommander la fusion.
-La PR brouillon #40 existe uniquement pour la CI, sans merge.
+Prochaines actions : porter throttling Redis, storage fail-fast et RNIC/billing avec leurs
+tests ; faire la revue indépendante ; revalider la CI sur le commit final ; ensuite seulement
+recommander la fusion. La PR brouillon #40 existe uniquement pour la CI, sans merge.

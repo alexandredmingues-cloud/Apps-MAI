@@ -52,6 +52,28 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+_DUMMY_LOCK = Lock()
+_dummy_password_hash: str | None = None
+
+
+def dummy_password_hash() -> str:
+    """Empreinte jetable, mêmes paramètres scrypt, pour égaliser le coût du login."""
+    global _dummy_password_hash
+    if _dummy_password_hash is None:
+        with _DUMMY_LOCK:
+            if _dummy_password_hash is None:
+                _dummy_password_hash = hash_password(secrets.token_hex(16))
+    return _dummy_password_hash
+
+
+def verify_password_or_dummy(password: str, stored_hash: str | None) -> bool:
+    """Vérifie un mot de passe ; sans empreinte connue, consomme le même temps."""
+    if not stored_hash:
+        verify_password(password, dummy_password_hash())
+        return False
+    return verify_password(password, stored_hash)
+
+
 def create_access_token(
     subject_user_id: str,
     agency_id: str,
