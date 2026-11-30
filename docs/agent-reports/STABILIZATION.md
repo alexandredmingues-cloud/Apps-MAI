@@ -3,6 +3,7 @@
 **Date UTC** : 2026-11-30
 **HEAD de départ** : `5958c48`
 **HEAD testé (code)** : `f673906`
+**HEAD CI** : `69eec54` — run `46330424804`
 **Branche** : `integration/firebase-rls-2026-11-29`
 **Interdits respectés** : aucun merge dans `main`, aucun déploiement, aucune DB/secrets de
 production modifiés, PR #4 (`aed6a55`) intacte.
@@ -31,8 +32,8 @@ production modifiés, PR #4 (`aed6a55`) intacte.
 | Backend | **VERIFIED** | `322 tests OK, 0 skip` avec PostgreSQL 17 / `monty_test`. |
 | Firestore | **VERIFIED** | `npm test` : 13/13 pass, émulateur Firestore. |
 | Frontend | **VERIFIED** | `npm run typecheck` OK ; `npm run lint` OK ; `npm run build` OK. |
-| Android | **BLOCKED (local)** | Pas de Gradle/SDK Android dans le conteneur ; #24 `88f7eb2` a Android vert en CI, mais pas le HEAD final. |
-| CI exact-HEAD final | **MISSING/BLOCKED** | Workflow déclenché seulement sur `main`/`develop` ou PR ; aucun token GitHub/PR disponible. Aucun run pour `f673906`. |
+| Android | **VERIFIED (CI)** | Job Android `success` sur le run `46330424804`, head `69eec54`. Exécution locale bloquée faute de Gradle/SDK. |
+| CI exact-HEAD | **VERIFIED** | Run [46330424804](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/46330424804), head `69eec54` ; Firestore, Backend, Android et Frontend `success`. |
 | Audit indépendant | **PENDING** | Non réalisé par un tiers ; à faire par GPT-6/Hands avant toute recommandation de fusion. |
 | Code/tests #21 et #5 (hors migrations) | **PARTIAL** | Throttling/login timing/http hardening/storage fail-fast/RNIC/billing non portés ; pas de revendication de couverture complète. |
 
@@ -69,17 +70,17 @@ npm run build → OK
    la migration échoue volontairement avec diagnostic, sans suppression.
 4. **0025 marketplace** : la policy anonyme doit être validée sur le portail public réel.
 5. **Android** non exécuté localement ; CI finale non lancée.
-6. **CI exact-HEAD absente** : aucun run pour le HEAD final ; les runs #24 `88f7eb2`
-   (backend/Android verts, frontend rouge) ne prouvent pas ce HEAD.
+6. **CI exact-HEAD** : verte sur `69eec54` ; le commit de rapport est docs-only et doit
+   être revalidé sur son propre SHA.
 7. **Audit indépendant non fait**.
 
 ## Recommandation
 
 **NE PAS FUSIONNER.** La branche est un candidat stabilisé, pas une branche prête :
 - tests backend/Firestore/frontend verts et migrations sûres ;
-- mais #21/#5 code/tests partiels, Android local bloqué, CI exact-HEAD absente et audit
-  indépendant en attente.
+- mais #21/#5 code/tests partiels et audit indépendant en attente. La CI exact-HEAD est verte
+  sur `69eec54`.
 
-Prochaines actions : ouvrir une PR brouillon avec un token GitHub pour déclencher la CI
-sur le HEAD exact ; porter les modules #21/#5 manquants avec leurs tests ; exécuter
-Android ; faire la revue indépendante ; ensuite seulement recommander la fusion.
+Prochaines actions : porter les modules #21/#5 manquants avec leurs tests ; faire la revue
+indépendante ; revalider la CI sur le commit final ; ensuite seulement recommander la fusion.
+La PR brouillon #40 existe uniquement pour la CI, sans merge.
