@@ -19,6 +19,20 @@ fun requireRealFirebaseConfig() {
         "Injectez-le via le secret GitHub Actions GOOGLE_SERVICES_JSON_BASE64 (voir docs/FIREBASE_SETUP.md)."
     )
   }
+  val content = googleServicesFile.readText()
+  val stubMarkers = listOf("monty-ci-stub", "AIzaSyCI-STUB-NOT-A-REAL-KEY", "1:000000000000:android:")
+  if (stubMarkers.any(content::contains)) {
+    throw GradleException(
+      "Build Release refusée : app/google-services.json contient le stub CI. " +
+        "Injectez la configuration Firebase réelle via GOOGLE_SERVICES_JSON_BASE64."
+    )
+  }
+  if (!content.contains("\"client_type\"") || !Regex("\"client_type\"\\s*:\\s*3").containsMatchIn(content)) {
+    throw GradleException(
+      "Build Release refusée : google-services.json ne contient pas de client OAuth Web " +
+        "(client_type=3), requis par Google Sign-In Credential Manager."
+    )
+  }
 }
 
 if (releaseRequested) {
