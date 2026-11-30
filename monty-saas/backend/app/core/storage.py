@@ -14,6 +14,10 @@ import urllib.request
 from app.core.config import Settings
 
 
+class StorageUnavailableError(RuntimeError):
+    """Le backend objet configuré a refusé l'écriture ; aucun repli local silencieux."""
+
+
 @dataclass(frozen=True)
 class StoredObjectInfo:
     backend: str  # "supabase" | "s3" | "local"
@@ -222,8 +226,8 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                return self._after_cloud_upload_failure(backend, clean_key, raw_bytes, exc)
         elif backend == "s3":
             put_url = _build_s3_presigned_url(
                 endpoint=self._settings.s3_endpoint,
@@ -245,10 +249,12 @@ class ObjectStorageAdapter:
                 with urllib.request.urlopen(req, timeout=20.0):
                     pass
                 return self.issue_signed_url(object_key=clean_key, method="GET")
-            except (urllib.error.URLError, TimeoutError, OSError):
-                pass
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                return self._after_cloud_upload_failure(backend, clean_key, raw_bytes, exc)
 
-        # Fallback disque local sécurisé
+        return self._write_local(clean_key, raw_bytes)
+
+    def _write_local(self, clean_key: str, raw_bytes: bytes) -> StoredObjectInfo:
         local_target = self._local_path(clean_key)
         local_target.parent.mkdir(parents=True, exist_ok=True)
         local_target.write_bytes(raw_bytes)
@@ -259,3 +265,16 @@ class ObjectStorageAdapter:
             local_path=str(local_target),
             expires_in_seconds=900,
         )
+
+    def _after_cloud_upload_failure(
+        self,
+        backend: str,
+        clean_key: str,
+        raw_bytes: bytes,
+        exc: Exception,
+    ) -> StoredObjectInfo:
+        if self._settings.storage_allow_local_fallback and not self._settings.is_production:
+            return self._write_local(clean_key, raw_bytes)
+        raise StorageUnavailableError(
+            f"Stockage {backend} indisponible : écriture refusée, aucun repli local autorisé."
+        ) from exc

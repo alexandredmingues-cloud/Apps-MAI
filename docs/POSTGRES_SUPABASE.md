@@ -14,6 +14,8 @@
   `STORAGE_LOCAL_ROOT_PERSISTENT=true` (volume monté confirmé). Sinon, Supabase Storage ou S3.
 - `STORAGE_ALLOW_LOCAL_FALLBACK=true` est refusé en production : une panne cloud ne doit jamais
   écrire silencieusement sur un disque local.
+- Un échec d'upload Supabase/S3 lève `StorageUnavailableError` et renvoie HTTP 503. Le repli local
+  n'est possible qu'en développement avec `STORAGE_ALLOW_LOCAL_FALLBACK=true`.
 
 ## Preuve locale (PostgreSQL 17, et CI PostgreSQL 16)
 
@@ -32,7 +34,7 @@ pas la ligne et qu'une écriture inter-agence est refusée par RLS.
 
 Suite complète exécutée le même jour avec `TEST_DATABASE_URL` et
 `TEST_DATABASE_URL_SYNC` : `python -m unittest discover -s tests` →
-**367 tests, OK, 0 skipped**, y compris la persistance et la RLS PostgreSQL réelles.
+**376 tests, OK, 0 skipped**, y compris la persistance et la RLS PostgreSQL réelles.
 
 ## Projet Supabase dédié — état vérifié, migration non terminée
 
