@@ -7,6 +7,7 @@ import sys
 import unittest
 import uuid
 
+import psycopg
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -20,6 +21,9 @@ from app.db.postgres_repositories import PostgresAuthRepository, PostgresCrmRepo
 from app.db.session import normalize_async_pg_url, tenant_db_session  # noqa: E402
 
 _TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
+_TEST_RLS_SECRET = "monty-persistence-test-rls-secret-0123456789abcdef"
+os.environ.setdefault("RLS_CONTEXT_SECRET", _TEST_RLS_SECRET)
+os.environ.setdefault("JWT_SECRET", "monty-persistence-test-jwt-secret-0123456789abcdef")
 
 
 def _sync_url() -> str:
@@ -50,6 +54,12 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         )
         if result.returncode != 0:
             raise RuntimeError(f"alembic upgrade head a échoué:\n{result.stdout}\n{result.stderr}")
+        with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+                if cur.fetchone()[0] is not None:
+                    cur.execute("SELECT monty_set_rls_context_secret(%s)", (_TEST_RLS_SECRET,))
+            conn.commit()
 
     async def _register(self, auth: PostgresAuthRepository, label: str):
         suffix = uuid.uuid4().hex[:10]
@@ -85,7 +95,7 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         self.assertEqual(len(await crm.list_contacts(ctx_a)), 1)
         self.assertEqual(len(await crm.list_contacts(ctx_b)), 0)
 
-        # Simule un redémarrage complet du processus : ferme le pool puis rouvre un nouvel engine.
+        # Ferme le pool puis rouvre un nouvel engine (redémarrage applicatif).
         await engine1.dispose()
         engine2 = create_async_engine(url, pool_pre_ping=True)
         sf2 = async_sessionmaker(engine2, expire_on_commit=False)
@@ -106,6 +116,31 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                     )
                 ).first()
             self.assertIsNone(leaked)
+
+            # Preuve supplémentaire : un processus Python totalement neuf relit la ligne.
+            child = (
+                "import os, psycopg\n"
+                "with psycopg.connect(os.environ['RESTART_SYNC_URL']) as conn:\n"
+                "    with conn.cursor() as cur:\n"
+                "        cur.execute('SELECT count(*) FROM crm_contacts WHERE id = %s',"
+                " (os.environ['RESTART_CONTACT_ID'],))\n"
+                "        print(cur.fetchone()[0])\n"
+            )
+            restarted = subprocess.run(
+                [sys.executable, "-c", child],
+                env={
+                    **os.environ,
+                    "RESTART_SYNC_URL": _sync_url().replace(
+                        "postgresql+psycopg://", "postgresql://", 1
+                    ),
+                    "RESTART_CONTACT_ID": contact.id,
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(restarted.returncode, 0, restarted.stderr)
+            self.assertEqual(restarted.stdout.strip(), "1")
         finally:
             await engine2.dispose()
 

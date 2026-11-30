@@ -62,7 +62,9 @@ def _ensure_alembic_version_column_width(connection) -> None:
     ).scalar()
     if current_width is not None and current_width < 255:
         connection.execute(text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(255)"))
-        connection.commit()
+    # Termine la transaction de lecture/DDL : Alembic doit démarrer sur une connexion propre,
+    # sinon ses migrations s'exécutent dans une transaction externe et sont annulées.
+    connection.commit()
 
 
 def run_migrations_online() -> None:
