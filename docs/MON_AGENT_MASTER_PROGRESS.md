@@ -1,8 +1,8 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date de création / dernière mise à jour :** 2026-11-30  
+**Date de création / dernière mise à jour :** 2026-11-30 (mise à jour Grok)  
 **Commit de référence (main) :** `341a4816e8fde1bc9e481758b6adf59f0b288ddd`  
-**Branche de travail :** `docs/master-progress-init-grok-2026-11-30`  
+**Branche de travail :** `docs/master-progress-update-grok-2026-11-30`  
 **Auteur :** Agent autonome (Grok)
 
 ---
@@ -13,12 +13,12 @@ Plateforme immobilière multi-agences, multi-pays (FR prioritaire, PT isolé), t
 
 | Couche | Technologie | Emplacement | Statut observé |
 |--------|-------------|-------------|------------------|
-| Mobile Android | Kotlin + Jetpack Compose + Room + Firestore + App Check + Firebase AI Logic | `app/` | Code riche et étendu (MainActivity ~32k, ViewModels, services DVF/urbanisme/CRM). Non vérifié end-to-end en runtime dans cet audit. |
-| Backend SaaS | FastAPI + SQLAlchemy + Alembic + PostgreSQL 16 RLS + Redis/ARQ + Stripe | `monty-saas/backend/` | Architecture multi-tenant présente (migrations 0001–0012). Tests unitaires nombreux. Isolation RLS et webhooks non prouvés en production. |
-| Frontend Web | Next.js 15 + React 19 + TypeScript + Tailwind | `monty-saas/frontend/` | Pages et composants présents (cockpit, annonces, copropriétés, mon-compte, simulateurs). Lint masqué en CI. |
-| Firebase | Firestore Rules + tests émulateur | `firestore.rules`, `firestore.test.js` | Règles détaillées (multi-agence, claims staff/advisor, blocage PAID client). Tests présents. |
-| CI | GitHub Actions | `.github/workflows/monty-ci.yml` | Backend unittest + Android unit tests + frontend typecheck/build. **Lint masqué (`|| true`).** |
-| Flutter | Migration multiplateforme | Branches `migration/flutter-multiplatform-2026-11`, `agent/flutter-multiplatform` | **PR #4 ouverte, draft, non fusionnée** (conservée). |
+| Mobile Android | Kotlin + Jetpack Compose + Room + Firestore + App Check + Firebase AI Logic | `app/` | Code riche et étendu (MainActivity ~32k, ViewModels, services DVF/urbanisme/CRM). CI Android structurellement rouge sur certaines branches (Unresolved reference 'default_web_client_id'). Non vérifié end-to-end en runtime. |
+| Backend SaaS | FastAPI + SQLAlchemy + Alembic + PostgreSQL 16 RLS + Redis/ARQ + Stripe | `monty-saas/backend/` | Architecture multi-tenant présente (migrations 0001–0012). Problèmes de migrations sur base vierge (DSN, version_num length) identifiés et partiellement corrigés dans PRs. Tests unitaires nombreux mais certains non hermétiques (APK manquant). Isolation RLS non prouvée en CI main. |
+| Frontend Web | Next.js 15 + React 19 + TypeScript + Tailwind | `monty-saas/frontend/` | Pages et composants présents. Typecheck/build OK. **Lint masqué (`|| true`) sur main ; branches fix existent.** |
+| Firebase | Firestore Rules + tests émulateur | `firestore.rules`, `firestore.test.js` | Règles détaillées (multi-agence, claims staff/advisor, blocage PAID client, validation champs). Tests présents. |
+| CI | GitHub Actions | `.github/workflows/monty-ci.yml` | Backend unittest + Android unit tests + frontend typecheck/build. Lint masqué sur main. Nombreux runs failed sur PRs. |
+| Flutter | Migration multiplateforme | Branches `migration/flutter-multiplatform-2026-11`, `agent/flutter-multiplatform` | **PR #4 ouverte, draft, non fusionnée** (conservée). CI Flutter verte sur certaines runs. Parité partielle (auth/CRM de base ; biens, DVF, IA, Stripe absents). |
 
 **Principe appliqué :** présence de code ≠ fonctionnalité opérationnelle et testée.
 
@@ -26,14 +26,14 @@ Plateforme immobilière multi-agences, multi-pays (FR prioritaire, PT isolé), t
 
 ## 2. Inventaire des branches et PR (extrait principal)
 
-**Branches actives notables :**
+**Branches actives notables (2026-11-30) :**
 - `main`
-- `agent/*` (backend-api-storage, crm-real-estate, flutter-multiplatform, integration-orchestration, qa-performance, security-rls-auth)
-- Nombreuses branches `fix/*`, `docs/*`, `audit/*`, `security/*`
+- Nombreuses `agent/*`, `fix/*`, `docs/*`, `audit/*`, `security/*` (plus de 50 branches listées)
+- Spécifiquement : `fix/ci-eslint-strict-no-mask-2026-11-30` (lint non masqué), `agent/backend-audit-2026-11-30`, `agent/flutter-audit-2026-11-30`, `agent/qa-performance-audit-2026-11-30`
 
 **PR ouvertes importantes (draft sauf mention) :**
 - **#4** — feat(mobile): migration Flutter multiplateforme — **draft, ouverte, à conserver ainsi**
-- #1, #2, #5, #6, #11–#13, #15–#17, #19–#27, #30, #36, #39, #40 … (stabilisations CI, sécurité RLS, CRM, QA, gouvernance, etc.)
+- #23, #24, #25, #26, #27, #30, #36, #50, #51, #52 … (sécurité RLS, backend migrations, CRM, QA, Flutter consolidé, audits)
 
 Aucune fusion effectuée. Aucune suppression de branche.
 
@@ -43,19 +43,9 @@ Aucune fusion effectuée. Aucune suppression de branche.
 
 Présentes dans `monty-saas/backend/alembic/versions/` :
 - 0001 initial multi-tenant RLS
-- 0002 dual audience news hub
-- 0003 multi-country jurisdiction
-- 0004 CRM marketplace sync
-- 0005 DVF cache
-- 0006 authorized listing feeds
-- 0007 dedup & kill switch
-- 0008 portfolio pipeline & public leads
-- 0009 notaries RNIC interconnections
-- 0010 Monty AI & mobile releases
-- 0011 Monty Price Index
-- 0012 v3 orchestrator & seller orders
+- ... jusqu'à 0012 v3 orchestrator & seller orders
 
-**Statut :** code et SQL présents. Application et tests d’isolation multi-agences non exécutés dans cet audit (nécessite DB de test).
+**Statut :** code et SQL présents. Sur base vierge, `alembic upgrade head` échouait (DSN non normalisé vers psycopg, version_num VARCHAR(32) trop court pour révisions longues). Correctifs dans PR #50 et #24. Isolation RLS sous rôle non-superuser démontrée dans certains audits.
 
 ---
 
@@ -63,30 +53,33 @@ Présentes dans `monty-saas/backend/alembic/versions/` :
 
 Routers inclus : news, crm, marketplace, billing, legal_agents, portfolio, notaries_rnic, interconnect, monty_ai, mobile_releases, price_index + router principal (auth, health, team, firebase-exchange, etc.).
 
-**Statut :** code présent et structuré (RBAC, rate limiting, JWT, Stripe signature, sanitizers). Non vérifié en runtime intégration.
+**Statut :** code présent et structuré (RBAC, rate limiting, JWT, Stripe signature, sanitizers). Problème P0 signalé : `POST /api/v1/auth/firebase-exchange` 500 pour certains rôles (MontyRole.ADMIN_STAFF manquant). Contrat advisor → AGENT vs DIRECTOR contradictoire entre PRs.
 
 ---
 
 ## 5. Tests
 
-- Backend : suite importante dans `monty-saas/backend/tests/` (phase1, CRM, DVF, AI, security, RNIC, etc.).
-- Firestore : `firestore.test.js` + `npm test` (emulateur).
-- Android : `gradle :app:testDebugUnitTest` dans CI.
-- Frontend : typecheck + build ; lint masqué.
+- Backend : suite importante dans `monty-saas/backend/tests/`. Certains tests non hermétiques (APK absent → échecs sur clone propre). Skip de tests sécurité avec message erroné.
+- Firestore : `firestore.test.js` + `npm test` (émulateur).
+- Android : `gradle :app:testDebugUnitTest` dans CI ; échecs structurels sur Google OAuth resource.
+- Frontend : typecheck + build OK ; lint bloqué par assistant interactif Next.js + masqué.
+- Flutter : analyze + tests + builds cibles verts sur branches dédiées.
 
-**Résultats CI réels non rejoués ici.** Aucun résultat inventé.
+**Résultats CI réels :** nombreux failed sur Monty CI (Tri-Platform) ; Flutter CI souvent verte.
 
 ---
 
 ## 6. Risques et défauts prioritaires observés
 
-1. **CI masque les erreurs ESLint** (`npm run lint || true`) — à corriger immédiatement.
-2. Isolation multi-agences (RLS PostgreSQL + rules Firestore) — code présent, preuve d’isolation inter-agences non démontrée en test runtime dans cet audit.
-3. Webhooks Stripe et flux paiement vendeur — code de vérification HMAC présent ; intégration live non vérifiée.
-4. Convergence Android ↔ SaaS (firebase-exchange, claims) — code présent, fail-closed sur élévation de rôle.
+1. **CI masque les erreurs ESLint** (`npm run lint || true` sur main) — branches fix déjà présentes (ex. `fix/ci-eslint-strict-no-mask-2026-11-30`).
+2. Isolation multi-agences (RLS PostgreSQL + rules Firestore) — code présent, preuve d’isolation inter-agences non systématiquement démontrée en CI main.
+3. Webhooks Stripe et flux paiement vendeur — code de vérification HMAC présent ; défaut P1 de persistance entre événement et effet métier signalé et corrigé dans certaines PRs.
+4. Convergence Android ↔ SaaS (firebase-exchange, claims) — code présent, fail-closed sur élévation de rôle ; contrat de rôle à clarifier.
 5. PR #4 Flutter doit rester ouverte et draft.
 6. Dépendances : à scanner (aucune advisory listée au moment de l’audit).
 7. Configuration production (secrets, App Check, restriction clés Firebase) documentée mais non vérifiée en environnement réel.
+8. Android CI : Unresolved reference 'default_web_client_id' (Google OAuth).
+9. Backend : migrations bloquées sur base vierge ; tests non hermétiques.
 
 ---
 
@@ -94,32 +87,36 @@ Routers inclus : news, crm, marketplace, billing, legal_agents, portfolio, notar
 
 | Domaine | Statut | Notes |
 |---------|--------|-------|
-| CRM contacts / tâches / relances | Code présent (Android + backend) | Non vérifié |
+| CRM contacts / tâches / relances | Code présent (Android + backend) | Non vérifié runtime |
 | Matching acquéreurs / biens | Code déterministe présent | Non vérifié |
 | Estimation DVF / délai de vente | Code Android + domain Python | Non vérifié live |
 | Urbanisme / cadastre / BAN | Services présents | Non vérifié |
-| Stripe billing / webhooks | Code + signature HMAC | Non vérifié end-to-end |
+| Stripe billing / webhooks | Code + signature HMAC | Non vérifié end-to-end ; défauts signalés corrigés en PR |
 | IA multi-fournisseurs / Monty AI Core | Code + tests | Non vérifié coûts / protection |
-| Multi-agences isolation | RLS + rules + RBAC | Preuve runtime manquante |
-| Flutter multiplateforme | Branche + PR #4 draft | Non fusionnée |
+| Multi-agences isolation | RLS + rules + RBAC | Preuve runtime manquante en CI principale |
+| Flutter multiplateforme | Branche + PR #4 draft | Non fusionnée ; parité partielle |
 | Tests Android Release | Non observés | Priorité |
 
 ---
 
 ## 8. Prochaines priorités (ordre)
 
-1. Corriger le masquage CI (`|| true` sur lint).
-2. Documenter et tester l’isolation multi-agences (PostgreSQL RLS + Firestore).
-3. Vérifier et durcir les webhooks Stripe.
-4. Stabiliser et prouver les tests backend + Firestore.
-5. Auditer les dépendances.
-6. Conserver PR #4 draft ouverte.
-7. Améliorer progressivement CRM, estimation, IA selon preuves.
+1. Adopter et vérifier le correctif CI lint non masqué (branches existantes).
+2. Stabiliser les migrations Alembic (DSN + version_num) et prouver sur base vierge.
+3. Corriger les échecs Android CI (Google OAuth resource).
+4. Documenter et tester l’isolation multi-agences (PostgreSQL RLS + Firestore) de manière reproductible.
+5. Clarifier et tester le contrat firebase-exchange (rôles).
+6. Vérifier et durcir les webhooks Stripe.
+7. Rendre les tests hermétiques (APK, etc.).
+8. Conserver PR #4 draft ouverte.
+9. Auditer les dépendances et configuration production.
+10. Améliorer progressivement CRM, estimation, IA selon preuves.
 
 ---
 
 ## 9. Historique
 
 - **2026-11-30** : Création du registre. Audit initial basé sur arborescence, README, workflows, migrations, routers et docs existants. Aucune modification destructive. Aucune fusion.
+- **2026-11-30 (mise à jour)** : Enrichissement avec constats des PRs d’audit récentes (#50 backend, #51 Flutter, #52 QA) : migrations bloquées, CI Android rouge, tests non hermétiques, contrat rôles contradictoire, lint masqué. Branches de correctif déjà ouvertes. Aucune fusion, aucune action destructive.
 
-**Prochaine action autonome :** correction du workflow CI et mise à jour de ce registre.
+**Prochaine action autonome :** revue des branches de correctif CI/Android/backend et consolidation des preuves. Aucune fusion.
