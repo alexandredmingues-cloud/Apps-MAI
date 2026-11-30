@@ -26,3 +26,5 @@ monty-saas/frontend/node_modules/
 __pycache__/
 *.py[cod]
 
+monty-saas/backend/storage/*
+!monty-saas/backend/storage/.gitkeep
