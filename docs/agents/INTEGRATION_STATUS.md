@@ -36,7 +36,7 @@ Chevauchements d'ownership à arbitrer :
 | CRM-REAL-ESTATE | `ef489da` | 8 | 16 | +1442 / -74 | #25 (brouillon) | 118 tests : 115 OK, 2 KO APK, 1 skip |
 | QA-PERFORMANCE | `94ce02c` | 11 | 16 | +4129 / -464 | #26 (brouillon) | 104 backend : 1 erreur P1, 1 skip, 1 xfail ; frontend 38 OK ; Firestore 10/10 ; Android 15/15 |
 | CONVERGENCE | `4138435` | 46 | 82 | +16623 / -916 | #40 (brouillon) | **338 backend OK**, 13 Firestore émulateur, frontend OK, Android CI OK |
-| INTEGRATION | `HEAD` | — | 10 | +1756 / -0 | #22 (brouillon) | Vérifications documentaires OK |
+| INTEGRATION | `HEAD` | — | 10 | +1787 / -0 | #22 (brouillon) | Vérifications documentaires OK |
 
 Faits marquants :
 
@@ -66,7 +66,7 @@ Faits marquants :
 | #19 | brouillon | `infra/free-tier-migration-assessment-2026-11` | `main` | 7 | infra | Autonome |
 | #20 | brouillon | `feat/apk-storage-chain` | `main` | 10 | famille B | Stockage APK |
 | #21 | brouillon | `security/firebase-role-resolution` | `main` | 11 | = #20 + 1 | **Superseded par #24** ; ne pas fusionner seule |
-| #22 | brouillon | `agent/integration-orchestration` | `main` | — | 10 fichiers, +1756 | **PR INTEGRATION** |
+| #22 | brouillon | `agent/integration-orchestration` | `main` | — | 10 fichiers, +1787 | **PR INTEGRATION** |
 | #23 | brouillon | `agent/security-rls-auth` | `main` | 5 | 12 fichiers, +2037/-19 | **PR SECURITY** |
 | #24 | brouillon | `agent/backend-api-storage` | `main` | 6 | 28 fichiers, +2074/-105 | **PR BACKEND** |
 | #25 | brouillon | `agent/crm-real-estate` | `main` | 8 | 16 fichiers, +1442/-74 | **PR CRM** |
