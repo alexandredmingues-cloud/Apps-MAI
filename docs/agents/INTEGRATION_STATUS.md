@@ -66,7 +66,7 @@ Faits marquants :
 | #19 | brouillon | `infra/free-tier-migration-assessment-2026-11` | `main` | 7 | infra | Autonome |
 | #20 | brouillon | `feat/apk-storage-chain` | `main` | 10 | famille B | Stockage APK |
 | #21 | brouillon | `security/firebase-role-resolution` | `main` | 11 | = #20 + 1 | **Superseded par #24** ; ne pas fusionner seule |
-| #22 | brouillon | `agent/integration-orchestration` | `main` | 9 | 8 fichiers, +1152 | **PR INTEGRATION** |
+| #22 | brouillon | `agent/integration-orchestration` | `main` | 12 | 10 fichiers, +1756 | **PR INTEGRATION** |
 | #23 | brouillon | `agent/security-rls-auth` | `main` | 5 | 12 fichiers, +2037/-19 | **PR SECURITY** |
 | #24 | brouillon | `agent/backend-api-storage` | `main` | 6 | 28 fichiers, +2074/-105 | **PR BACKEND** |
 | #25 | brouillon | `agent/crm-real-estate` | `main` | 8 | 16 fichiers, +1442/-74 | **PR CRM** |
