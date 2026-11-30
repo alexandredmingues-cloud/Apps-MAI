@@ -11,9 +11,35 @@ import urllib.request
 from app.core.security import InputSanitizer
 
 
+# Dataset ADEME actif « DPE Logements existants (depuis juillet 2021) ».
+# L'ancien identifiant `dpe-v2-logements-existants` renvoie HTTP 404 depuis la
+# réorganisation du catalogue data-fair ; ses champs étaient accentués.
+ADEME_DPE_DATASET_ID = "meg-83tjwtg8dyz4vv7h1dqe"
 ADEME_DPE_DATASET_URL = (
-    "https://data.ademe.fr/data-fair/api/v1/datasets/dpe-v2-logements-existants/lines"
+    f"https://data.ademe.fr/data-fair/api/v1/datasets/{ADEME_DPE_DATASET_ID}/lines"
 )
+
+# Champs du dataset actif (snake_case) -> anciens libellés conservés en repli
+# pour ne pas casser les transports/tests qui rejouent l'ancien schéma.
+_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "dpe_number": ("numero_dpe", "N°DPE"),
+    "dpe_label": ("etiquette_dpe", "Etiquette_DPE"),
+    "ges_label": ("etiquette_ges", "Etiquette_GES"),
+    "conso": ("conso_5_usages_par_m2_ep", "Conso_5_usages_par_m²_é_primaire"),
+    "emission": ("emission_ges_5_usages_par_m2", "Emission_GES_5_usages_par_m²"),
+    "city": ("nom_commune_ban", "Nom__commune_(BAN)"),
+    "postal_code": ("code_postal_ban", "Code_postal_(BAN)"),
+    "surface": ("surface_habitable_logement", "Surface_habitable_logement"),
+    "construction_year": ("annee_construction", "Année_construction"),
+    "issued_date": ("date_etablissement_dpe", "Date_établissement_DPE"),
+}
+
+
+def _pick(row: dict[str, Any], field: str) -> Any:
+    for key in _FIELD_ALIASES[field]:
+        if row.get(key) is not None:
+            return row[key]
+    return None
 
 
 @dataclass(frozen=True)
@@ -28,7 +54,7 @@ class AdemeDpeRecord:
     surface_m2: float | None
     construction_year: int | None
     issued_date: str
-    source: str = "ADEME Open Data (dpe-v2-logements-existants)"
+    source: str = f"ADEME Open Data ({ADEME_DPE_DATASET_ID})"
 
 
 class AdemeDpeService:
@@ -59,26 +85,26 @@ class AdemeDpeService:
         if cached and (time.monotonic() - cached[0]) <= self.CACHE_TTL_SECONDS:
             return {
                 "source": "ADEME Open Data",
+                "dataset": ADEME_DPE_DATASET_ID,
                 "cached": True,
                 "count": len(cached[1]),
+                "latest_issued_date": max((r.issued_date for r in cached[1]), default=""),
                 "records": [r.__dict__ for r in cached[1]],
             }
 
         qs_parts: list[str] = []
         if clean_num:
-            qs_parts.append(f'N°DPE:"{clean_num}"')
+            qs_parts.append(f'numero_dpe:"{clean_num}"')
         if clean_cp:
-            qs_parts.append(f'Code_postal_(BAN):"{clean_cp}"')
+            qs_parts.append(f'code_postal_ban:"{clean_cp}"')
         if clean_city:
-            qs_parts.append(f'Nom__commune_(BAN):"{clean_city}"')
+            qs_parts.append(f'nom_commune_ban:"{clean_city}"')
         params = urllib.parse.urlencode(
             {
                 "qs": " AND ".join(qs_parts),
                 "size": max(1, min(15, int(limit))),
-                "select": (
-                    "N°DPE,Etiquette_DPE,Etiquette_GES,Conso_5_usages_par_m²_é_primaire,"
-                    "Emission_GES_5_usages_par_m²,Nom__commune_(BAN),Code_postal_(BAN),"
-                    "Surface_habitable_logement,Année_construction,Date_établissement_DPE"
+                "select": ",".join(
+                    alias[0] for alias in _FIELD_ALIASES.values()
                 ),
             }
         )
@@ -89,6 +115,7 @@ class AdemeDpeService:
             if code >= 400:
                 return {
                     "source": "ADEME Open Data",
+                    "dataset": ADEME_DPE_DATASET_ID,
                     "cached": False,
                     "reachable": False,
                     "count": 0,
@@ -98,32 +125,32 @@ class AdemeDpeService:
             rows = payload.get("results") or []
             records = [
                 AdemeDpeRecord(
-                    dpe_number=str(row.get("N°DPE") or ""),
-                    dpe_label=str(row.get("Etiquette_DPE") or "N/C")[:1].upper(),
-                    ges_label=str(row.get("Etiquette_GES") or "N/C")[:1].upper(),
+                    dpe_number=str(_pick(row, "dpe_number") or ""),
+                    dpe_label=str(_pick(row, "dpe_label") or "N/C")[:1].upper(),
+                    ges_label=str(_pick(row, "ges_label") or "N/C")[:1].upper(),
                     conso_kwh_m2_an=(
-                        float(row["Conso_5_usages_par_m²_é_primaire"])
-                        if row.get("Conso_5_usages_par_m²_é_primaire") is not None
+                        float(_pick(row, "conso"))
+                        if _pick(row, "conso") is not None
                         else None
                     ),
                     emission_ges_kg_m2_an=(
-                        float(row["Emission_GES_5_usages_par_m²"])
-                        if row.get("Emission_GES_5_usages_par_m²") is not None
+                        float(_pick(row, "emission"))
+                        if _pick(row, "emission") is not None
                         else None
                     ),
-                    city=str(row.get("Nom__commune_(BAN)") or clean_city),
-                    postal_code=str(row.get("Code_postal_(BAN)") or clean_cp),
+                    city=str(_pick(row, "city") or clean_city),
+                    postal_code=str(_pick(row, "postal_code") or clean_cp),
                     surface_m2=(
-                        float(row["Surface_habitable_logement"])
-                        if row.get("Surface_habitable_logement") is not None
+                        float(_pick(row, "surface"))
+                        if _pick(row, "surface") is not None
                         else None
                     ),
                     construction_year=(
-                        int(row["Année_construction"])
-                        if row.get("Année_construction") is not None
+                        int(_pick(row, "construction_year"))
+                        if _pick(row, "construction_year") is not None
                         else None
                     ),
-                    issued_date=str(row.get("Date_établissement_DPE") or ""),
+                    issued_date=str(_pick(row, "issued_date") or ""),
                 )
                 for row in rows
                 if isinstance(row, dict)
@@ -131,14 +158,17 @@ class AdemeDpeService:
             self._cache[cache_key] = (time.monotonic(), records)
             return {
                 "source": "ADEME Open Data",
+                "dataset": ADEME_DPE_DATASET_ID,
                 "cached": False,
                 "reachable": True,
                 "count": len(records),
+                "latest_issued_date": max((r.issued_date for r in records), default=""),
                 "records": [r.__dict__ for r in records],
             }
         except Exception:
             return {
                 "source": "ADEME Open Data",
+                "dataset": ADEME_DPE_DATASET_ID,
                 "cached": False,
                 "reachable": False,
                 "count": 0,
