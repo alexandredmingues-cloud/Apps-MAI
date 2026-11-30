@@ -348,11 +348,11 @@ Preuves relevées via l'API OpenHands Cloud (`GET /api/v1/app-conversations`, `G
 | Agent | `app_conversation_id` | `start_task_id` | Sandbox | URL Canvas | Actions observées |
 |---|---|---|---|---|---|
 | SECURITY | `69f4dc1c02db488cb9d06c711ff8588f` | `9bf45284cd5b43c98608181c5e659fc6` | `4HDjTuL0JdpOT8rCe1XPdo` | https://app.all-hands.dev/canvas/conversations/69f4dc1c02db488cb9d06c711ff8588f | 24 |
-| BACKEND | `018b93e869d6487993c7ee28794a2154` | `48a78b46a6cb4f7aa3ba4747fe4acec8` | à confirmer | https://app.all-hands.dev/canvas/conversations/018b93e869d6487993c7ee28794a2154 | 24 |
-| FLUTTER | `6b420bfb19c34719b142cc5635e4137b` | `4b7616c17cdf4aabbc096be6c6334481` | à confirmer | https://app.all-hands.dev/canvas/conversations/6b420bfb19c34719b142cc5635e4137b | 30 |
-| CRM | `6855680c10924662bbdeba71b78a9639` | `22347b8f716748baa0dbdff2219e4aaa` | à confirmer | https://app.all-hands.dev/canvas/conversations/6855680c10924662bbdeba71b78a9639 | 32 |
-| QA | `4b14d6c5c54948eb849198c7dc0ae9df` | `96f59372e17c42c3850bf41d5cb53eb4` | à confirmer | https://app.all-hands.dev/canvas/conversations/4b14d6c5c54948eb849198c7dc0ae9df | 30 |
-| INTEGRATION | `7189e9e9247a4614b2b25faab32646de` | `038f2b10bb124be68cdb7a90e2bcc670` | à confirmer | https://app.all-hands.dev/canvas/conversations/7189e9e9247a4614b2b25faab32646de | 27 |
+| BACKEND | `018b93e869d6487993c7ee28794a2154` | `48a78b46a6cb4f7aa3ba4747fe4acec8` | `1ld35k4xexueJheBXweAcG` | https://app.all-hands.dev/canvas/conversations/018b93e869d6487993c7ee28794a2154 | 24 |
+| FLUTTER | `6b420bfb19c34719b142cc5635e4137b` | `4b7616c17cdf4aabbc096be6c6334481` | `3PqZlaf385j8u2XSPrICKi` | https://app.all-hands.dev/canvas/conversations/6b420bfb19c34719b142cc5635e4137b | 30 |
+| CRM | `6855680c10924662bbdeba71b78a9639` | `22347b8f716748baa0dbdff2219e4aaa` | `7Q2ZU9I4ysiiynKVy9qgEO` | https://app.all-hands.dev/canvas/conversations/6855680c10924662bbdeba71b78a9639 | 32 |
+| QA | `4b14d6c5c54948eb849198c7dc0ae9df` | `96f59372e17c42c3850bf41d5cb53eb4` | `5lH3eva03y8kDIPFYhCbkN` | https://app.all-hands.dev/canvas/conversations/4b14d6c5c54948eb849198c7dc0ae9df | 30 |
+| INTEGRATION | `7189e9e9247a4614b2b25faab32646de` | `038f2b10bb124be68cdb7a90e2bcc670` | `465DacQX7ipilo8PhPj99n` | https://app.all-hands.dev/canvas/conversations/7189e9e9247a4614b2b25faab32646de | 27 |
 
 Prompt transmis à chaque session : gouvernance commune (section 0), section spécialisée de l'agent, état réel du dépôt au 30/11 (branches et PR existantes, PR #4 à préserver), et premier livrable exigé (audit court, branche dédiée, rapport structuré). Aucun agent n'a reçu d'autorité de fusion ou de déploiement.
 
