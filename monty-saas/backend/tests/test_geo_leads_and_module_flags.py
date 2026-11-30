@@ -114,6 +114,12 @@ class GeoLeadsAndModuleFlagsTests(unittest.TestCase):
             keyword="piscine",
             geo_scope="Occitanie",
         )
+        svc.add_lead_keyword(
+            ctx,
+            category="ACQUEREURS",
+            keyword="visite",
+            geo_scope="France",
+        )
         rules = svc.list_lead_keywords(ctx)
         self.assertTrue(any(r.id == rule.id and r.keyword == "piscine" for r in rules))
 

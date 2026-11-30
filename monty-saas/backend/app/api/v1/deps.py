@@ -82,6 +82,25 @@ def get_current_tenant(
     return ctx
 
 
+def get_optional_tenant(
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
+) -> TenantContext | None:
+    """Retourne le tenant si un jeton Bearer valide est fourni, sinon None (routes publiques)."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.removeprefix("Bearer ").strip()
+    try:
+        payload = decode_access_token(token, settings.effective_jwt_secret)
+        return TenantContext(
+            user_id=str(payload["sub"]),
+            agency_id=str(payload["aid"]),
+            role=MontyRole(payload["role"]),
+        )
+    except Exception:
+        return None
+
+
 def check_ai_rate_limit(ctx: TenantContext) -> None:
     rl = _rate_limiter.check_and_consume(f"ai:{ctx.agency_id}:{ctx.user_id}", max_requests=20, window_seconds=60)
     if not rl.allowed:

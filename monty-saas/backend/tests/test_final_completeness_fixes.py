@@ -247,6 +247,15 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
         portfolio = PortfolioAndLeadsService(crm, inter)
         director = TenantContext(user_id="usr-dir", agency_id="agency-france-reseau", role=MontyRole.DIRECTOR)
 
+        crm.create_contact(
+            director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=420000,
+        )
         prop = portfolio.create_property(
             director,
             title="T3 Caluire Bord de Saône",
@@ -312,6 +321,16 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
             country_code=CountryCode.FR,
             city="Lyon",
             budget_euro=430000,
+        )
+        portfolio.create_property(
+            director,
+            title="T3 Lumineux Terrasse Part-Dieu",
+            sector="Lyon 3e Part-Dieu",
+            property_type="Appartement",
+            price=418000,
+            surface=78,
+            bedrooms=2,
+            dpe="B",
         )
         matched_props = []
         for p in portfolio.list_properties(director):

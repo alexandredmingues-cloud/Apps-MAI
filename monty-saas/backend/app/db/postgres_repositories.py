@@ -546,8 +546,10 @@ class PostgresCrmRepository:
         query: str = "",
     ) -> list[CrmContact]:
         ctx.require_permission(Permission.CRM_READ)
-        clauses = ["archived = false"]
-        params: dict[str, object] = {}
+        # Filtre tenant explicite : ne jamais dépendre uniquement de la RLS
+        # (un rôle PostgreSQL superuser/BYPASSRLS la contourne).
+        clauses = ["archived = false", "agency_id = CAST(:tenant_agency_id AS uuid)"]
+        params: dict[str, object] = {"tenant_agency_id": ctx.agency_id}
         if role is not None:
             clauses.append("contact_type = :role")
             params["role"] = role.value
@@ -656,11 +658,15 @@ class PostgresCrmRepository:
                             SELECT id::text, title, sector, price_euro
                             FROM properties
                             WHERE price_euro <= :max_p
+                              AND agency_id = CAST(:tenant_agency_id AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 40
                             """
                         ),
-                        {"max_p": int(contact.budget_euro * 1.12)},
+                        {
+                            "max_p": int(contact.budget_euro * 1.12),
+                            "tenant_agency_id": ctx.agency_id,
+                        },
                     )
                 ).mappings().all()
                 matched_titles: list[str] = []
@@ -698,8 +704,11 @@ class PostgresCrmRepository:
             # Vérifie que le contact existe dans le tenant courant (RLS bloque les autres agences)
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -738,8 +747,11 @@ class PostgresCrmRepository:
         async with tenant_db_session(self._sf, ctx) as session:
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id::text FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id::text FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -785,8 +797,11 @@ class PostgresCrmRepository:
         async with tenant_db_session(self._sf, ctx) as session:
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id::text FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id::text FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -978,10 +993,10 @@ class PostgresCrmRepository:
                                rgpd_retention_until, created_at, last_contacted_at,
                                has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
                         FROM crm_contacts
-                        WHERE id = CAST(:cid AS uuid)
+                        WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -1075,9 +1090,10 @@ class PostgresCrmRepository:
                         """
                         DELETE FROM advisor_private_notes
                         WHERE entity_type = 'CRM_CONTACT' AND entity_id::text = ANY(:ids)
+                          AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"ids": list(purged_ids)},
+                    {"ids": list(purged_ids), "aid": ctx.agency_id},
                 )
                 await write_audit_log(
                     session,
@@ -1358,9 +1374,11 @@ class PostgresMarketplaceRepository:
                                latitude, longitude, mandate_type, moderation_note, created_at
                         FROM properties
                         WHERE publication_status = 'A_VERIFIER'
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_listing(r) for r in rows]

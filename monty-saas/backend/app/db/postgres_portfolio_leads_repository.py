@@ -242,10 +242,12 @@ class PostgresPortfolioLeadsRepository:
                         SELECT full_name, sector, budget_max
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             matched_labels: list[str] = []
@@ -364,10 +366,12 @@ class PostgresPortfolioLeadsRepository:
                         SELECT full_name, sector, budget_max
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             matched_labels: list[str] = []
