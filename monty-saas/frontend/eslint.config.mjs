@@ -10,6 +10,12 @@ const config = [
     ignores: [".next/**", "node_modules/**", "next-env.d.ts", "tsconfig.tsbuildinfo"],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    // Le layout racine de l'App Router est rendu sur toutes les pages :
+    // la règle _document ne s'applique pas ici.
+    files: ["src/app/layout.tsx"],
+    rules: { "@next/next/no-page-custom-font": "off" },
+  },
 ];
 
 export default config;
