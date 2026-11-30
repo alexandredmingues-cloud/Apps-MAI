@@ -8,6 +8,8 @@ on:
   push:
     branches:
       - agent/android-beta-2026-11-30
+    paths-ignore:
+      - "docs/**"
 
 permissions:
   contents: read
