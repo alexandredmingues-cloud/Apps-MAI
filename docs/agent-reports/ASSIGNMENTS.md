@@ -1,6 +1,11 @@
-# Ordres de mission Manus — rendre la convergence opérationnelle
+# Ordres de mission §10 — exécution Hands
 
-**Date** : 2026-11-29
+> **Manus est en pause** (protocole §10.1). Ne lui attribuer aucune tâche, revue ou
+> dépendance. Hands coordonne l'implémentation ; les sous-agents ne sont utilisés que
+> s'ils sont réellement disponibles et déclarés.
+
+
+**Date** : 2026-11-30 — protocole `9628ad8`, §10
 **Branche de convergence** : `integration/firebase-rls-2026-11-29`
 **Tête de départ** : `988904d` (phase 1 : #24 + #23, 314 tests OK / 2 skips)
 **Interdits** : `main` en lecture seule, PR #4 Flutter non touchée, aucun merge de PR,
@@ -95,7 +100,7 @@ validation ; #23 mise à jour.
 ## Blocages connus
 
 - **Délégation automatique** : l'API locale du serveur d'agents renvoie 401 sans clé
-  de session ; les agents doivent reprendre depuis ce document ou Manus doit fournir
+  de session ; les agents doivent reprendre depuis ce document ou le propriétaire ou Hands doit fournir
   l'accès.
 - **Token GitHub** absent : impossible d'ouvrir/modifier les PR depuis ce conteneur.
 - **#5 base brand** : ne pas merger ; extraction uniquement.

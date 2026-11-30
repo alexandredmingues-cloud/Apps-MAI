@@ -1,6 +1,11 @@
 # Coordination des agents MON-AGENT — pilotage Manus
 
-Créé le 2026-11-29. Orchestrateur de priorités : **Manus**.
+Créé le 2026-11-29. Orchestrateur : **Hands** depuis le protocole §10 (`9628ad8`).
+**Manus est en pause** : aucune tâche, revue ou dépendance ne doit lui être attribuée.
+
+> Exception d'intégration : `integration/firebase-rls-2026-11-29` est la branche de
+> convergence autorisée par le propriétaire. Les agents n'y poussent que sur ordre de
+> Hands, sans merge, sans `main` et sans toucher à PR #4.
 
 ## Règle d'or
 Chaque agent travaille **uniquement** sur sa branche dédiée. `main` est en lecture seule.
@@ -30,7 +35,7 @@ Aucune fusion, aucun déploiement, PR #4 (`migration/flutter-multiplatform-2026-
 3. Corriger dans le périmètre, avec tests.
 4. Committer et pousser **sur sa branche uniquement**.
 5. Rédiger `docs/agent-reports/<AGENT>.md` avec preuves (commandes + sorties + diffstat).
-6. Remonter les blocages à Manus dans la section `## BLOCAGES POUR MANUS`.
+6. Remonter les blocages à Hands dans la section `## BLOCAGES POUR HANDS`.
 
 ## Contraintes absolues (rappel)
 - INTERDIT de modifier ou pousser sur `main`.

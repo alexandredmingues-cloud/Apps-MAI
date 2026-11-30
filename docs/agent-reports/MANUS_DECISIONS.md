@@ -1,7 +1,11 @@
-# Décisions Manus — convergence Firebase/RLS
+> **Statut 2026-11-30 — superseded par §10 du protocole (commit `9628ad8`).**
+> Manus est en pause. Ce document conserve les décisions techniques de convergence,
+> mais aucune tâche ne doit être attribuée à Manus. L'exécution est coordonnée par Hands.
+
+# Décisions de convergence (historique Manus)
 
 **Date** : 2026-11-29
-**Autorité** : Manus (rôle pris par l'agent SECURITY pour cette étape)
+**Autorité historique** : Manus (avant §10 ; Manus est désormais en pause)
 **Branche d'exécution** : `integration/firebase-rls-2026-11-29`
 **Interdits maintenus** : `main` en lecture seule, PR #4 Flutter non touchée, aucun
 merge de PR, aucun déploiement.
