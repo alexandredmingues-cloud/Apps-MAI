@@ -63,6 +63,21 @@ Arguments d'instrumentation (absents ⇒ test **ignoré explicitement**, jamais 
 - Publication en artefacts : rapports de tests, résultats instrumentés, APK, logcat, capture,
   dump UI (même en cas d'échec via `if: always()`).
 
+## Résultats réellement observés
+
+- **Local, 2026-11-30** : `./gradlew :app:testDebugUnitTest` → `BUILD SUCCESSFUL`,
+  13 tests JVM/Robolectric, 0 échec, 0 ignoré. Rapport :
+  `app/build/reports/tests/testDebugUnitTest/index.html`.
+- **Local** : `:app:assembleRelease` sans `google-services.json` → échec attendu
+  (« Build Release refusée : app/google-services.json est absent »).
+- **Local** : `:app:assembleRelease` avec le stub CI → échec attendu
+  (« contient le stub CI »).
+- **Local** : `scripts/check_firebase_stub.sh release` → exit 0 sur configuration réaliste,
+  exit 1 sur stub.
+- **CI émulateur** : le workflow `android-instrumented.yml` exécute l'installation, le lancement,
+  le smoke test et les tests instrumentés sur l'émulateur GitHub Actions (API 34). Les résultats
+  et artefacts de l'exécution courante sont dans l'onglet Actions de la PR #56.
+
 ## Limites honnêtes
 
 - La sélection interactive d'un compte Google ne peut pas être automatisée sans humain ; le test
@@ -70,6 +85,4 @@ Arguments d'instrumentation (absents ⇒ test **ignoré explicitement**, jamais 
 - Sans `google-services.json` réel et sans compte de test, les tests instrumentés d'auth sont
   ignorés. Ils ne doivent pas être présentés comme exécutés.
 - L'environnement **local** de la mission ne dispose pas de `/dev/kvm` : aucun émulateur n'y a
-  démarré. En revanche, le workflow `android-instrumented.yml` a réellement exécuté les tests sur
-  l'émulateur GitHub Actions (API 34) : 5 tests, 2 passés, 3 ignorés (config Firebase/identifiants
-  absents), et le smoke test install/lancement est passé.
+  démarré. Seul le runner GitHub Actions peut exécuter les tests instrumentés.

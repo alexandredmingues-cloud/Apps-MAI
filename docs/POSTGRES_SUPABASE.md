@@ -10,7 +10,7 @@
 - Le stockage local n'est considéré persistant que si `STORAGE_LOCAL_ROOT` est défini
   (ou si Supabase Storage / S3 est configuré).
 
-## Preuve locale (PostgreSQL 16)
+## Preuve locale (PostgreSQL 17, et CI PostgreSQL 16)
 
 ```bash
 cd monty-saas/backend
@@ -20,35 +20,44 @@ TEST_DATABASE_URL="postgresql+asyncpg://monty_app:...@127.0.0.1:5432/monty_saas_
   .venv/bin/python -m unittest tests.test_postgres_persistence_integration -v
 ```
 
-Résultat observé : `ok` (2 tests). Le test crée deux agences, écrit un contact pour A,
-ferme le pool, rouvre un nouvel engine, relit le contact (persistance), vérifie que B ne le
-voit pas et qu'une écriture inter-agence est refusée par RLS.
+Résultat observé le 2026-11-30 : `OK` (2 tests). Le test crée deux agences, écrit un contact
+pour A, ferme le pool, rouvre un nouvel engine, relit le contact, puis un **processus Python
+neuf** relit la ligne (preuve de persistance après redémarrage). Il vérifie aussi que B ne voit
+pas la ligne et qu'une écriture inter-agence est refusée par RLS.
 
-Preuve manuelle complémentaire : agence/utilisateur/contact créés, serveur de production
-redémarré, `marker_found=True`, `contacts_visible=1`.
+Suite complète exécutée le même jour : `python -m unittest discover -s tests` →
+**364 tests, OK (2 skipped)**, avec les tests PostgreSQL réels activés.
 
-## Projet Supabase dédié
+## Projet Supabase dédié — état vérifié, migration non terminée
 
-Le projet Supabase disponible (`supabase-citrine-grass`, région `us-east-1`) a été configuré
-avec le schéma Alembic :
+Projet : `supabase-citrine-grass` (`hruzjbedmcpdmguytsdq`, région `us-east-1`, statut
+`ACTIVE_HEALTHY`). Interrogation du 2026-11-30 :
 
-- 51 tables créées dans `public` ;
-- `alembic_version` = `0012_v3_orchestrator_and_seller_orders` (head) ;
+- 51 tables dans `public` ;
 - 40 tables avec `ROW LEVEL SECURITY` activé ;
-- rôle `monty_app` créé en `NOLOGIN NOSUPERUSER NOBYPASSRLS` avec les grants DML.
+- rôle `monty_app` existant, `NOLOGIN NOSUPERUSER NOBYPASSRLS` ;
+- `alembic_version` = `0012_v3_orchestrator_and_seller_orders`.
 
-### Preuve RLS sur Supabase
+Cette révision est **ancienne** : le head du dépôt après cette PR est
+`0029_dvf_geospatial_cache`. Le projet Supabase n'a donc **pas** été déclaré aligné. La mise à
+jour n'a pas été lancée car la chaîne de connexion (`DATABASE_URL_SYNC` avec le mot de passe
+`monty_app`) n'est pas disponible dans l'environnement de la mission, et une migration de
+production ne doit pas être improvisée sans sauvegarde ni validation. Secret manquant précis :
+`SUPABASE_DB_PASSWORD` (ou `DATABASE_URL`/`DATABASE_URL_SYNC` du projet).
 
-Fixture temporaire : agence A + contact, agence B vide. Requêtes exécutées avec
-`SET ROLE monty_app` et `set_config('app.current_agency_id', ...)` :
+Procédure à exécuter une fois le secret fourni, sur une copie de sauvegarde d'abord :
 
-| Requête | Résultat |
-| --- | --- |
-| Agence A, `SELECT count(*) FROM crm_contacts` | `1` |
-| Agence B, `SELECT count(*) FROM crm_contacts` | `0` |
-| Agence B, `INSERT` avec `agency_id` de A | refusé : `42501 new row violates row-level security policy` |
+```bash
+cd monty-saas/backend
+DATABASE_URL_SYNC="postgresql+psycopg://monty_app:<mot-de-passe>@db.hruzjbedmcpdmguytsdq.supabase.co:5432/postgres?sslmode=require" \
+  .venv/bin/alembic current
+DATABASE_URL_SYNC="..." .venv/bin/alembic upgrade head
+DATABASE_URL_SYNC="..." .venv/bin/alembic current   # doit afficher 0029_dvf_geospatial_cache
+```
 
-La fixture a ensuite été supprimée (`contacts=0`, `agencies=0`) ; le schéma reste configuré.
+Les preuves RLS multi-agence de cette PR sont produites sur PostgreSQL local/CI avec le rôle
+applicatif `monty_app` (voir `test_postgres_persistence_integration`) ; elles ne remplacent pas
+une validation sur le projet Supabase distant.
 
 ## Point critique : rôle de connexion
 

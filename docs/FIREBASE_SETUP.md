@@ -65,7 +65,10 @@ bash scripts/verify_apk_firebase_resources.sh app/build/outputs/apk/release/app-
 `app/build.gradle.kts` applique aussi le garde Gradle :
 
 - toute tâche contenant `Release` **échoue** si `app/google-services.json` est absent ;
-- `missingGoogleServicesStrategy` passe à `FAIL` en Release, `WARN` en debug/staging ;
+- `missingGoogleServicesStrategy` passe à `ERROR` en Release, `WARN` en debug/staging ;
+- le contenu du stub CI (`monty-ci-stub`, `AIzaSyCI-STUB-NOT-A-REAL-KEY`, `1:000000000000:android:`)
+  est refusé en Release, même si le fichier existe ;
+- un client OAuth Web (`client_type: 3`) est exigé ;
 - la tâche `verifyFirebaseProdConfig` permet un contrôle explicite.
 
 ## Console Firebase / Google Cloud
@@ -84,5 +87,6 @@ bash scripts/verify_apk_firebase_resources.sh app/build/outputs/apk/release/app-
 ## Ce qui n'est pas automatisable sans secret
 
 Sans `GOOGLE_SERVICES_JSON_BASE64` et sans compte de test, les tests d'authentification réelle
-sont **explicitement ignorés** (`Assume`), jamais déclarés réussis. Le workflow Release échoue
-volontairement tant que le secret n'est pas configuré.
+sont **explicitement ignorés** (`Assume`), jamais déclarés réussis. Le job
+`android-release-guard` liste alors les secrets absents et n'exécute pas la Release ; un build
+Release local sans configuration réelle échoue avant toute signature.

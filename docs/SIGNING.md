@@ -6,7 +6,7 @@ Recherche effectuée le 2026-11-30 :
 
 - fichiers suivis par git : **aucun** `.jks`, `.keystore`, `.apk`, `.aab` ;
 - historique git toutes branches : **aucun** de ces fichiers ;
-- disque du runner (repo + HOME) : **aucun** ;
+- disque du runner (repo + HOME) : **aucun keystore ni APK/AAB de release** ; seul l'APK debug généré par AGP pour les tests locales existe ;
 - releases GitHub : **0 release, 0 tag, aucun APK/AAB publié** ;
 - secrets locaux : `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, `KEY_ALIAS` **absents**.
 
@@ -76,5 +76,11 @@ application) est possible. Cette décision relève du propriétaire, pas de l'ag
 `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`,
 `TEST_KEYSTORE_BASE64`, `TEST_STORE_PASSWORD`, `TEST_KEY_ALIAS`, `TEST_KEY_PASSWORD`.
 
-Le job `android-release-guard` **échoue** si `RELEASE_KEYSTORE_BASE64` est absent : il refuse de
-construire une release avec une clé inventée.
+Le job `android-release-guard` ne construit **jamais** de release avec une clé inventée :
+
+- si un secret release manque, il publie un avertissement listant les secrets absents et
+  n'exécute pas `assembleRelease`/`bundleRelease` ;
+- si un `google-services.json` de stub est présent, `scripts/check_firebase_stub.sh release` et
+  la garde Gradle échouent ;
+- un build Release local sans keystore échoue explicitement (vérifié : message
+  « keystore de production introuvable »).
