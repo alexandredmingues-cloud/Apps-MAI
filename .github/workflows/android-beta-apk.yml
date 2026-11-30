@@ -1,0 +1,142 @@
+name: Android Beta APK
+
+# Construit un APK bêta installable avec la signature debug éphémère du runner.
+# Aucune clé de production, aucun mot de passe et aucun google-services.json réel
+# ne sont versionnés : le keystore et le stub Firebase sont générés à l'exécution.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - agent/android-beta-2026-11-30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-beta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-beta-apk:
+    name: Build signed beta APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      # Clé de debug temporaire, générée uniquement dans le workspace du runner.
+      # Elle n'est jamais committée ni utilisée pour une release de production.
+      - name: Generate ephemeral beta signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Mon Agent Immo Beta,O=Mon Agent Immo,C=FR"
+
+      # Stub non secret, identique à celui du job CI Android existant.
+      # Il permet la compilation ; Firebase réel nécessite le google-services.json
+      # fourni hors Git par l'exploitant.
+      - name: Provide CI-only stub google-services.json
+        run: |
+          if [ -f app/google-services.json ]; then
+            echo "google-services.json déjà fourni — stub non utilisé."
+            exit 0
+          fi
+          cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "monty-ci-stub",
+              "storage_bucket": "monty-ci-stub.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "com.aistudio.montyimmo.kxmpzq" }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-ci-stub.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [{ "current_key": "AIzaSyCI-STUB-NOT-A-REAL-KEY" }],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Build debug beta APK
+        run: |
+          gradle :app:testDebugUnitTest --console=plain
+          gradle :app:assembleDebug --console=plain --stacktrace
+
+      - name: Verify package ID, signature and SHA-256
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          AAPT="$BUILD_TOOLS/aapt"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          test -f "$APK"
+
+          "$AAPT" dump badging "$APK" | tee /tmp/badging.txt
+          PACKAGE_ID="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" /tmp/badging.txt)"
+          VERSION_NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" /tmp/badging.txt | head -1)"
+          echo "PACKAGE_ID=$PACKAGE_ID"
+          echo "VERSION_NAME=$VERSION_NAME"
+          test "$PACKAGE_ID" = "com.aistudio.montyimmo.kxmpzq"
+          grep -q "application-label:'Mon Agent Immo Bêta'" /tmp/badging.txt
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee beta-apk-certificate.txt
+          HASH="$(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "SHA256=$HASH"
+
+          mkdir -p beta-artifact
+          ARTIFACT_NAME="mon-agent-immo-beta-${GITHUB_SHA::7}.apk"
+          cp "$APK" "beta-artifact/$ARTIFACT_NAME"
+          printf '%s  %s\n' "$HASH" "$ARTIFACT_NAME" > beta-artifact/beta-apk.sha256
+          cp beta-apk-certificate.txt beta-artifact/
+          {
+            echo "### APK bêta Android"
+            echo ""
+            echo "- Package ID : \`$PACKAGE_ID\`"
+            echo "- Version : \`$VERSION_NAME\`"
+            echo "- SHA-256 : \`$HASH\`"
+            echo "- Signature : debug éphémère (voir \`beta-apk-certificate.txt\`)"
+            echo "- APK : \`$ARTIFACT_NAME\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload beta APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mon-agent-immo-beta-${{ github.sha }}
+          path: beta-artifact/
+          if-no-files-found: error
+          retention-days: 30
