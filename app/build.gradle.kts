@@ -34,9 +34,9 @@ android {
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
+      storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD") ?: "android"
       keyAlias = "androiddebugkey"
-      keyPassword = "android"
+      keyPassword = System.getenv("DEBUG_KEY_PASSWORD") ?: "android"
     }
   }
 

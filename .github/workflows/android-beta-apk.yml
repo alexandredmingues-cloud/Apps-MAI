@@ -41,10 +41,14 @@ jobs:
       # Elle n'est jamais committée ni utilisée pour une release de production.
       - name: Generate ephemeral beta signing key
         run: |
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
+          echo "DEBUG_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "DEBUG_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
           keytool -genkeypair -v \
             -keystore debug.keystore \
-            -storepass android \
-            -keypass android \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
             -alias androiddebugkey \
             -keyalg RSA \
             -keysize 2048 \
