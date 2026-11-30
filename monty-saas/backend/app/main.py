@@ -26,17 +26,6 @@ def create_app() -> FastAPI:
     async def lifespan(_app: FastAPI):
         if settings.is_production:
             await verify_database_connectivity(settings)
-            if not settings.storage_persistent:
-                logger.warning(
-                    "storage_non_persistent",
-                    extra={
-                        "extra_fields": {
-                            "event": "storage_non_persistent",
-                            "storage_backend": settings.storage_backend_configured,
-                            "hint": "Configurer SUPABASE_URL/S3 ou STORAGE_LOCAL_ROOT vers un volume persistant.",
-                        }
-                    },
-                )
         report = await verify_runtime_role(settings)
         logger.info("db_runtime_role_checked", extra={"db_role": report})
         yield

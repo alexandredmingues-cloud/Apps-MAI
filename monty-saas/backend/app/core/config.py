@@ -79,6 +79,7 @@ class Settings:
     apksigner_bin: str = ""
     storage_allow_local_fallback: bool = False
     storage_local_root: str = ""
+    storage_local_root_persistent: bool = False
     database_startup_check_timeout_seconds: float = 5.0
 
     @property
@@ -141,8 +142,10 @@ class Settings:
 
     @property
     def storage_persistent(self) -> bool:
-        """Le repli disque local n'est persistant que si son point de montage est explicitement configuré."""
-        return self.storage_backend_configured in {"supabase", "s3"} or bool(self.storage_local_root)
+        """Cloud objet, ou volume local explicitement confirmé comme persistant."""
+        if self.storage_backend_configured in {"supabase", "s3"}:
+            return True
+        return bool(self.storage_local_root) and self.storage_local_root_persistent
 
     def production_config_errors(self) -> list[str]:
         if not self.is_production:
@@ -159,6 +162,16 @@ class Settings:
             _ = self.effective_jwt_secret
         except RuntimeError as exc:
             errors.append(str(exc))
+        if not self.storage_persistent:
+            errors.append(
+                "Stockage persistant obligatoire en production : configurer Supabase Storage/S3, "
+                "ou STORAGE_LOCAL_ROOT + STORAGE_LOCAL_ROOT_PERSISTENT=true sur un volume monté."
+            )
+        if self.storage_allow_local_fallback:
+            errors.append(
+                "STORAGE_ALLOW_LOCAL_FALLBACK=true est interdit en production : "
+                "une panne du stockage objet ne doit jamais écrire sur le disque local."
+            )
         return errors
 
     def assert_production_ready(self) -> None:
@@ -248,6 +261,9 @@ def load_settings() -> Settings:
         storage_allow_local_fallback=_parse_bool(os.environ.get("STORAGE_ALLOW_LOCAL_FALLBACK"), default=False),
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
         storage_local_root=os.environ.get("STORAGE_LOCAL_ROOT", "").strip(),
+        storage_local_root_persistent=_parse_bool(
+            os.environ.get("STORAGE_LOCAL_ROOT_PERSISTENT"), default=False
+        ),
         database_startup_check_timeout_seconds=float(
             os.environ.get("DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS", "5.0")
         ),

@@ -10,8 +10,10 @@
   mémoire. Hors production, le repli reste autorisé pour les tests et le développement.
 - Au démarrage en production, `verify_database_connectivity()` exécute un vrai `SELECT 1`
   (timeout `DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS`, défaut 5 s).
-- Le stockage local n'est considéré persistant que si `STORAGE_LOCAL_ROOT` est défini
-  (ou si Supabase Storage / S3 est configuré).
+- Le stockage local n'est considéré persistant que si `STORAGE_LOCAL_ROOT` est défini **et**
+  `STORAGE_LOCAL_ROOT_PERSISTENT=true` (volume monté confirmé). Sinon, Supabase Storage ou S3.
+- `STORAGE_ALLOW_LOCAL_FALLBACK=true` est refusé en production : une panne cloud ne doit jamais
+  écrire silencieusement sur un disque local.
 
 ## Preuve locale (PostgreSQL 17, et CI PostgreSQL 16)
 
@@ -91,7 +93,7 @@ et désactive le cache de requêtes préparées.
 
 - Option recommandée : Supabase Storage (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
   `SUPABASE_STORAGE_BUCKET`) — clés non disponibles ici.
-- Option Render : disque persistant monté + `STORAGE_LOCAL_ROOT` (déjà défini dans
-  `render.yaml`).
+- Option Render : disque persistant monté + `STORAGE_LOCAL_ROOT` + 
+  `STORAGE_LOCAL_ROOT_PERSISTENT=true`. Le chemin seul ne prouve pas la persistance.
 - Le test `StoragePersistenceTests` prouve que les octets écrits survivent à la recréation
   de l'adaptateur.

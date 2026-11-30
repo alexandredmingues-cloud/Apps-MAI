@@ -25,6 +25,9 @@ _PROD_ENV = {
     "ENVIRONMENT": "production",
     "JWT_SECRET": "y" * 40,
     "ENABLE_DEV_AUTH": "false",
+    "STORAGE_LOCAL_ROOT": "/mnt/monty-uploads",
+    "STORAGE_LOCAL_ROOT_PERSISTENT": "true",
+    "STORAGE_ALLOW_LOCAL_FALLBACK": "false",
 }
 
 
@@ -54,6 +57,8 @@ class ProductionConfigGuardTests(unittest.TestCase):
                 "ENVIRONMENT": "production",
                 "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty",
                 "JWT_SECRET": "too-short",
+                "STORAGE_LOCAL_ROOT": "/mnt/monty-uploads",
+                "STORAGE_LOCAL_ROOT_PERSISTENT": "true",
             },
             clear=False,
         ):
@@ -74,6 +79,74 @@ class ProductionConfigGuardTests(unittest.TestCase):
                     settings = load_settings()
                     self.assertEqual(settings.production_config_errors(), [])
                     settings.assert_production_ready()
+
+    def test_production_requires_persistent_storage(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                **_PROD_ENV,
+                "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty",
+                "STORAGE_LOCAL_ROOT": "",
+                "STORAGE_LOCAL_ROOT_PERSISTENT": "false",
+            },
+            clear=False,
+        ):
+            settings = load_settings()
+            errors = settings.production_config_errors()
+            self.assertTrue(any("Stockage persistant obligatoire" in e for e in errors))
+
+    def test_production_local_root_requires_explicit_persistence_confirmation(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                **_PROD_ENV,
+                "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty",
+                "STORAGE_LOCAL_ROOT": "/mnt/monty-uploads",
+                "STORAGE_LOCAL_ROOT_PERSISTENT": "false",
+            },
+            clear=False,
+        ):
+            settings = load_settings()
+            self.assertFalse(settings.storage_persistent)
+            self.assertTrue(any("Stockage persistant obligatoire" in e for e in settings.production_config_errors()))
+
+    def test_production_accepts_confirmed_local_volume(self) -> None:
+        with patch.dict(os.environ, {**_PROD_ENV, "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty"}, clear=False):
+            settings = load_settings()
+            self.assertTrue(settings.storage_persistent)
+            self.assertEqual(settings.production_config_errors(), [])
+
+    def test_production_accepts_cloud_storage_without_local_root(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                **_PROD_ENV,
+                "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty",
+                "STORAGE_LOCAL_ROOT": "",
+                "STORAGE_LOCAL_ROOT_PERSISTENT": "false",
+                "SUPABASE_URL": "https://project.supabase.co",
+                "SUPABASE_SERVICE_ROLE_KEY": "service-role-test-only",
+            },
+            clear=False,
+        ):
+            settings = load_settings()
+            self.assertEqual(settings.storage_backend_configured, "supabase")
+            self.assertTrue(settings.storage_persistent)
+            self.assertEqual(settings.production_config_errors(), [])
+
+    def test_production_rejects_local_fallback_switch(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                **_PROD_ENV,
+                "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty",
+                "STORAGE_ALLOW_LOCAL_FALLBACK": "true",
+            },
+            clear=False,
+        ):
+            settings = load_settings()
+            errors = settings.production_config_errors()
+            self.assertTrue(any("STORAGE_ALLOW_LOCAL_FALLBACK" in e for e in errors))
 
     def test_production_refuses_memory_fallback_for_non_uuid_agency(self) -> None:
         with patch.dict(os.environ, {**_PROD_ENV, "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty"}, clear=False):
@@ -186,8 +259,13 @@ class SupabaseUrlNormalizationTests(unittest.TestCase):
 class StoragePersistenceTests(unittest.TestCase):
     def test_explicit_local_root_is_flagged_persistent(self) -> None:
         base = load_settings()
-        self.assertFalse(replace(base, storage_local_root="").storage_persistent)
-        self.assertTrue(replace(base, storage_local_root="/mnt/persistent").storage_persistent)
+        self.assertFalse(replace(base, storage_local_root="", storage_local_root_persistent=True).storage_persistent)
+        self.assertFalse(
+            replace(base, storage_local_root="/mnt/persistent", storage_local_root_persistent=False).storage_persistent
+        )
+        self.assertTrue(
+            replace(base, storage_local_root="/mnt/persistent", storage_local_root_persistent=True).storage_persistent
+        )
 
     def test_bytes_written_survive_adapter_recreation(self) -> None:
         base = load_settings()
