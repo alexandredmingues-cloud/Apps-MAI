@@ -1,9 +1,4 @@
-"""Plafond du rang par le rôle signé (audit SECURITY §17).
-
-Contenu : voir `0024_role_rank_cap.sql`.
-Le downgrade restaure les corps de 0023 (rang = GREATEST(membership, SUPER_ADMIN signé),
-claim sans garde « adresse d'un tiers »).
-"""
+"""Le downgrade est volontairement interdit : il supprimerait le plafond du rang issu du rôle signé et réintroduirait une escalade de privilèges. Utiliser une restauration revue ou une migration corrective forward-only."""
 
 from __future__ import annotations
 
