@@ -1167,6 +1167,32 @@ export interface MontyPriceIndexResult {
     avg_distance_m: number;
     source_label: string;
     data_date: string;
+    data_is_live?: boolean;
+    data_freshness_days?: number | null;
+    data_provenance?: string;
+    comparables_detail?: {
+      mutation_id: string;
+      date_mutation: string;
+      price_euro: number;
+      surface_m2: number;
+      price_per_m2: number;
+      distance_meters: number;
+      property_type: string;
+      source: string;
+      latitude?: number | null;
+      longitude?: number | null;
+    }[];
+  };
+  data_is_live?: boolean;
+  data_freshness_days?: number | null;
+  data_provenance?: string;
+  geocoding?: {
+    label?: string;
+    latitude?: number;
+    longitude?: number;
+    source?: string;
+    postcode?: string;
+    precision?: string;
   };
   adjustment_factors: { factor: string; impact: string }[];
   thresholds: {

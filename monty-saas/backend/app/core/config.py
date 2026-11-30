@@ -74,6 +74,8 @@ class Settings:
     auth_rate_limit_enabled: bool = True
     trust_proxy_headers: bool = False
     max_apk_bytes: int = 96 * 1024 * 1024
+    apk_signing_cert_sha256: str = ""
+    apksigner_bin: str = ""
     storage_allow_local_fallback: bool = False
 
     @property
@@ -192,6 +194,8 @@ def load_settings() -> Settings:
         auth_rate_limit_enabled=_parse_bool(os.environ.get("AUTH_RATE_LIMIT_ENABLED"), default=True),
         trust_proxy_headers=_parse_bool(os.environ.get("TRUST_PROXY_HEADERS"), default=False),
         max_apk_bytes=int(os.environ.get("MAX_APK_BYTES", str(96 * 1024 * 1024))),
+        apk_signing_cert_sha256=os.environ.get("APK_SIGNING_CERT_SHA256", "").strip(),
+        apksigner_bin=os.environ.get("APKSIGNER_BIN", "").strip(),
         storage_allow_local_fallback=_parse_bool(os.environ.get("STORAGE_ALLOW_LOCAL_FALLBACK"), default=False),
         local_llm_allow_private_hosts=_parse_bool(os.environ.get("LOCAL_LLM_ALLOW_PRIVATE_HOSTS"), default=False),
     )

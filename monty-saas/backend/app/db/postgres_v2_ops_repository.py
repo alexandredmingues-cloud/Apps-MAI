@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 from typing import Any, Callable
@@ -458,12 +458,17 @@ class PostgresV2OpsRepository:
                     self._text(
                         """
                         INSERT INTO dvf_mutations_cache
-                          (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters, synced_at)
+                          (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters,
+                           latitude, longitude, source, synced_at)
                         VALUES
-                          (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters, now())
+                          (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters,
+                           :latitude, :longitude, :source, now())
                         ON CONFLICT (mutation_id) DO UPDATE SET
                           price_euro = EXCLUDED.price_euro,
                           surface_m2 = EXCLUDED.surface_m2,
+                          latitude = EXCLUDED.latitude,
+                          longitude = EXCLUDED.longitude,
+                          source = EXCLUDED.source,
                           synced_at = now()
                         """
                     ),
@@ -476,9 +481,125 @@ class PostgresV2OpsRepository:
                         "surface_m2": comp.surface_m2,
                         "property_type": comp.property_type,
                         "distance_meters": comp.distance_meters,
+                        "latitude": comp.latitude,
+                        "longitude": comp.longitude,
+                        "source": comp.source,
                     },
                 )
         return len(comparables)
+
+    @staticmethod
+    def _row_to_dvf_comparable(row: Any) -> DvfComparable:
+        return DvfComparable(
+            mutation_id=str(row["mutation_id"]),
+            date_mutation=str(row["date_mutation"])[:10],
+            year=int(row["year"]),
+            price_euro=int(row["price_euro"]),
+            surface_m2=int(row["surface_m2"]),
+            property_type=str(row["property_type"]),
+            distance_meters=max(0, int(row["distance_meters"] or 0)),
+            latitude=float(row["latitude"]) if row.get("latitude") is not None else None,
+            longitude=float(row["longitude"]) if row.get("longitude") is not None else None,
+            source=str(row.get("source") or "dvf_cache"),
+        )
+
+    async def list_dvf_comparables_near(
+        self,
+        *,
+        latitude: float,
+        longitude: float,
+        radius_m: int = 2500,
+        max_age_months: int = 24,
+        property_type: str = "",
+        surface_min_m2: int = 0,
+        surface_max_m2: int = 100_000,
+        limit: int = 200,
+    ) -> list[DvfComparable]:
+        """Lit les ventes DVF persistées autour de coordonnées réelles (distance haversine SQL)."""
+        since_date = date.today() - timedelta(days=max(1, int(max_age_months)) * 31)
+        async with self._open_system_session() as session:
+            rows = (
+                await session.execute(
+                    self._text(
+                        """
+                        WITH candidates AS (
+                          SELECT
+                            mutation_id, date_mutation, year, price_euro, surface_m2, property_type,
+                            latitude, longitude, source,
+                            6371000 * 2 * asin(least(1.0, sqrt(
+                              power(sin(radians(latitude - :lat) / 2), 2) +
+                              cos(radians(:lat)) * cos(radians(latitude)) *
+                              power(sin(radians(longitude - :lon) / 2), 2)
+                            ))) AS distance_calc
+                          FROM dvf_mutations_cache
+                          WHERE latitude IS NOT NULL
+                            AND longitude IS NOT NULL
+                            AND date_mutation >= :since_date
+                            AND surface_m2 BETWEEN :surface_min AND :surface_max
+                            AND (:property_type = '' OR lower(property_type) LIKE lower(:property_type))
+                        )
+                        SELECT mutation_id, date_mutation::text AS date_mutation, year, price_euro, surface_m2,
+                               property_type, latitude, longitude, source,
+                               round(distance_calc)::int AS distance_meters
+                        FROM candidates
+                        WHERE distance_calc <= :radius_m
+                        ORDER BY distance_calc ASC, date_mutation DESC
+                        LIMIT :limit
+                        """
+                    ),
+                    {
+                        "lat": latitude,
+                        "lon": longitude,
+                        "radius_m": max(0, int(radius_m)),
+                        "since_date": since_date,
+                        "surface_min": max(0, int(surface_min_m2)),
+                        "surface_max": max(1, int(surface_max_m2)),
+                        "property_type": property_type.strip(),
+                        "limit": max(1, min(1000, int(limit))),
+                    },
+                )
+            ).mappings().all()
+        return [self._row_to_dvf_comparable(row) for row in rows]
+
+    async def list_dvf_comparables_by_sector(
+        self,
+        *,
+        sector_code: str,
+        max_age_months: int = 24,
+        property_type: str = "",
+        surface_min_m2: int = 0,
+        surface_max_m2: int = 100_000,
+        limit: int = 200,
+    ) -> list[DvfComparable]:
+        """Repli explicite sur les lignes DVF du secteur lorsque les coordonnées ne sont pas disponibles."""
+        since_date = date.today() - timedelta(days=max(1, int(max_age_months)) * 31)
+        async with self._open_system_session() as session:
+            rows = (
+                await session.execute(
+                    self._text(
+                        """
+                        SELECT mutation_id, date_mutation::text AS date_mutation, year, price_euro, surface_m2,
+                               property_type, latitude, longitude, source, distance_meters
+                        FROM dvf_mutations_cache
+                        WHERE sector_code = :sector_code
+                          AND date_mutation >= :since_date
+                          AND surface_m2 BETWEEN :surface_min AND :surface_max
+                          AND (:property_type = '' OR lower(property_type) LIKE lower(:property_type))
+                        ORDER BY date_mutation DESC, distance_meters ASC
+                        LIMIT :limit
+                        """
+                    ),
+                    {
+                        "sector_code": sector_code.strip(),
+                        "since_date": since_date,
+                        "surface_min": max(0, int(surface_min_m2)),
+                        "surface_max": max(1, int(surface_max_m2)),
+                        "property_type": property_type.strip(),
+                        "limit": max(1, min(1000, int(limit))),
+                    },
+                )
+            ).mappings().all()
+        return [self._row_to_dvf_comparable(row) for row in rows]
 
     async def list_dvf_cache_status(self) -> dict[str, Any]:
         async with self._open_system_session() as session:

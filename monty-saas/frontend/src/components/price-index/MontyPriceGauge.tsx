@@ -307,6 +307,42 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
         </div>
       </div>
 
+      {result.comparables.comparables_detail && result.comparables.comparables_detail.length > 0 && (
+        <details className="rounded-xl bg-white/85 border border-black/10 p-2.5">
+          <summary className="cursor-pointer font-bold text-obsidianInk">
+            Voir les {result.comparables.comparables_detail.length} ventes DVF comparables
+          </summary>
+          <div className="overflow-x-auto pt-2">
+            <table className="w-full text-left text-[10px]">
+              <thead className="text-slateMuted">
+                <tr>
+                  <th className="pr-2">Date</th>
+                  <th className="pr-2">Type</th>
+                  <th className="pr-2">Prix</th>
+                  <th className="pr-2">Surface</th>
+                  <th className="pr-2">€/m²</th>
+                  <th className="pr-2">Distance</th>
+                  <th>Provenance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.comparables.comparables_detail.map((comp) => (
+                  <tr key={comp.mutation_id} className="border-t border-black/5">
+                    <td className="pr-2 py-1">{new Date(comp.date_mutation).toLocaleDateString("fr-FR")}</td>
+                    <td className="pr-2 py-1">{comp.property_type}</td>
+                    <td className="pr-2 py-1">{comp.price_euro.toLocaleString("fr-FR")} €</td>
+                    <td className="pr-2 py-1">{comp.surface_m2} m²</td>
+                    <td className="pr-2 py-1">{comp.price_per_m2.toLocaleString("fr-FR")} €</td>
+                    <td className="pr-2 py-1">{comp.distance_meters.toLocaleString("fr-FR")} m</td>
+                    <td className="py-1">{comp.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+
       {result.adjustment_factors.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {result.adjustment_factors.map((adj) => (
@@ -329,6 +365,10 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
         <span className="inline-flex items-center gap-1">
           <AlertCircle className="w-3 h-3" />
           Source : {result.comparables.source_label} • Données {result.comparables.data_date || "locales"}
+          {result.data_is_live ? " • DVF live" : " • référentiel indicatif"}
+          {typeof result.data_freshness_days === "number"
+            ? ` • fraîcheur ${result.data_freshness_days} j`
+            : ""}
           {result.calculated_at
             ? ` • ${t.priceIndexCalculatedAt} ${new Date(result.calculated_at).toLocaleDateString(locale)}`
             : ""}

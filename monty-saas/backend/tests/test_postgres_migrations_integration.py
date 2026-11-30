@@ -29,6 +29,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import load_settings  # noqa: E402
+from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository  # noqa: E402
 from app.workers.redis_tasks import _discover_agency_ids, _first_active_actor  # noqa: E402
 
 STRIPE_WEBHOOK_SECRET = "whsec_integration_test_secret"
@@ -40,7 +41,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0028_mobile_version_unique"
+HEAD_REVISION = "0029_dvf_geospatial_cache"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -210,6 +211,61 @@ class PostgresIntegrationBase(unittest.TestCase):
             {"a": AGENCY_A, "ua": USER_A, "b": AGENCY_B, "ub": USER_B},
             as_super_admin=True,
         )
+
+
+class DvfGeospatialRepositoryTests(PostgresIntegrationBase):
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+
+    def test_near_query_uses_real_distance_and_filters(self) -> None:
+        self._execute(
+            """
+            INSERT INTO dvf_mutations_cache
+              (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type,
+               distance_meters, latitude, longitude, source)
+            VALUES
+              ('near-1', '69003', '2026-06-01', 2026, 400000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
+              ('near-2', '69003', '2026-05-01', 2026, 320000, 70, 'Appartement', 0, 45.7685, 4.8357, 'dvf_cache_geo'),
+              ('far-1', '69003', '2026-04-01', 2026, 400000, 80, 'Appartement', 0, 45.9000, 4.8357, 'dvf_cache_geo'),
+              ('old-1', '69003', '2020-01-01', 2020, 300000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
+              ('terrain-1', '69003', '2026-06-01', 2026, 200000, 500, 'Terrain', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
+              ('house-1', '69003', '2026-06-01', 2026, 500000, 120, 'Maison', 0, 45.7649, 4.8357, 'dvf_cache_geo')
+            """
+        )
+
+        async def scenario() -> tuple[list, list]:
+            engine = create_async_engine(_async_dsn(), pool_pre_ping=True)
+            sf = async_sessionmaker(engine, expire_on_commit=False)
+            repo = PostgresV2OpsRepository(sf)
+            try:
+                near = await repo.list_dvf_comparables_near(
+                    latitude=45.7640,
+                    longitude=4.8357,
+                    radius_m=2500,
+                    max_age_months=24,
+                    property_type="Appartement",
+                    surface_min_m2=60,
+                    surface_max_m2=110,
+                )
+                sector = await repo.list_dvf_comparables_by_sector(
+                    sector_code="69003",
+                    max_age_months=24,
+                    property_type="Appartement",
+                    surface_min_m2=60,
+                    surface_max_m2=110,
+                )
+                return near, sector
+            finally:
+                await engine.dispose()
+
+        near, sector = asyncio.run(scenario())
+        self.assertEqual({c.mutation_id for c in near}, {"near-1", "near-2"})
+        self.assertTrue(all(c.distance_meters <= 2500 for c in near))
+        self.assertEqual(near[0].source, "dvf_cache_geo")
+        self.assertGreater(near[0].distance_meters, 0)
+        self.assertEqual({c.mutation_id for c in sector}, {"near-1", "near-2", "far-1"})
+        self.assertTrue(all(c.source == "dvf_cache_geo" for c in sector))
 
 
 class AlembicUpgradePathTests(PostgresIntegrationBase):

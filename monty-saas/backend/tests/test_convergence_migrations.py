@@ -12,12 +12,13 @@ def _read(name: str) -> str:
 
 
 class ConvergenceMigrationGuardsTests(unittest.TestCase):
-    def test_single_chain_0025_to_0028(self) -> None:
+    def test_single_chain_0025_to_0029(self) -> None:
         expected = {
             "0025_rls_force_marketplace.py": ("0025_rls_force_marketplace", "0024_role_rank_cap"),
             "0026_auth_session_revalidation.py": ("0026_auth_session_revalidation", "0025_rls_force_marketplace"),
             "0027_mobile_object_key.py": ("0027_mobile_object_key", "0026_auth_session_revalidation"),
             "0028_mobile_version_unique.py": ("0028_mobile_version_unique", "0027_mobile_object_key"),
+            "0029_dvf_geospatial_cache.py": ("0029_dvf_geospatial_cache", "0028_mobile_version_unique"),
         }
         for filename, (revision, parent) in expected.items():
             text = _read(filename)

@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: monty-saas/backend
     plan: starter
-    buildCommand: pip install -r requirements.txt
+    buildCommand: apt-get update && apt-get install -y --no-install-recommends apksigner && pip install -r requirements.txt
     startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ] || [ -n "$DATABASE_URL" ]; then alembic upgrade head && python scripts/provision_rls_context_secret.py; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
     healthCheckPath: /api/v1/health
     disk:
@@ -60,6 +60,12 @@ services:
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: monty-vault
+      # Politique de confiance APK : empreinte SHA-256 du certificat de signature
+      # de production (64 hex). Sans elle, tout upload APK est refusé (fail-closed).
+      - key: APK_SIGNING_CERT_SHA256
+        sync: false
+      - key: APKSIGNER_BIN
+        value: /usr/bin/apksigner
       - key: PLATFORM_ADMIN_USER_IDS
         sync: false
       - key: LOCAL_LLM_ALLOW_PRIVATE_HOSTS

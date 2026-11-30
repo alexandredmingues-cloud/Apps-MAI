@@ -62,6 +62,20 @@ class DvfSyncService:
                 surface_m2 = int(float(row.get("surface_reelle_bati") or row.get("surface_m2") or 0))
                 prop_type = str(row.get("type_local") or row.get("property_type") or "Appartement").strip()
                 dist_m = int(row.get("distance_meters") or 120)
+                lat_raw = row.get("latitude")
+                if lat_raw is None:
+                    lat_raw = row.get("lat")
+                lon_raw = row.get("longitude")
+                if lon_raw is None:
+                    lon_raw = row.get("lon")
+                if lon_raw is None:
+                    lon_raw = row.get("lng")
+                latitude = float(lat_raw) if lat_raw not in (None, "") else None
+                longitude = float(lon_raw) if lon_raw not in (None, "") else None
+                if latitude is not None and not (-90.0 <= latitude <= 90.0):
+                    raise ValueError("Latitude DVF invalide")
+                if longitude is not None and not (-180.0 <= longitude <= 180.0):
+                    raise ValueError("Longitude DVF invalide")
 
                 validate_dvf_comparable(
                     mutation_id=mut_id,
@@ -78,6 +92,9 @@ class DvfSyncService:
                         surface_m2=surface_m2,
                         property_type=prop_type,
                         distance_meters=dist_m,
+                        latitude=latitude,
+                        longitude=longitude,
+                        source=str(row.get("source") or "dvf_api").strip()[:80],
                     )
                 )
             except (TypeError, ValueError):

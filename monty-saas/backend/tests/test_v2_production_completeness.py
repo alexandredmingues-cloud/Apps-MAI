@@ -149,7 +149,7 @@ class V2ProductionCompletenessTests(unittest.TestCase):
     def test_dvf_sync_rejects_incoherent_rows_and_falls_back_to_cache(self) -> None:
         dvf_sync = DvfSyncService()
         raw_rows = [
-            {"id_mutation": "ok-1", "date_mutation": "2026-03-10", "valeur_fonciere": 340000, "surface_reelle_bati": 70, "type_local": "Appartement"},
+            {"id_mutation": "ok-1", "date_mutation": "2026-03-10", "valeur_fonciere": 340000, "surface_reelle_bati": 70, "type_local": "Appartement", "latitude": 45.7649, "longitude": 4.8357},
             {"id_mutation": "bad-price-m2", "date_mutation": "2026-03-11", "valeur_fonciere": 16000, "surface_reelle_bati": 220, "type_local": "Appartement"},
             {"id_mutation": "bad-zero", "date_mutation": "2026-03-12", "valeur_fonciere": 0, "surface_reelle_bati": 50},
         ]
@@ -157,6 +157,10 @@ class V2ProductionCompletenessTests(unittest.TestCase):
         self.assertEqual(rep.status, "synced_live")
         self.assertEqual(rep.accepted_rows, 1)
         self.assertEqual(rep.rejected_rows, 2)
+        cached = dvf_sync.get_cached_comparables("69003")
+        self.assertEqual(cached[0].latitude, 45.7649)
+        self.assertEqual(cached[0].longitude, 4.8357)
+        self.assertEqual(cached[0].source, "dvf_api")
 
         # Si la source distante tombe en panne, fallback automatique sur le cache existant
         def down_fetcher(_url: str):

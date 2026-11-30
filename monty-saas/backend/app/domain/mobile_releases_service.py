@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
-import io
+import os
 import pathlib
 import uuid
-import zipfile
 
+from app.core.apk_verification import verify_apk_bytes
 from app.core.rbac import Permission, TenantContext
 from app.core.security import InputSanitizer
 
@@ -17,32 +17,22 @@ def _default_apk_storage_dir() -> pathlib.Path:
     return pathlib.Path(__file__).resolve().parents[2] / "storage" / "apk"
 
 
-def validate_apk_bytes(raw_bytes: bytes, file_name: str) -> tuple[bool, str]:
-    """Vérifie qu'un binaire correspond à un véritable APK Android signé (ZIP + AndroidManifest.xml + Signature v1/v2/v3)."""
-    if not file_name.lower().endswith(".apk"):
-        return False, "Le fichier doit porter l'extension .apk."
-    if len(raw_bytes) < 50_000:
-        return False, "Fichier APK invalide ou incomplet (taille insuffisante)."
-    if not raw_bytes.startswith(b"PK"):
-        return False, "Archive ZIP/APK invalide (en-tête PK absent)."
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
-            names = zf.namelist()
-            if "AndroidManifest.xml" not in names:
-                return False, "AndroidManifest.xml manquant dans l'archive APK."
-            has_dex = any(n.endswith(".dex") for n in names)
-            if not has_dex:
-                return False, "Aucun bytecode DEX compilé (classes.dex) trouvé dans l'APK."
-            has_v1_sig = any(
-                n.startswith("META-INF/") and n.endswith((".SF", ".RSA", ".DSA", ".EC"))
-                for n in names
-            )
-            has_v2_v3_sig = b"APK Sig Block 42" in raw_bytes
-            if not (has_v1_sig or has_v2_v3_sig):
-                return False, "APK non signé (signature v1 JAR ou v2/v3 APK Sig Block 42 requise)."
-    except zipfile.BadZipFile:
-        return False, "Archive APK corrompue."
-    return True, "APK Android signé et vérifié."
+def validate_apk_bytes(
+    raw_bytes: bytes,
+    file_name: str,
+    *,
+    expected_cert_sha256: str | None = None,
+    apksigner_bin: str | None = None,
+) -> tuple[bool, str]:
+    """Vérifie la structure APK puis la signature cryptographique et le certificat attendu."""
+    result = verify_apk_bytes(
+        raw_bytes,
+        file_name,
+        expected_cert_sha256=expected_cert_sha256,
+        apksigner_bin=apksigner_bin,
+    )
+    return result.valid, result.message
+
 
 
 @dataclass
@@ -70,9 +60,21 @@ class MobileAppRelease:
 class MobileReleasesService:
     """Gestion & distribution sécurisée des builds Android APK réels de Monty."""
 
-    def __init__(self, storage_dir: pathlib.Path | None = None) -> None:
+    def __init__(
+        self,
+        storage_dir: pathlib.Path | None = None,
+        *,
+        expected_cert_sha256: str | None = None,
+        apksigner_bin: str | None = None,
+    ) -> None:
         self._storage_dir = storage_dir or _default_apk_storage_dir()
         self._storage_dir.mkdir(parents=True, exist_ok=True)
+        self._expected_cert_sha256 = (
+            expected_cert_sha256
+            if expected_cert_sha256 is not None
+            else os.environ.get("APK_SIGNING_CERT_SHA256", "")
+        )
+        self._apksigner_bin = apksigner_bin or os.environ.get("APKSIGNER_BIN") or None
         self._releases: dict[str, MobileAppRelease] = {}
         self._bootstrap_verified_release()
 
@@ -88,7 +90,12 @@ class MobileReleasesService:
             return
 
         data = staged.read_bytes()
-        valid, _msg = validate_apk_bytes(data, staged.name)
+        valid, _msg = validate_apk_bytes(
+            data,
+            staged.name,
+            expected_cert_sha256=self._expected_cert_sha256,
+            apksigner_bin=self._apksigner_bin,
+        )
         if not valid:
             return
 
@@ -159,6 +166,8 @@ class MobileReleasesService:
         release_notes: str = "",
         publish_now: bool = True,
         mark_recommended: bool = True,
+        expected_cert_sha256: str | None = None,
+        apksigner_bin: str | None = None,
     ) -> MobileAppRelease:
         if not (ctx.has_permission(Permission.AGENCY_MANAGE) or ctx.has_permission(Permission.PLATFORM_ADMIN)):
             raise PermissionError("Seul un administrateur peut publier un APK mobile.")
@@ -166,7 +175,12 @@ class MobileReleasesService:
         safe_name = pathlib.Path(file_name).name
         if not safe_name.endswith(".apk"):
             safe_name = f"{safe_name}.apk"
-        ok, err = validate_apk_bytes(raw_bytes, safe_name)
+        ok, err = validate_apk_bytes(
+            raw_bytes,
+            safe_name,
+            expected_cert_sha256=expected_cert_sha256 or self._expected_cert_sha256,
+            apksigner_bin=apksigner_bin or self._apksigner_bin,
+        )
         if not ok:
             raise ValueError(err)
 

@@ -234,12 +234,17 @@ async def run_dvf_sync_job(
                                 text(
                                     """
                                     INSERT INTO dvf_mutations_cache
-                                      (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters, synced_at)
+                                      (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters,
+                                       latitude, longitude, source, synced_at)
                                     VALUES
-                                      (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters, now())
+                                      (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters,
+                                       :latitude, :longitude, :source, now())
                                     ON CONFLICT (mutation_id) DO UPDATE SET
                                       price_euro = EXCLUDED.price_euro,
                                       surface_m2 = EXCLUDED.surface_m2,
+                                      latitude = EXCLUDED.latitude,
+                                      longitude = EXCLUDED.longitude,
+                                      source = EXCLUDED.source,
                                       synced_at = now()
                                     """
                                 ),
@@ -252,6 +257,9 @@ async def run_dvf_sync_job(
                                     "surface_m2": comp.surface_m2,
                                     "property_type": comp.property_type,
                                     "distance_meters": comp.distance_meters,
+                                    "latitude": comp.latitude,
+                                    "longitude": comp.longitude,
+                                    "source": comp.source,
                                 },
                             )
         reports.append(rep.__dict__)
