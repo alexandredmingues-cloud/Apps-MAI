@@ -618,6 +618,22 @@ La branche `agent/integration-orchestration` est **documentaire** et part de `ma
 
 Ces deux échecs sont la baseline de `main`, pas une régression des rapports. Les corriger exigerait de modifier du code applicatif hors périmètre INTEGRATION. La CI **verte de référence** reste celle de `4138435` (PR #40), pas celle de cette branche de coordination.
 
+## 12. Traçabilité de la mission GitHub #42
+
+Source consultée : [issue #42 — MISSION PRIORITAIRE](https://github.com/alexandredmingues-cloud/Apps-MAI/issues/42) (2026-11-30).
+
+| Livrable attendu | État | Preuve / limite |
+|---|---|---|
+| A. État daté, SHA de base et HEAD par PR | Partiel | Matrice §10 ; SHA de base de chaque PR non figés. |
+| B. Matrice PR / dépendances / doublons / conflits / ordre | Couvert | `INTEGRATION_STATUS.md` §3–§8. |
+| C. Rapport sécurité avec scénarios et verdicts | Partiel | RLS 0025, 0026, 0027/0028, échange Firebase ; Stripe/RNIC/stockage/secrets non recettés. |
+| D. Matrice CI exacte avec liens | Partiel | Run #40 `46333079829` ; pas toutes les URL des PR #22–#27. |
+| E. Audit produit fonctionnalité par fonctionnalité | Couvert | `FEATURE_INVENTORY.md`. |
+| F. Blocages P0/P1/P2, responsable, prochaine action | Partiel | Blocages listés ; responsables à arbitrer. |
+| G. Note objective sur 10 | À produire | Arbitrage Manus/GPT-6. |
+
+Conclusion : le périmètre INTEGRATION est conforme à la mission, mais les livrables C, D, F et G ne sont pas encore complets. Le prochain lot doit produire la matrice CI exhaustive et affecter un responsable à chaque action.
+
 ## BLOCAGES POUR MANUS (état actualisé)
 
 - [ ] **P1 — Session 0026 non câblée** : `get_current_tenant` accepte un JWT sans vérifier l'utilisateur, l'agence ni la membership `ACTIVE`. Une membership suspendue reste valide jusqu'à expiration du JWT. Décider du câblage de `monty_auth_validate_session` ou d'un service équivalent.
@@ -638,4 +654,3 @@ Ces deux échecs sont la baseline de `main`, pas une régression des rapports. L
 - [ ] **Vercel** : quota de déploiement, pas un échec de code ; re-run après 24 h ou désactivation des previews agent.
 - [x] **Répétition de fusion** : #22 → #24 → #23 → #25 propres ; #26 conflits de tests résolus dans le worktree temporaire ; suite 219 OK. Aucun push de la branche de répétition.
 - [x] **PR #22** : ouverte en brouillon, sans fusion ; `main` et PR #4 inchangées par INTEGRATION.
-

@@ -3,7 +3,7 @@
 - Agent : **INTEGRATION**
 - Branche : `agent/integration-orchestration`
 - Base de référence : `main` = `341a4816e8fde1bc9e481758b6adf59f0b288ddd` (inchangé)
-- Dernière analyse : 2026-11-30, **rafraîchissement n°7** — audit 0025–0028, CI exact-HEAD et inventaire fonctionnel
+- Dernière analyse : 2026-11-30, **rafraîchissement n°7** — audit 0025–0028, CI exact-HEAD, inventaire fonctionnel et traçabilité mission #42
 - Orchestrateur : **Manus**
 
 > Ce document est un livrable de coordination. INTEGRATION ne fusionne aucune PR, ne déploie rien et ne modifie ni `main` ni PR #4.
@@ -282,3 +282,19 @@ Rapports détaillés :
 4. **P2 downgrade** : assumer forward-only ou rendre 0025/0027 réversibles ; ne pas présenter le downgrade comme une restauration.
 5. **P2 tests** : ajouter des tests fonctionnels permanents 0025/0026 et un test de doublon 0028.
 6. **Recette** : planifier une vraie recette Firebase staging (Auth + Firestore + mobile) et des essais Stripe/data.gouv/ADEME/DVF, séparés de la CI.
+
+## 13. Traçabilité de la mission GitHub #42
+
+Source : [issue #42 — MISSION PRIORITAIRE](https://github.com/alexandredmingues-cloud/Apps-MAI/issues/42), consultée le 2026-11-30.
+
+| Livrable mission | État INTEGRATION | Emplacement / limite |
+|---|---|---|
+| A. Rapport d'état daté avec SHA de base et HEAD de chaque PR | **Partiel** | Tips, branches et diffstats dans §2–§3 ; les SHA de base de chaque PR ne sont pas tous figés. |
+| B. Matrice PR / dépendances / doublons / conflits / ordre | **Couvert** | §3–§8, avec ordre de convergence et répétition de fusion. |
+| C. Rapport sécurité avec scénarios et verdicts | **Partiel** | RLS 0025, fonctions 0026, 0027/0028 et échange Firebase audités ; Stripe, RNIC, stockage et secrets non recettés en réel. |
+| D. Matrice CI exacte avec liens vers les runs | **Partiel** | Run #40 `46333079829` et rejeux locaux documentés ; tous les runs des PR #22–#27 ne sont pas listés avec URL. |
+| E. Audit produit fonctionnalité par fonctionnalité | **Couvert** | `docs/agent-reports/FEATURE_INVENTORY.md` ; plusieurs verdicts restent « partiel » faute de recette réelle. |
+| F. Blocages P0/P1/P2, responsable, prochaine action | **Partiel** | §12 et rapport INTEGRATION ; l'ownership de chaque prochaine action reste à arbitrer par Manus. |
+| G. Note objective sur 10 | **À produire** | Nécessite l'arbitrage Manus/GPT-6 ; INTEGRATION ne note pas seule la livrabilité produit. |
+
+Conséquence : la mission est correctement cadrée, mais les livrables C, D, F et G ne sont pas encore « complets » au sens de la mission. Le prochain lot INTEGRATION doit produire la matrice CI exhaustive et la liste des actions avec responsable.
