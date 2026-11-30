@@ -4,20 +4,20 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
+
+from app.db.alembic_support import ensure_version_table_statements, normalize_migration_url
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.environ.get("DATABASE_URL_SYNC") or os.environ.get("DATABASE_URL", "")
-if database_url.startswith("postgresql+asyncpg://"):
-    database_url = database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
-elif database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+database_url = normalize_migration_url(
+    os.environ.get("DATABASE_URL_SYNC") or os.environ.get("DATABASE_URL", "")
+)
 
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
@@ -34,6 +34,9 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        for statement in ensure_version_table_statements():
+            connection.execute(text(statement))
+        connection.commit()
         context.configure(connection=connection, target_metadata=None)
         with context.begin_transaction():
             context.run_migrations()
