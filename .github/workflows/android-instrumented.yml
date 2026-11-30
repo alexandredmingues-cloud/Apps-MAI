@@ -51,16 +51,9 @@ jobs:
           script: |
             set +e
             ./gradlew :app:assembleDebug
-            ./gradlew :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.backendBaseUrl="$BACKEND_BASE_URL" \
-              -Pandroid.testInstrumentationRunnerArguments.firebaseTestEmail="$FIREBASE_TEST_EMAIL" \
-              -Pandroid.testInstrumentationRunnerArguments.firebaseTestPassword="$FIREBASE_TEST_PASSWORD"
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.backendBaseUrl="$BACKEND_BASE_URL" -Pandroid.testInstrumentationRunnerArguments.firebaseTestEmail="$FIREBASE_TEST_EMAIL" -Pandroid.testInstrumentationRunnerArguments.firebaseTestPassword="$FIREBASE_TEST_PASSWORD"
             TEST_EXIT=$?
-            bash scripts/android_smoke_test.sh \
-              app/build/outputs/apk/debug/app-debug.apk \
-              com.aistudio.montyimmo.kxmpzq \
-              com.example.MainActivity \
-              artifacts/android-smoke
+            bash scripts/android_smoke_test.sh app/build/outputs/apk/debug/app-debug.apk com.aistudio.montyimmo.kxmpzq com.example.MainActivity artifacts/android-smoke
             SMOKE_EXIT=$?
             echo "instrumented_exit=$TEST_EXIT smoke_exit=$SMOKE_EXIT"
             if [ $TEST_EXIT -ne 0 ] || [ $SMOKE_EXIT -ne 0 ]; then exit 1; fi
