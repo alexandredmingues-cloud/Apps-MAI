@@ -63,15 +63,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set +e
-            ./gradlew :app:assembleDebug
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.backendBaseUrl="$BACKEND_BASE_URL" -Pandroid.testInstrumentationRunnerArguments.firebaseTestEmail="$FIREBASE_TEST_EMAIL" -Pandroid.testInstrumentationRunnerArguments.firebaseTestPassword="$FIREBASE_TEST_PASSWORD"
-            TEST_EXIT=$?
-            bash scripts/android_smoke_test.sh app/build/outputs/apk/debug/app-debug.apk com.aistudio.montyimmo.kxmpzq com.example.MainActivity artifacts/android-smoke
-            SMOKE_EXIT=$?
-            echo "instrumented_exit=$TEST_EXIT smoke_exit=$SMOKE_EXIT"
-            if [ $TEST_EXIT -ne 0 ] || [ $SMOKE_EXIT -ne 0 ]; then exit 1; fi
+          # Must be one line: the runner executes every YAML line in its own shell.
+          script: bash scripts/android_ci_instrumented.sh
       - name: Upload Android test artifacts
         if: always()
         uses: actions/upload-artifact@v4
