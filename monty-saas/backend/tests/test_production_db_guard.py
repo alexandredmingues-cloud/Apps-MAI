@@ -16,7 +16,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from fastapi import HTTPException  # noqa: E402
 
-from app.api.v1.deps import get_db_session_factory  # noqa: E402
+from app.api.v1.deps import get_db_session_factory, use_postgres_tenant_store  # noqa: E402
 from app.core.config import load_settings  # noqa: E402
 from app.core.storage import ObjectStorageAdapter  # noqa: E402
 from app.db.session import normalize_async_pg_url, verify_database_connectivity  # noqa: E402
@@ -74,6 +74,23 @@ class ProductionConfigGuardTests(unittest.TestCase):
                     settings = load_settings()
                     self.assertEqual(settings.production_config_errors(), [])
                     settings.assert_production_ready()
+
+    def test_production_refuses_memory_fallback_for_non_uuid_agency(self) -> None:
+        with patch.dict(os.environ, {**_PROD_ENV, "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty"}, clear=False):
+            with self.assertRaises(HTTPException) as ctx:
+                use_postgres_tenant_store(object(), "agency-france-reseau")
+            self.assertEqual(ctx.exception.status_code, 503)
+            self.assertIn("repli mémoire", str(ctx.exception.detail))
+
+    def test_production_uses_postgres_for_uuid_agency(self) -> None:
+        with patch.dict(os.environ, {**_PROD_ENV, "DATABASE_URL": "postgresql+asyncpg://u:p@localhost:5432/monty"}, clear=False):
+            self.assertTrue(
+                use_postgres_tenant_store(object(), "22222222-2222-4222-8222-222222222222")
+            )
+
+    def test_development_can_fall_back_to_memory_without_database(self) -> None:
+        with patch.dict(os.environ, {"ENVIRONMENT": "development", "DATABASE_URL": ""}, clear=False):
+            self.assertFalse(use_postgres_tenant_store(None, "agency-france-reseau"))
 
     def test_development_allows_missing_database(self) -> None:
         with patch.dict(os.environ, {"ENVIRONMENT": "development", "DATABASE_URL": ""}, clear=False):

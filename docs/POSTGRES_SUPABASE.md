@@ -5,6 +5,9 @@
 - En production, `DATABASE_URL` est **obligatoire** et doit pointer vers PostgreSQL/Supabase.
   `Settings.assert_production_ready()` fait échouer le démarrage sinon (`app/main.py`).
 - Aucun repli mémoire silencieux : `get_db_session_factory()` renvoie 503 en production sans base.
+- `use_postgres_tenant_store()` renvoie aussi 503 en production si l'agence n'est pas un UUID :
+  `monty_ai`, `crm`, `interconnect` et `price_index` ne peuvent plus retomber sur leurs stores
+  mémoire. Hors production, le repli reste autorisé pour les tests et le développement.
 - Au démarrage en production, `verify_database_connectivity()` exécute un vrai `SELECT 1`
   (timeout `DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS`, défaut 5 s).
 - Le stockage local n'est considéré persistant que si `STORAGE_LOCAL_ROOT` est défini
@@ -27,7 +30,7 @@ pas la ligne et qu'une écriture inter-agence est refusée par RLS.
 
 Suite complète exécutée le même jour avec `TEST_DATABASE_URL` et
 `TEST_DATABASE_URL_SYNC` : `python -m unittest discover -s tests` →
-**366 tests, OK, 0 skipped**, y compris la persistance et la RLS PostgreSQL réelles.
+**367 tests, OK, 0 skipped**, y compris la persistance et la RLS PostgreSQL réelles.
 
 ## Projet Supabase dédié — état vérifié, migration non terminée
 

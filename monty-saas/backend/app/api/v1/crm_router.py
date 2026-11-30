@@ -6,13 +6,13 @@ import io
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_db_session_factory, require_permission
+from app.api.v1.deps import get_db_session_factory, require_permission, use_postgres_tenant_store
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import LEGAL_BASIS_CONSENT
 from app.core.security import InputSanitizer
 from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository
 from app.db.postgres_repositories import PostgresCrmRepository
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.country_packs import CountryCode
 from app.domain.crm_service import (
     ContactRole,
@@ -446,7 +446,7 @@ async def list_monty_lead_keywords(
     ctx: TenantContext = Depends(require_permission(Permission.CRM_READ)),
     sf=Depends(get_db_session_factory),
 ) -> dict:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         items = await PostgresV3OrchestratorRepository(sf).list_lead_keywords(ctx)
     else:
         items = _leads_service.list_lead_keywords(ctx)
@@ -466,7 +466,7 @@ async def create_monty_lead_keyword(
     sf=Depends(get_db_session_factory),
 ) -> dict:
     try:
-        if sf is not None and is_valid_uuid(ctx.agency_id):
+        if use_postgres_tenant_store(sf, ctx.agency_id):
             rule = await PostgresV3OrchestratorRepository(sf).add_lead_keyword(
                 ctx,
                 category=body.category,
@@ -491,7 +491,7 @@ async def remove_monty_lead_keyword(
     ctx: TenantContext = Depends(require_permission(Permission.CRM_WRITE)),
     sf=Depends(get_db_session_factory),
 ) -> dict:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         removed = await PostgresV3OrchestratorRepository(sf).delete_lead_keyword(ctx, keyword_id)
     else:
         removed = _leads_service.delete_lead_keyword(ctx, keyword_id)

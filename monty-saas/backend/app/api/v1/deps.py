@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import Depends, Header, HTTPException, status
 
 from app.core.config import Settings, load_settings
@@ -25,6 +27,26 @@ def get_db_session_factory(settings: Settings = Depends(get_settings)):
             )
         return None
     return factory
+
+
+def use_postgres_tenant_store(sf: object, agency_id: str) -> bool:
+    """Choisit PostgreSQL ou, hors production uniquement, le store mémoire.
+
+    En production, un identifiant d'agence non UUID ne doit jamais faire retomber un routeur
+    sur un store mémoire : on échoue explicitement en 503.
+    """
+    if sf is not None:
+        try:
+            uuid.UUID(str(agency_id))
+            return True
+        except (TypeError, ValueError):
+            pass
+    if load_settings().is_production:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Persistance PostgreSQL obligatoire en production : repli mémoire interdit.",
+        )
+    return False
 
 
 def get_current_tenant(
