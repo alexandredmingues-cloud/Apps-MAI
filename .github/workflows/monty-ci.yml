@@ -45,7 +45,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
-          npm run lint || true
+          npm run lint
           NODE_ENV=production npm run build
 
   android-kotlin:
