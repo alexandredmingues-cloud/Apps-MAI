@@ -2,8 +2,8 @@
 
 - Agent : **INTEGRATION**
 - Branche : `agent/integration-orchestration`
-- Date : 2026-11-29
-- Commit(s) : voir `git log --oneline origin/main..HEAD`
+- Date : 2026-11-30
+- Commit(s) : HEAD de `agent/integration-orchestration` (audit 0025–0028) ; historique via `git log --oneline origin/main..HEAD`
 
 ## 1. État initial constaté
 
@@ -412,7 +412,7 @@ Ordre recommandé :
 | FLUTTER | `070ad2a` | 47 | 140 | +11667 / -164 | #27 |
 | CRM | `ef489da` | 8 | 16 | +1442 / -74 | #25 |
 | QA | `94ce02c` | 11 | 16 | +4129 / -464 | #26 |
-| INTEGRATION | `0695a6b` | 9 | 8 | +1152 / -0 | #22 |
+| INTEGRATION | `HEAD` | 11 | 10 | +1744 / -0 | #22 |
 
 - `7a9a981` (BACKEND) ferme la faille P1 : `advisor`→`AGENT` max, agence issue des `ACTIVE` memberships, spoof → 403, projet vide → 503, `aud`/`iss` stricts.
 - SECURITY `4a24914` re-audite `7a9a981` : **PASS 5/5**. `cc79d4f` aligne ensuite le template.
@@ -544,8 +544,78 @@ Détails :
 → #1 / #2 / #5 / #6 / #19
 ```
 
+## 11. Audit indépendant du 2026-11-30 — 0025–0028, CI exact-HEAD et fonctionnalités
+
+Rapports complets :
+
+- [`MIGRATIONS_0025_0028_AUDIT.md`](MIGRATIONS_0025_0028_AUDIT.md)
+- [`FEATURE_INVENTORY.md`](FEATURE_INVENTORY.md)
+
+### 11.1 CI exact-HEAD
+
+- HEAD : `integration/firebase-rls-2026-11-29` @ `4138435` (PR #40, brouillon).
+- Run `46333079829` : Backend, Firestore, Frontend, Android et Vercel **`success`**.
+- Rejeu local : **338 tests backend OK** sur PostgreSQL 17.12 ; **13/13 Firestore émulateur** ; frontend `typecheck` + `lint` + `build` OK.
+- Android non rejoué localement (Gradle/SDK absents) ; le job CI fait foi.
+
+### 11.2 Distinction CI / recette Firebase réelle
+
+- Firestore CI = **émulateur** `demo-no-project`, pas un projet Firebase réel.
+- Android CI = `testDebugUnitTest` avec `google-services.json` **stub** ; pas de device, pas d'Auth Firebase réelle.
+- Backend CI = tests automatisés, pas de jeton Firebase réel ni de Stripe/data.gouv/ADEME/DVF réel.
+- **La CI verte ne constitue donc pas une recette Firebase.** Elle prouve la compilation et les tests automatisés, pas le fonctionnement en conditions réelles.
+
+### 11.3 Audit 0025–0028
+
+| Élément | Résultat |
+|---|---|
+| Chaîne Alembic | Une seule tête `0028_mobile_version_unique` ; upgrade/downgrade rc=0. |
+| 0025 | 12 tables `FORCE RLS` ; policy marketplace anonyme testée : publiée visible, brouillon masqué. |
+| 0026 SQL | Fonctions `SECURITY DEFINER` owner `monty_auth`, ACL minimales ; échange/validation testés en isolation. |
+| 0026 runtime | **Aucun appel** dans `app/` ; `get_current_tenant` accepte un JWT pour un utilisateur/agence inexistants. |
+| 0027 | Colonne/backfill présents, mais **non lus/écrits** par le runtime ; nouvelles lignes `object_key=''`. |
+| 0028 | Index unique OK ; `upsert_mobile_release` ne gère que `ON CONFLICT (id)` ; doublon package/version non traduit en 409. |
+| Downgrade | `downgrade 0024` rc=0 mais laisse policy/FORCE RLS 0025 et colonne 0027 ; ce n'est pas une restauration. |
+
+Preuves clés :
+
+```text
+# 0025
+anonymous_published_visible = 1
+anonymous_draft_hidden      = 0
+
+# 0026 : jeton pour un utilisateur inexistant
+get_current_tenant(...) → 00000000-... / 00000000-... / AGENT
+
+# 0027 : insert sans object_key
+object_key = ''
+
+# 0028 : doublon
+ERROR: duplicate key value violates unique constraint
+       "uq_mobile_app_releases_package_version"
+```
+
+### 11.4 Inventaire fonctionnel
+
+- **CRM** : opérationnel connecté ; fallback local seedé ; repository PostgreSQL CRM sans test d'intégration dédié.
+- **Estimation** : moteur + référentiels opérationnels ; **le moteur ne lit pas le cache DVF PostgreSQL** ; estimation DVF live non prouvée.
+- **Chatbot** : mode outils hors ligne opérationnel ; LLM réel non recetté ; mobile Firebase AI Logic non recetté.
+- **Copropriété** : RNIC/data.gouv + Pass Stripe codés ; tests mockés ; non recetté en réel.
+- **Portail particulier** : favoris/inscriptions/annonces partiels ; documents = métadonnées + URL signée, l'UI n'envoie pas le binaire ; mobile Firestore non recetté.
+
+### 11.5 Constat annexe
+
+`app/core/rbac.py` contient deux définitions de `ROLE_RANK` (lignes 45 et 190) et de `can_assign_role` (lignes 64 et 209). La seconde écrase la première ; les rangs et la règle co-DIRECTOR diffèrent. À nettoyer par SECURITY/BACKEND.
+
 ## BLOCAGES POUR MANUS (état actualisé)
 
+- [ ] **P1 — Session 0026 non câblée** : `get_current_tenant` accepte un JWT sans vérifier l'utilisateur, l'agence ni la membership `ACTIVE`. Une membership suspendue reste valide jusqu'à expiration du JWT. Décider du câblage de `monty_auth_validate_session` ou d'un service équivalent.
+- [ ] **P1 — Confiance Firebase 0026** : `monty_auth_firebase_exchange` reçoit `p_email_verified` du caller et est exécutable par `monty_app`/`monty_service`. Ne pas câbler tel quel ; vérifier le jeton dans un service de confiance ou restreindre l'ACL.
+- [ ] **P2 — 0027** : `object_key` n'est ni lu ni écrit par le runtime ; nouvelles lignes à `''`. Câbler repository + download ou retirer la migration.
+- [ ] **P2 — 0028** : traduire la violation `(package_id, version_code)` en 409 métier et ajouter un test de doublon.
+- [ ] **P2 — Downgrade** : `downgrade 0024` rc=0 ne restaure pas 0025/0027. Assumer forward-only ou rendre réversible ; ne pas présenter le downgrade comme une restauration.
+- [ ] **P2 — Tests** : ajouter des tests fonctionnels permanents 0025/0026 et un test d'intégration `PostgresCrmRepository`.
+- [ ] **Recette Firebase réelle** : la CI ne fait que l'émulateur Firestore et un stub Android. Planifier Auth + Firestore + mobile sur un projet staging réel, séparément de la CI.
 - [ ] **Décision 1 — Migrations** : valider #24 comme fondation (`0012_v3_seller_orders` + `0015_harden_functions`), puis B en `0016`/`0017` et A en `0018`–`0026`. Sans cela, `alembic heads` renverra plusieurs têtes ou `Can't locate revision`.
 - [ ] **Décision 2 — Auth Firebase** : `7a9a981` est **PASS** (advisor→AGENT, agence ACTIVE, spoof 403, projet vide 503, aud/iss stricts). Ne pas fusionner #21/#26 en l'état. Décider du sort de #21 : fermeture ou extraction du rate limiting.
 - [ ] **Décision 3 — PR #4** : elle a avancé à `aed6a55` ; #27 est 6 commits derrière / 6 devant. Désigner le propriétaire du rebase de #27 et l'ordre de fusion. INTEGRATION ne peut pas modifier PR #4.

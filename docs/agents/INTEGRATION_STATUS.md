@@ -3,7 +3,7 @@
 - Agent : **INTEGRATION**
 - Branche : `agent/integration-orchestration`
 - Base de référence : `main` = `341a4816e8fde1bc9e481758b6adf59f0b288ddd` (inchangé)
-- Dernière analyse : 2026-11-29, **rafraîchissement n°6** — template aligné, re-audit sécurité PASS, répétition de fusion
+- Dernière analyse : 2026-11-30, **rafraîchissement n°7** — audit 0025–0028, CI exact-HEAD et inventaire fonctionnel
 - Orchestrateur : **Manus**
 
 > Ce document est un livrable de coordination. INTEGRATION ne fusionne aucune PR, ne déploie rien et ne modifie ni `main` ni PR #4.
@@ -35,7 +35,8 @@ Chevauchements d'ownership à arbitrer :
 | FLUTTER | `070ad2a` | 47 (= 41 PR #4 + 6) | 140 | +11667 / -164 | #27 (brouillon, base PR #4) | Backend 102 OK ; CI Flutter **verte** |
 | CRM-REAL-ESTATE | `ef489da` | 8 | 16 | +1442 / -74 | #25 (brouillon) | 118 tests : 115 OK, 2 KO APK, 1 skip |
 | QA-PERFORMANCE | `94ce02c` | 11 | 16 | +4129 / -464 | #26 (brouillon) | 104 backend : 1 erreur P1, 1 skip, 1 xfail ; frontend 38 OK ; Firestore 10/10 ; Android 15/15 |
-| INTEGRATION | `0695a6b` (+ ce rapport) | 9 | 8 | +1152 / -0 (à `0695a6b`) | #22 (brouillon) | Vérifications documentaires OK |
+| CONVERGENCE | `4138435` | 46 | 82 | +16623 / -916 | #40 (brouillon) | **338 backend OK**, 13 Firestore émulateur, frontend OK, Android CI OK |
+| INTEGRATION | `HEAD` | 11 | 10 | +1744 / -0 | #22 (brouillon) | Vérifications documentaires OK |
 
 Faits marquants :
 
@@ -47,7 +48,7 @@ Faits marquants :
 
 ## 3. Cartographie des PR ouvertes
 
-20 PR sont ouvertes, **toutes en brouillon sauf #1 et #2**. Les PR #22 à #27 sont les PR des agents.
+24 PR sont ouvertes, **toutes en brouillon sauf #1 et #2**. Les PR #22 à #27 sont les PR des agents ; #40 est la convergence.
 
 | PR | État | Head | Base | Commits | Fichiers / diff | Rôle |
 |---|---|---|---|---|---|---|
@@ -71,6 +72,7 @@ Faits marquants :
 | #25 | brouillon | `agent/crm-real-estate` | `main` | 8 | 16 fichiers, +1442/-74 | **PR CRM** |
 | #26 | brouillon | `agent/qa-performance` | `main` | 11 | 16 fichiers, +4129/-464 | **PR QA** |
 | #27 | brouillon | `agent/flutter-multiplatform` | `migration/flutter-multiplatform-2026-11` | 6 (+41 hérités) | 122 fichiers, +9963/-493 | **PR FLUTTER, rebase PR #4 requis** |
+| #40 | brouillon | `integration/firebase-rls-2026-11-29` @ `4138435` | `main` | 46 | 82 fichiers, +16623/-916 | **Convergence testée, CI verte ; ne pas fusionner sans validation Manus** |
 
 PR fermées référencées : **#18** (`hardening/rls-p0-fixes`, fermée non fusionnée) et **#3** (`fix/supabase-session-pooler`, fermée non fusionnée). Leurs branches existent toujours.
 
@@ -233,3 +235,49 @@ Ordre court : **#22 → #24 → #23 → #26 → #25 → PR #4 → #27**.
 7. **APK** : publier l'artefact de production ou conserver l'APK synthétique de #26 ; définir `MONTY_APK_PATH` pour la vérification réelle.
 8. **PR #11 / #2** : bases non-`main` ou obsolètes ; rebase/retarget requis.
 9. **Vercel** : quota de déploiement, pas un échec de code ; re-run après 24 h ou désactiver les previews des branches agent.
+
+## 12. Audit indépendant du 2026-11-30 — 0025–0028, CI et fonctionnalités
+
+Rapports détaillés :
+
+- [`docs/agent-reports/MIGRATIONS_0025_0028_AUDIT.md`](../agent-reports/MIGRATIONS_0025_0028_AUDIT.md)
+- [`docs/agent-reports/FEATURE_INVENTORY.md`](../agent-reports/FEATURE_INVENTORY.md)
+
+### CI exact-HEAD
+
+- HEAD : `integration/firebase-rls-2026-11-29` @ `4138435` (PR #40, brouillon).
+- Run `46333079829` : **Backend, Firestore, Frontend, Android et Vercel `success`**.
+- Vérifications locales : **338 tests backend OK** (PostgreSQL 17.12), **13/13 Firestore émulateur**, frontend `typecheck` + `lint` + `build` OK.
+- Android non rejoué localement (Gradle/SDK absents) ; seul le job CI fait foi.
+
+### Ce que la CI ne prouve pas
+
+- Firestore = émulateur `demo-no-project`, pas un projet Firebase réel.
+- Android = compilation/JVM avec `google-services.json` **stub**, pas de device ni d'Auth Firebase réelle.
+- Aucun test réel Stripe, data.gouv/RNIC, ADEME, DVF, OpenAI.
+- **Conclusion : CI verte ≠ recette Firebase réelle.**
+
+### Constats migrations
+
+- 0025 : 12 tables en `FORCE RLS` ; policy marketplace anonyme testée (publiée visible, brouillon masqué).
+- 0026 : fonctions SQL correctes en isolation, mais **aucun appel runtime** ; `get_current_tenant` accepte un JWT pour un utilisateur inexistant, sans revalidation d'appartenance.
+- 0027 : `object_key` créée/backfillée mais **non lue ni écrite** par le runtime ; nouvelles lignes à `''`.
+- 0028 : index unique OK, mais `upsert_mobile_release` ne gère que `ON CONFLICT (id)` ; doublon package/version → erreur non traduite en 409.
+- `alembic downgrade 0024` retourne 0 mais **ne restaure pas** l'état 0024 (policy et FORCE RLS 0025 restent, colonne 0027 reste).
+
+### Constat fonctionnel
+
+- **CRM** : opérationnel connecté ; cockpit avec fallback local seedé ; repository PostgreSQL CRM non couvert par un test d'intégration dédié.
+- **Estimation** : moteur + référentiels opérationnels ; **pas de consommation du cache DVF PostgreSQL** par le moteur ; estimation DVF live non prouvée.
+- **Chatbot** : outillé hors ligne opérationnel ; LLM réel non recetté ; mobile Firebase AI Logic non recetté.
+- **Copropriété** : code RNIC + Pass opérationnel sous réserve réseau/paiement ; tests mockés, non recetté.
+- **Portail particulier** : favoris/inscriptions/annonces partiels ; documents = métadonnées + URL signée, l'UI n'envoie pas le binaire ; mobile Firestore non recetté.
+
+### Nouvelles décisions pour Manus
+
+1. **P1 session** : décider du câblage de `monty_auth_validate_session` dans `get_current_tenant` (ou service équivalent) avant de considérer 0026 livrée.
+2. **P1 confiance Firebase** : ne pas exposer `monty_auth_firebase_exchange` avec un booléen `p_email_verified` fourni par l'appelant.
+3. **P2 APK** : câbler `object_key` et traduire la violation 0028 en 409.
+4. **P2 downgrade** : assumer forward-only ou rendre 0025/0027 réversibles ; ne pas présenter le downgrade comme une restauration.
+5. **P2 tests** : ajouter des tests fonctionnels permanents 0025/0026 et un test de doublon 0028.
+6. **Recette** : planifier une vraie recette Firebase staging (Auth + Firestore + mobile) et des essais Stripe/data.gouv/ADEME/DVF, séparés de la CI.
