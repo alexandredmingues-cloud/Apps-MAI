@@ -36,7 +36,7 @@ Chevauchements d'ownership à arbitrer :
 | CRM-REAL-ESTATE | `ef489da` | 8 | 16 | +1442 / -74 | #25 (brouillon) | 118 tests : 115 OK, 2 KO APK, 1 skip |
 | QA-PERFORMANCE | `94ce02c` | 11 | 16 | +4129 / -464 | #26 (brouillon) | 104 backend : 1 erreur P1, 1 skip, 1 xfail ; frontend 38 OK ; Firestore 10/10 ; Android 15/15 |
 | CONVERGENCE | `4138435` | 46 | 82 | +16623 / -916 | #40 (brouillon) | **338 backend OK**, 13 Firestore émulateur, frontend OK, Android CI OK |
-| INTEGRATION | `HEAD` | 11 | 10 | +1744 / -0 | #22 (brouillon) | Vérifications documentaires OK |
+| INTEGRATION | `HEAD` | 12 | 10 | +1756 / -0 | #22 (brouillon) | Vérifications documentaires OK |
 
 Faits marquants :
 
@@ -249,6 +249,7 @@ Rapports détaillés :
 - Run `46333079829` : **Backend, Firestore, Frontend, Android et Vercel `success`**.
 - Vérifications locales : **338 tests backend OK** (PostgreSQL 17.12), **13/13 Firestore émulateur**, frontend `typecheck` + `lint` + `build` OK.
 - Android non rejoué localement (Gradle/SDK absents) ; seul le job CI fait foi.
+- La CI de la branche documentaire `agent/integration-orchestration` reste **KO** sur les 2 tests APK et `default_web_client_id` : c'est la baseline de `main`, pas la CI de convergence.
 
 ### Ce que la CI ne prouve pas
 

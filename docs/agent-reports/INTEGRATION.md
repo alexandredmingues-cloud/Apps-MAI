@@ -412,7 +412,7 @@ Ordre recommandé :
 | FLUTTER | `070ad2a` | 47 | 140 | +11667 / -164 | #27 |
 | CRM | `ef489da` | 8 | 16 | +1442 / -74 | #25 |
 | QA | `94ce02c` | 11 | 16 | +4129 / -464 | #26 |
-| INTEGRATION | `HEAD` | 11 | 10 | +1744 / -0 | #22 |
+| INTEGRATION | `HEAD` | 12 | 10 | +1756 / -0 | #22 |
 
 - `7a9a981` (BACKEND) ferme la faille P1 : `advisor`→`AGENT` max, agence issue des `ACTIVE` memberships, spoof → 403, projet vide → 503, `aud`/`iss` stricts.
 - SECURITY `4a24914` re-audite `7a9a981` : **PASS 5/5**. `cc79d4f` aligne ensuite le template.
@@ -606,6 +606,17 @@ ERROR: duplicate key value violates unique constraint
 ### 11.5 Constat annexe
 
 `app/core/rbac.py` contient deux définitions de `ROLE_RANK` (lignes 45 et 190) et de `can_assign_role` (lignes 64 et 209). La seconde écrase la première ; les rangs et la règle co-DIRECTOR diffèrent. À nettoyer par SECURITY/BACKEND.
+
+### 11.6 CI de la branche de coordination
+
+La branche `agent/integration-orchestration` est **documentaire** et part de `main` ; sa CI n'est donc pas la CI de convergence :
+
+- Backend : **94 tests, 2 échecs APK connus** (`storage/apk/monty-immo-v1.0.apk` absent) + 1 skip.
+- Android : échec `default_web_client_id` (stub `google-services.json` absent de `main`).
+- Frontend : OK.
+- Vercel : OK.
+
+Ces deux échecs sont la baseline de `main`, pas une régression des rapports. Les corriger exigerait de modifier du code applicatif hors périmètre INTEGRATION. La CI **verte de référence** reste celle de `4138435` (PR #40), pas celle de cette branche de coordination.
 
 ## BLOCAGES POUR MANUS (état actualisé)
 
