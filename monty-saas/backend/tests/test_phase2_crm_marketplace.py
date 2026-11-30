@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -56,40 +57,51 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             agency_id="agency-france-reseau",
             role=MontyRole.BUYER,
         )
+        # Fixture de test explicite : le service ne pré-charge plus aucun contact de démonstration.
+        self.contact = self.crm.create_contact(
+            self.director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            phone="06 42 18 90 11",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=420000,
+        )
 
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
         self.assertEqual(contacts, [])
         with self.assertRaises(PermissionError):
-            self.crm.list_private_notes(self.other_agency, contact_id="cnt-fr-1")
+            self.crm.list_private_notes(self.other_agency, contact_id=self.contact.id)
 
     def test_private_notes_strict_isolation_and_rgpd_export_exclusion(self) -> None:
         note = self.crm.add_private_note(
             self.agent,
-            contact_id="cnt-fr-1",
+            contact_id=self.contact.id,
             content="Note confidentielle : client prêt à monter de 10 k€ si cuisine refaite.",
         )
         self.assertIn("confidentielle", note.content)
 
         # Même agence mais autre conseiller -> invisible
-        self.assertEqual(self.crm.list_private_notes(self.other_agent, contact_id="cnt-fr-1"), [])
+        self.assertEqual(self.crm.list_private_notes(self.other_agent, contact_id=self.contact.id), [])
 
         # Auteur & Directeur -> visible
-        self.assertEqual(len(self.crm.list_private_notes(self.agent, contact_id="cnt-fr-1")), 1)
-        self.assertEqual(len(self.crm.list_private_notes(self.director, contact_id="cnt-fr-1")), 1)
+        self.assertEqual(len(self.crm.list_private_notes(self.agent, contact_id=self.contact.id)), 1)
+        self.assertEqual(len(self.crm.list_private_notes(self.director, contact_id=self.contact.id)), 1)
 
         # Acquéreur -> bloqué RBAC
         with self.assertRaises(PermissionError):
-            self.crm.list_private_notes(self.buyer, contact_id="cnt-fr-1")
+            self.crm.list_private_notes(self.buyer, contact_id=self.contact.id)
 
         # Export portabilité RGPD (Art. 15/20) : NE DOIT JAMAIS contenir les notes privées
         self.crm.log_exchange(
             self.agent,
-            contact_id="cnt-fr-1",
+            contact_id=self.contact.id,
             channel=ExchangeChannel.VISIT,
             summary="Visite T3 Lyon Croix-Rousse.",
         )
-        rgpd_dump = self.crm.export_contact_rgpd(self.director, contact_id="cnt-fr-1")
+        rgpd_dump = self.crm.export_contact_rgpd(self.director, contact_id=self.contact.id)
         serialized = str(rgpd_dump)
         self.assertNotIn("Note confidentielle", serialized)
         self.assertNotIn("monter de 10", serialized)
@@ -110,6 +122,34 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             contact_id=expired_contact.id,
             content="Note à purger lors de l'anonymisation",
         )
+
+        visit_contact = self.crm.create_contact(
+            self.director,
+            full_name="Visite Sans Retour",
+            email="visite@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=300000,
+        )
+        self.crm._contacts[visit_contact.id] = replace(visit_contact, last_visit_days_ago=4)
+        offer_contact = self.crm.create_contact(
+            self.director,
+            full_name="Offre En Attente",
+            email="offre@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=300000,
+        )
+        self.crm._contacts[offer_contact.id] = replace(offer_contact, pending_offer_days=8)
+        docs_contact = self.crm.create_contact(
+            self.director,
+            full_name="Pièces Manquantes",
+            email="pieces@exemple.fr",
+            role=ContactRole.SELLER,
+            city="Bordeaux",
+            budget_euro=300000,
+        )
+        self.crm._contacts[docs_contact.id] = replace(docs_contact, has_missing_docs=True)
 
         tasks = self.crm.generate_automatic_followups(self.director)
         titles = " | ".join(t.title for t in tasks)
@@ -133,6 +173,14 @@ class Phase2CsvSecurityTests(unittest.TestCase):
             user_id="usr-director",
             agency_id="agency-france-reseau",
             role=MontyRole.DIRECTOR,
+        )
+        self.crm.create_contact(
+            self.director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=420000,
         )
 
     def test_csv_import_deduplication_and_export_formula_injection_protection(self) -> None:

@@ -145,6 +145,7 @@ export interface HealthStatus {
   database_reachable?: boolean | null;
   database_latency_ms?: number | null;
   storage_mode?: "postgresql_rls" | "in_memory_fallback";
+  rls_enforced?: boolean | null;
   dev_auth_enabled?: boolean;
   redis_configured: boolean;
   redis_reachable?: boolean | null;

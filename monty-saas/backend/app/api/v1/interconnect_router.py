@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.crm_router import _crm, _leads_service
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, get_settings, require_permission
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_optional_tenant,
+    get_settings,
+    require_permission,
+)
 from app.api.v1.legal_agents_router import _agents_service
 from app.api.v1.marketplace_router import _market
 from app.api.v1.portfolio_router import _portfolio_service
@@ -17,6 +23,8 @@ from app.core.storage import ObjectStorageAdapter
 from app.db.postgres_interconnections_repository import PostgresInterconnectionsRepository
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
 from app.domain.interconnections_service import interconnections_service
+
+PUBLIC_AGENCY_ID = "agency-france-reseau"
 
 interconnect_router = APIRouter(tags=["Interconnexions, Portail Particulier & Gouvernance"])
 
@@ -436,12 +444,16 @@ async def update_agency_feature_flags(
 async def get_active_module_flags(
     agency_id: str = Query(default="agency-france-reseau", max_length=128),
     sf=Depends(get_db_session_factory),
+    tenant: TenantContext | None = Depends(get_optional_tenant),
 ) -> dict[str, Any]:
-    if sf is not None and is_valid_uuid(agency_id):
-        flags = await PostgresV3OrchestratorRepository(sf).list_module_flags(agency_id)
+    # Un appelant authentifié ne peut lire que ses propres drapeaux ; l'accès anonyme est
+    # limité à l'agence publique de référence pour éviter l'énumération inter-agences.
+    resolved_agency_id = tenant.agency_id if tenant is not None else PUBLIC_AGENCY_ID
+    if sf is not None and is_valid_uuid(resolved_agency_id):
+        flags = await PostgresV3OrchestratorRepository(sf).list_module_flags(resolved_agency_id)
     else:
-        flags = interconnections_service.list_module_flags(agency_id)
-    return {"agency_id": agency_id, "modules": [f.__dict__ for f in flags]}
+        flags = interconnections_service.list_module_flags(resolved_agency_id)
+    return {"agency_id": resolved_agency_id, "modules": [f.__dict__ for f in flags]}
 
 
 @interconnect_router.get("/admin/module-flags")
