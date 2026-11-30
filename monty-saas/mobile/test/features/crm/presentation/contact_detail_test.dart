@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mon_agent_mobile/core/network/api_client.dart';
 import 'package:mon_agent_mobile/features/crm/data/crm_repository.dart';
+import 'package:mon_agent_mobile/features/crm/domain/crm_api_models.dart';
 import 'package:mon_agent_mobile/features/crm/presentation/contact_detail_screen.dart';
 
 import '../../../support/test_helpers.dart';
@@ -287,5 +289,82 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Réessayer'), findsOneWidget);
+  });
+
+  testWidgets('ne met pas à jour un écran déjà fermé pendant le chargement',
+      (tester) async {
+    setTallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final pending = Completer<void>();
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        await pending.future;
+        return jsonResponse(<String, dynamic>{
+          'contacts': [contactJson()],
+        });
+      }
+      return jsonResponse(<String, dynamic>{'notes': <Object>[]});
+    });
+
+    await tester.pumpWidget(wrapApp(ContactDetailScreen(
+      session: controller,
+      repository: repository,
+      contactId: 'c-1',
+      initialContact: CrmContact.fromJson(contactJson()),
+    )));
+    await tester.pump();
+
+    await tester.pumpWidget(wrapApp(const SizedBox.shrink()));
+    pending.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('une réponse lente n’écrase pas la fiche suivante',
+      (tester) async {
+    setTallScreen(tester);
+    final controller = await signedInController();
+    addTearDown(controller.dispose);
+    final slow = Completer<void>();
+    var contactsCalls = 0;
+    final repository = crmRepository((request) async {
+      if (request.url.path == '/api/v1/crm/contacts') {
+        contactsCalls++;
+        if (contactsCalls == 1) {
+          // The first lookup is held back to simulate a slow response.
+          await slow.future;
+        }
+        return jsonResponse(<String, dynamic>{
+          'contacts': [
+            contactJson(),
+            <String, dynamic>{
+              'id': 'c-2',
+              'full_name': 'Bruno Petit',
+              'role': 'SELLER',
+              'consent_granted': true,
+            },
+          ],
+        });
+      }
+      return jsonResponse(<String, dynamic>{'notes': <Object>[]});
+    });
+
+    Widget build(String contactId) => wrapApp(ContactDetailScreen(
+          session: controller,
+          repository: repository,
+          contactId: contactId,
+        ));
+
+    await tester.pumpWidget(build('c-1'));
+    await tester.pump();
+
+    await tester.pumpWidget(build('c-2'));
+    slow.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bruno Petit'), findsOneWidget);
+    expect(find.text('Camille Martin'), findsNothing);
   });
 }

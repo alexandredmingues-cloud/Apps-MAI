@@ -50,6 +50,10 @@ class _CrmScreenState extends State<CrmScreen> {
   String? _error;
   String? _followUpsError;
 
+  /// Incremented on every reload so a slow response cannot overwrite the
+  /// results of a newer search or filter change.
+  int _loadGeneration = 0;
+
   bool get _canWrite => widget.session.can('crm:write');
 
   @override
@@ -67,6 +71,7 @@ class _CrmScreenState extends State<CrmScreen> {
   }
 
   Future<void> _load({bool showSpinner = true}) async {
+    final generation = ++_loadGeneration;
     if (showSpinner && mounted) setState(() => _loading = true);
     try {
       final contacts = await _repository.contacts(
@@ -80,7 +85,7 @@ class _CrmScreenState extends State<CrmScreen> {
       } on ApiException catch (error) {
         followUpsError = error.message;
       }
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _contacts = contacts;
         _followUps = followUps;
@@ -96,13 +101,13 @@ class _CrmScreenState extends State<CrmScreen> {
         }
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = error.message;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = 'Impossible de charger le CRM.';
         _loading = false;
