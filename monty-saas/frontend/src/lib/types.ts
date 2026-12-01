@@ -274,6 +274,30 @@ export type ContactRole = "BUYER" | "SELLER" | "LEAD" | "PROSPECT" | "PARTNER";
 export type ExchangeChannel = "CALL" | "EMAIL" | "VISIT" | "OFFER" | "MEETING";
 export type FollowUpPriority = "HIGH" | "MEDIUM" | "LOW";
 
+export interface CrmBuyerCriteria {
+  property_types: string[];
+  sectors: string[];
+  min_rooms: number;
+  max_rooms: number;
+  min_bedrooms: number;
+  min_surface_m2: number;
+  max_surface_m2: number;
+  features: string[];
+  essential_criteria: string[];
+  notes: string;
+}
+
+export interface CrmSellerProperty {
+  property_type: string;
+  sector: string;
+  rooms: number;
+  bedrooms: number;
+  surface_m2: number;
+  asking_price_euro: number;
+  mandate_type: string;
+  notes: string;
+}
+
 export interface CrmContact {
   id: string;
   agency_id: string;
@@ -294,6 +318,8 @@ export interface CrmContact {
   pending_offer_days: number;
   last_visit_days_ago: number | null;
   is_anonymized: boolean;
+  buyer_criteria: CrmBuyerCriteria;
+  seller_property: CrmSellerProperty;
 }
 
 export interface AdvisorPrivateNote {
