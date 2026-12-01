@@ -368,9 +368,11 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         score -= 25
         alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
 
-    sector_prefix = prop.sector.split(" ")[0].lower()
-    match_sector = not buyer.sectors or any(sector_prefix in s.lower() for s in buyer.sectors)
-    if buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (buyer.search_center_lat != 0.0 or buyer.search_center_lon != 0.0):
+    sector_tokens = [value.strip().lower() for value in buyer.sectors if value.strip()]
+    has_location_perimeter = buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (
+        buyer.search_center_lat != 0.0 or buyer.search_center_lon != 0.0
+    )
+    if has_location_perimeter:
         commute = evaluate_property_access(
             origin_lat=buyer.search_center_lat,
             origin_lon=buyer.search_center_lon,
@@ -388,41 +390,56 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         else:
             score -= 14
             alerts.append(f"Hors périmètre cible ({commute.badge_label} depuis {commute.origin_label}).")
-    elif match_sector:
-        score += 15
-        reasons.append(f"Localisation cible validée : {prop.sector}.")
-    else:
-        score -= 8
-        alerts.append(f"Secteur ({prop.sector}) hors de la liste prioritaire.")
+    elif sector_tokens:
+        match_sector = any(token in prop.sector.lower() or prop.sector.lower() in token for token in sector_tokens)
+        if match_sector:
+            score += 15
+            reasons.append(f"Localisation cible validée : {prop.sector}.")
+        else:
+            score -= 8
+            alerts.append(f"Secteur ({prop.sector}) hors de la liste prioritaire.")
 
     allowed_types = buyer.property_types or ([buyer.property_type] if buyer.property_type else [])
-    if not allowed_types or any(kind.lower() in prop.property_type.lower() for kind in allowed_types):
-        score += 8
-        if allowed_types:
+    if allowed_types:
+        if any(kind.lower() in prop.property_type.lower() for kind in allowed_types):
+            score += 8
             reasons.append(f"Typologie conforme ({prop.property_type}).")
-    else:
-        score -= 8
-        alerts.append(f"Type de bien incompatible ({prop.property_type}).")
+        else:
+            score -= 8
+            alerts.append(f"Type de bien incompatible ({prop.property_type}).")
 
-    if prop.surface < buyer.min_surface:
-        score -= 10
-        alerts.append(f"Surface inférieure au critère ({prop.surface} m² vs {buyer.min_surface} m² minimum).")
-    elif buyer.max_surface is not None and prop.surface > buyer.max_surface:
-        score -= 10
-        alerts.append(f"Surface supérieure au maximum ({prop.surface} m² vs {buyer.max_surface} m²).")
-    else:
-        score += 8
-        reasons.append(f"Surface conforme : {prop.surface} m².")
+    has_surface_criteria = buyer.min_surface > 0 or buyer.max_surface is not None
+    if has_surface_criteria:
+        if prop.surface < buyer.min_surface:
+            score -= 10
+            alerts.append(f"Surface inférieure au critère ({prop.surface} m² vs {buyer.min_surface} m² minimum).")
+        elif buyer.max_surface is not None and prop.surface > buyer.max_surface:
+            score -= 10
+            alerts.append(f"Surface supérieure au maximum ({prop.surface} m² vs {buyer.max_surface} m²).")
+        else:
+            score += 8
+            reasons.append(f"Surface conforme : {prop.surface} m².")
 
-    if prop.rooms < buyer.min_rooms:
-        score -= 12
-        alerts.append(f"Nombre de pièces insuffisant ({prop.rooms} vs {buyer.min_rooms} requises).")
-    elif buyer.max_rooms is not None and prop.rooms > buyer.max_rooms:
-        score -= 8
-        alerts.append(f"Nombre de pièces supérieur au maximum ({prop.rooms} vs {buyer.max_rooms}).")
-    else:
-        score += 7
-        reasons.append(f"{prop.rooms} pièces disponibles (conforme aux critères).")
+    has_room_criteria = buyer.min_rooms > 0 or buyer.max_rooms is not None
+    if has_room_criteria:
+        if prop.rooms < buyer.min_rooms:
+            score -= 12
+            alerts.append(f"Nombre de pièces insuffisant ({prop.rooms} vs {buyer.min_rooms} requises).")
+        elif buyer.max_rooms is not None and prop.rooms > buyer.max_rooms:
+            score -= 8
+            alerts.append(f"Nombre de pièces supérieur au maximum ({prop.rooms} vs {buyer.max_rooms}).")
+        else:
+            score += 7
+            reasons.append(f"{prop.rooms} pièces disponibles (conforme aux critères).")
+
+    has_specific_criteria = bool(
+        sector_tokens or has_location_perimeter or allowed_types or has_surface_criteria
+        or has_room_criteria or buyer.essential_criteria
+    )
+    if not has_specific_criteria:
+        score = min(score, 60)
+        alerts.append("Matching limité : seul le budget est renseigné, ajoutez des critères immobiliers.");
+
 
     blob = f"{prop.exterior} {prop.parking} {prop.environment} {prop.transports} {prop.floor} DPE {prop.dpe}".lower()
     for crit in buyer.essential_criteria:
