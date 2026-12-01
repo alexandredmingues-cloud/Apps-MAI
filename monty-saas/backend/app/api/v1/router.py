@@ -771,9 +771,12 @@ class MatchingRequest(BaseModel):
     longitude: float = 3.8767
     buyer_budget_max: int = Field(ge=10_000, le=50_000_000)
     buyer_sectors: list[str] = Field(default_factory=list)
-    buyer_property_type: str = "Appartement"
-    buyer_min_surface: int = 0
-    buyer_min_rooms: int = 0
+    buyer_property_type: str = ""
+    buyer_property_types: list[str] = Field(default_factory=list)
+    buyer_min_surface: int = Field(default=0, ge=0, le=5000)
+    buyer_max_surface: int | None = Field(default=None, ge=0, le=5000)
+    buyer_min_rooms: int = Field(default=0, ge=0, le=30)
+    buyer_max_rooms: int | None = Field(default=None, ge=0, le=30)
     buyer_essential_criteria: list[str] = Field(default_factory=list)
     search_mode: SearchPerimeterMode = SearchPerimeterMode.SECTOR_LIST
     search_center_lat: float = 0.0
@@ -814,6 +817,9 @@ async def calculate_matching(
             min_surface=body.buyer_min_surface,
             min_rooms=body.buyer_min_rooms,
             essential_criteria=body.buyer_essential_criteria,
+            max_surface=body.buyer_max_surface,
+            max_rooms=body.buyer_max_rooms,
+            property_types=body.buyer_property_types,
             search_mode=body.search_mode,
             search_center_lat=body.search_center_lat,
             search_center_lon=body.search_center_lon,
