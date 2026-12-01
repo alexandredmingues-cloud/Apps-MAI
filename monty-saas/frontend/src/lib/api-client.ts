@@ -21,6 +21,8 @@ import type {
   CountryCode,
   CountryJurisdictionPack,
   CrmContact,
+  CrmBuyerCriteria,
+  CrmSellerProperty,
   CsvImportSummary,
   DualBriefingResponse,
   DvfComparableInput,
@@ -412,6 +414,8 @@ export const montyApi = {
     budget_euro?: number;
     legal_basis?: string;
     consent_granted?: boolean;
+    buyer_criteria?: CrmBuyerCriteria;
+    seller_property?: CrmSellerProperty;
   }) =>
     requestJson<CrmContact>("/api/v1/crm/contacts", {
       method: "POST",
