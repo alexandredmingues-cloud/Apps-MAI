@@ -287,7 +287,7 @@ class CrmService:
         if contact.is_anonymized:
             raise ValueError("Impossible de modifier les critères d'un contact anonymisé.")
         normalized = normalize_contact_search_criteria(contact.role, search_criteria)
-        updated = replace(contact, search_criteria=normalized, last_contact_at=date.today().isoformat())
+        updated = replace(contact, search_criteria=normalized)
         self._contacts[contact.id] = updated
         return updated
 
