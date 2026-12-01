@@ -90,6 +90,11 @@ class PostgresTenantFilterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("agency_id = CAST(:tenant_agency_id AS uuid)", sql)
         self.assertEqual(params["tenant_agency_id"], AGENCY_A)
 
+    def test_portfolio_property_update_is_explicitly_tenant_scoped(self) -> None:
+        source = (BACKEND_DIR / "app" / "db" / "postgres_portfolio_leads_repository.py").read_text(encoding="utf-8")
+        update_section = source.split("async def update_property(", 1)[1].split("# --- VISITES ---", 1)[0]
+        self.assertIn("AND agency_id = CAST(:agency_id AS uuid)", update_section)
+
     async def test_private_notes_require_contact_in_tenant(self) -> None:
         with self.assertRaises(PermissionError):
             await self.repo.list_private_notes(
