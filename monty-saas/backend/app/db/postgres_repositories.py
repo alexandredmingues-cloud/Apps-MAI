@@ -48,8 +48,11 @@ from app.domain.marketplace_service import (
     _resolve_city_geo,
 )
 from app.domain.real_estate_engines import (
+    BuyerMatchInput,
+    PropertyMatchInput,
     SearchPerimeterMode,
     TransportMode,
+    compute_compatibility,
     estimate_sale_timeline,
     evaluate_property_access,
 )
@@ -656,30 +659,52 @@ class PostgresCrmRepository:
             )
             contact = self._row_to_contact(row)
             if contact.role == ContactRole.BUYER and contact.budget_euro > 0:
-                prop_rows = (
-                    await session.execute(
-                        text(
-                            """
-                            SELECT id::text, title, sector, price_euro
-                            FROM properties
-                            WHERE price_euro <= :max_p
-                              AND agency_id = CAST(:tenant_agency_id AS uuid)
-                            ORDER BY created_at DESC
-                            LIMIT 40
-                            """
-                        ),
-                        {
-                            "max_p": int(contact.budget_euro * 1.12),
-                            "tenant_agency_id": ctx.agency_id,
-                        },
-                    )
-                ).mappings().all()
+                prop_rows = []
+                criteria = contact.search_criteria
+                budget_max = int(criteria.get("max_budget_euro") or contact.budget_euro)
+                if criteria and budget_max > 0:
+                    prop_rows = (
+                        await session.execute(
+                            text(
+                                """
+                                SELECT id::text, title, sector, price_euro, property_type,
+                                       surface_m2, bedrooms, rooms, dpe
+                                FROM properties
+                                WHERE agency_id = CAST(:tenant_agency_id AS uuid)
+                                ORDER BY created_at DESC
+                                LIMIT 100
+                                """
+                            ),
+                            {"tenant_agency_id": ctx.agency_id},
+                        )
+                    ).mappings().all()
                 matched_titles: list[str] = []
-                buyer_city = contact.city.lower()
                 for pr in prop_rows:
-                    p_sector = str(pr.get("sector") or "").lower()
-                    if not buyer_city or buyer_city in p_sector or p_sector in buyer_city:
-                        matched_titles.append(str(pr["title"]))
+                    match = compute_compatibility(
+                        PropertyMatchInput(
+                            price=int(pr["price_euro"]),
+                            estimated_works=0,
+                            sector=str(pr["sector"] or ""),
+                            property_type=str(pr["property_type"] or ""),
+                            surface=int(pr["surface_m2"] or 0),
+                            bedrooms=int(pr["bedrooms"] or 0),
+                            rooms=int(pr["rooms"] or 1),
+                            dpe=str(pr["dpe"] or "C"),
+                        ),
+                        BuyerMatchInput(
+                            budget_max=budget_max,
+                            sectors=criteria.get("sectors") or ([contact.city] if contact.city else []),
+                            property_type=(criteria.get("property_types") or [""])[0],
+                            min_surface=int(criteria.get("min_surface_m2") or 0),
+                            min_rooms=int(criteria.get("min_rooms") or 0),
+                            essential_criteria=[],
+                            max_surface=criteria.get("max_surface_m2"),
+                            max_rooms=criteria.get("max_rooms"),
+                            property_types=criteria.get("property_types"),
+                        ),
+                    )
+                    if match.score >= 65:
+                        matched_titles.append(f"{pr['title']} ({match.score}%)")
                 if matched_titles:
                     await session.execute(
                         text(
