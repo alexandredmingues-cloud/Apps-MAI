@@ -254,6 +254,9 @@ class PortfolioAndLeadsService:
                         min_surface=int(c.search_criteria.get("min_surface_m2") or 0),
                         min_rooms=int(c.search_criteria.get("min_rooms") or 0),
                         essential_criteria=[],
+                        max_surface=c.search_criteria.get("max_surface_m2"),
+                        max_rooms=c.search_criteria.get("max_rooms"),
+                        property_types=c.search_criteria.get("property_types"),
                     ),
                 )
                 if score_res.score >= 65:
