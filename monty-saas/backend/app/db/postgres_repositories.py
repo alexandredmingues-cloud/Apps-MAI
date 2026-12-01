@@ -703,6 +703,53 @@ class PostgresCrmRepository:
                     )
             return contact
 
+    async def update_contact_search_criteria(
+        self,
+        ctx: TenantContext,
+        *,
+        contact_id: str,
+        search_criteria: dict,
+    ) -> CrmContact:
+        ctx.require_permission(Permission.CRM_WRITE)
+        async with tenant_db_session(self._sf, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        """
+                        UPDATE crm_contacts
+                        SET search_criteria = CAST(:search_criteria AS jsonb),
+                            last_contacted_at = now()
+                        WHERE id = CAST(:contact_id AS uuid)
+                          AND agency_id = CAST(:tenant_agency_id AS uuid)
+                          AND archived = false
+                          AND is_anonymized = false
+                        RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
+                                  contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
+                                  rgpd_retention_until, created_at, last_contacted_at,
+                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
+                        """
+                    ),
+                    {
+                        "search_criteria": json.dumps(search_criteria, ensure_ascii=False),
+                        "contact_id": contact_id,
+                        "tenant_agency_id": ctx.agency_id,
+                    },
+                )
+            ).mappings().first()
+            if row is None:
+                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+            await write_audit_log(
+                session,
+                agency_id=ctx.agency_id,
+                actor_user_id=ctx.user_id,
+                actor_role=ctx.role.value,
+                action_type="CRM_CONTACT_SEARCH_CRITERIA_UPDATED",
+                target_type="CRM_CONTACT",
+                target_id=str(row["id"]),
+                detail="Modification des critères immobiliers du contact",
+            )
+            return self._row_to_contact(row)
+
     async def list_private_notes(self, ctx: TenantContext, *, contact_id: str) -> list[AdvisorPrivateNote]:
         ctx.require_permission(Permission.PRIVATE_NOTES_READ)
         async with tenant_db_session(self._sf, ctx) as session:
