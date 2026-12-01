@@ -302,7 +302,7 @@ export interface CrmContact {
   role: ContactRole;
   city: string;
   budget_euro: number;
-  search_criteria: CrmSearchCriteria;
+  search_criteria?: CrmSearchCriteria;
   legal_basis: string;
   consent_granted: boolean;
   retention_until: string;
