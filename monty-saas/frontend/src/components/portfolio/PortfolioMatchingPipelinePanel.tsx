@@ -62,6 +62,7 @@ export function PortfolioMatchingPipelinePanel({
   const [newPropSurface, setNewPropSurface] = useState(74);
   const [newPropBedrooms, setNewPropBedrooms] = useState(2);
   const [newPropRooms, setNewPropRooms] = useState(3);
+  const [newPropRooms, setNewPropRooms] = useState(3);
   const [newPropDpe, setNewPropDpe] = useState("C");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
 
