@@ -308,7 +308,7 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
                 "aud": "monty-prod-123",
                 "iss": "https://securetoken.google.com/monty-prod-123",
                 "iat": str(int(time.time()) - 60),
-                "exp": "9999999999",
+                "exp": str(int(time.time()) + 3540),
             }
 
         claims = _verify_firebase_token_via_google("header.payload.sig", settings=settings, transport=valid_transport)
@@ -336,7 +336,7 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
             _verify_firebase_token_via_google(
                 "header.payload.sig",
                 settings=settings,
-                transport=lambda u, t: (200, {"sub": "u1", "aud": "other-project", "iat": str(int(time.time()) - 60), "exp": "9999999999"}),
+                transport=lambda u, t: (200, {"sub": "u1", "aud": "other-project", "iat": str(int(time.time()) - 60), "exp": str(int(time.time()) + 3540)}),
             )
 
 
