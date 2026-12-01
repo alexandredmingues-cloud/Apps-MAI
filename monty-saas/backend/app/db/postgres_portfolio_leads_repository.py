@@ -91,7 +91,7 @@ class PostgresPortfolioLeadsRepository:
             price=int(row["price_euro"]),
             surface=int(row["surface_m2"]),
             bedrooms=int(row["bedrooms"] or 0),
-            rooms=int(row.get("rooms") or 1),
+            rooms=max(1, int(row.get("rooms") or 1)),
             dpe=str(row["dpe"] or "C"),
             mandate=mandate,
             docs_ratio=float(row["docs_ratio"] if row.get("docs_ratio") is not None else 0.70),
@@ -232,7 +232,7 @@ class PostgresPortfolioLeadsRepository:
                         "price": price,
                         "surface": surface,
                         "bedrooms": max(0, min(30, bedrooms)),
-                        "rooms": max(0, min(30, rooms)),
+                        "rooms": max(1, min(30, rooms)),
                         "dpe": (dpe.strip().upper()[:2] or "C"),
                         "mandate": mandate_norm,
                         "docs_ratio": ratio_clamped,
@@ -284,10 +284,10 @@ class PostgresPortfolioLeadsRepository:
                         budget_max=budget_max,
                         sectors=criteria.get("sectors") or ([str(br.get("sector") or "")] if br.get("sector") else []),
                         property_type=(criteria.get("property_types") or [""])[0],
-                        min_surface=int(criteria.get("min_surface_m2") or 0),
+                        min_surface=float(criteria.get("min_surface_m2") or 0),
                         min_rooms=int(criteria.get("min_rooms") or 0),
                         essential_criteria=[],
-                        max_surface=criteria.get("max_surface_m2"),
+                        max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
                         max_rooms=criteria.get("max_rooms"),
                         property_types=criteria.get("property_types"),
                     ),
@@ -349,7 +349,7 @@ class PostgresPortfolioLeadsRepository:
             raise ValueError("Surface minimale 5 m².")
         clean_type = InputSanitizer.sanitize_text(property_type, 60) if property_type is not None else None
         clean_bedrooms = max(0, min(30, bedrooms)) if bedrooms is not None else None
-        clean_rooms = max(0, min(30, rooms)) if rooms is not None else None
+        clean_rooms = max(1, min(30, rooms)) if rooms is not None else None
         clean_dpe = (dpe.strip().upper()[:2] or None) if dpe is not None else None
         clean_mandate = (
             ("EXCLUSIF" if mandate.strip().upper().startswith("EXCLU") else "SIMPLE")
