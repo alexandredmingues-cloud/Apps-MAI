@@ -326,10 +326,10 @@ class BuyerMatchInput:
     budget_max: int
     sectors: list[str]
     property_type: str
-    min_surface: int
+    min_surface: float
     min_rooms: int
     essential_criteria: list[str]
-    max_surface: int | None = None
+    max_surface: float | None = None
     max_rooms: int | None = None
     property_types: list[str] | None = None
     search_mode: SearchPerimeterMode = SearchPerimeterMode.SECTOR_LIST
