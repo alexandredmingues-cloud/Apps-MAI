@@ -323,6 +323,12 @@ export function CrmCockpitPanel({
       setNewName("");
       setNewEmail("");
       setNewPhone("");
+      setNewCity("");
+      setNewBudget(0);
+      setNewRole("BUYER");
+      setNewCountry("FR");
+      setBuyerCriteria({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "" });
+      setSellerCriteria({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
       setShowCreateForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Échec d'enregistrement du contact CRM.");
