@@ -108,6 +108,7 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         )
         self.assertEqual(len(await crm.list_contacts(ctx_a)), 1)
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.budget_euro, 350000)
         self.assertEqual(len(await crm.list_contacts(ctx_b)), 0)
 
         # Ferme le pool puis rouvre un nouvel engine (redémarrage applicatif).
