@@ -158,6 +158,10 @@ class PostgresIntegrationBase(unittest.TestCase):
                 if cur.fetchone()[0] is None:
                     return
                 cur.execute("SET ROLE monty_auth")
+                cur.execute("SELECT current_user, session_user")
+                effective_role, login_role = cur.fetchone()
+                self.assertEqual(effective_role, "monty_auth")
+                self.assertEqual(login_role, conn.info.user)
                 cur.execute("SELECT monty_set_rls_context_secret(%s)", (TEST_RLS_SECRET,))
             conn.commit()
 
