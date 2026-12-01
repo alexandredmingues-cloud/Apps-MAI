@@ -14,6 +14,7 @@ from app.core.rbac import MontyRole, TenantContext  # noqa: E402
 from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository  # noqa: E402
 from app.domain.country_packs import CountryCode  # noqa: E402
 from app.domain.crm_service import CrmService  # noqa: E402
+from app.domain.real_estate_engines import BuyerMatchInput, PropertyMatchInput, compute_compatibility  # noqa: E402
 from app.domain.portfolio_and_leads_service import (  # noqa: E402
     LeadKind,
     LeadStatus,
@@ -219,6 +220,30 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
         self.dir_b = TenantContext(user_id="usr-b", agency_id="agency-autre", role=MontyRole.DIRECTOR)
         self.buyer = TenantContext(user_id="usr-buy", agency_id="agency-france-reseau", role=MontyRole.BUYER)
 
+    def test_matching_uses_total_rooms_not_bedroom_count(self) -> None:
+        result = compute_compatibility(
+            PropertyMatchInput(
+                price=250000,
+                estimated_works=0,
+                sector="Croix d'Argent",
+                property_type="Appartement",
+                surface=80,
+                bedrooms=1,
+                rooms=4,
+                dpe="C",
+            ),
+            BuyerMatchInput(
+                budget_max=300000,
+                sectors=["Croix d'Argent"],
+                property_type="Appartement",
+                min_surface=70,
+                min_rooms=3,
+                essential_criteria=[],
+            ),
+        )
+        self.assertTrue(any("4 pièces disponibles" in item for item in result.matched_criteria))
+        self.assertFalse(any("Nombre de pièces insuffisant" in item for item in result.incompatible_criteria))
+
     def test_migration_0008_enforces_rls_and_rgpd_consent(self) -> None:
         sql_path = BACKEND_DIR / "alembic" / "versions" / "0008_portfolio_pipeline_and_public_leads.sql"
         sql = sql_path.read_text(encoding="utf-8")
@@ -238,10 +263,12 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
             price=640000,
             surface=105,
             bedrooms=3,
+            rooms=4,
             dpe="C",
             mandate="EXCLUSIF",
         )
         self.assertTrue(any(p.id == created.id for p in self.svc.list_properties(self.dir_a)))
+        self.assertEqual(created.rooms, 4)
         self.assertEqual(self.svc.list_properties(self.dir_b), [])
 
         visit = self.svc.create_visit(
