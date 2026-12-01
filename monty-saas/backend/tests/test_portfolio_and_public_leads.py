@@ -220,6 +220,30 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
         self.dir_b = TenantContext(user_id="usr-b", agency_id="agency-autre", role=MontyRole.DIRECTOR)
         self.buyer = TenantContext(user_id="usr-buy", agency_id="agency-france-reseau", role=MontyRole.BUYER)
 
+    def test_budget_only_matching_is_not_reported_as_full_compatibility(self) -> None:
+        result = compute_compatibility(
+            PropertyMatchInput(
+                price=250000,
+                estimated_works=0,
+                sector="Croix d'Argent",
+                property_type="Appartement",
+                surface=80,
+                bedrooms=2,
+                rooms=3,
+                dpe="C",
+            ),
+            BuyerMatchInput(
+                budget_max=300000,
+                sectors=[],
+                property_type="",
+                min_surface=0,
+                min_rooms=0,
+                essential_criteria=[],
+            ),
+        )
+        self.assertLessEqual(result.score, 60)
+        self.assertTrue(any("seul le budget" in item.lower() for item in result.incompatible_criteria))
+
     def test_matching_uses_total_rooms_not_bedroom_count(self) -> None:
         result = compute_compatibility(
             PropertyMatchInput(
