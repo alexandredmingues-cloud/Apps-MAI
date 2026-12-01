@@ -122,6 +122,24 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(persisted[0].full_name, "Acquéreur Persistant")
             self.assertEqual(persisted[0].search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
             self.assertEqual(persisted[0].search_criteria["max_budget_euro"], 350000)
+            updated = await crm2.update_contact_search_criteria(
+                ctx_a,
+                contact_id=contact.id,
+                search_criteria={
+                    "sectors": ["Mas Drevon", "Croix d'Argent"],
+                    "property_types": ["APPARTEMENT"],
+                    "min_rooms": 4,
+                    "max_budget_euro": 375000,
+                },
+            )
+            self.assertEqual(updated.search_criteria["sectors"], ["Mas Drevon", "Croix d'Argent"])
+            self.assertEqual((await crm2.list_contacts(ctx_a))[0].search_criteria["max_budget_euro"], 375000)
+            with self.assertRaises(ValueError):
+                await crm2.update_contact_search_criteria(
+                    ctx_b,
+                    contact_id=contact.id,
+                    search_criteria={"sectors": ["Paris"]},
+                )
 
             # Isolation RLS stricte : l'agence B ne voit jamais la ligne de l'agence A.
             self.assertEqual(len(await crm2.list_contacts(ctx_b)), 0)
