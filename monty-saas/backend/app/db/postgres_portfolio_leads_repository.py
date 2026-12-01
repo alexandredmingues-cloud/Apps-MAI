@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 from datetime import date, datetime, timezone
 from typing import Any, Callable
 import uuid
@@ -9,6 +10,7 @@ from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import redact_direct_pii_for_ai
 from app.core.security import InputSanitizer
 from app.domain.country_packs import CountryCode
+from app.domain.real_estate_engines import BuyerMatchInput, PropertyMatchInput, compute_compatibility
 from app.domain.portfolio_and_leads_service import (
     LeadKind,
     LeadStatus,
@@ -242,7 +244,7 @@ class PostgresPortfolioLeadsRepository:
                 await session.execute(
                     self._text(
                         """
-                        SELECT full_name, sector, budget_max
+                        SELECT full_name, sector, budget_max, search_criteria
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
                           AND agency_id = CAST(:aid AS uuid)
@@ -255,12 +257,40 @@ class PostgresPortfolioLeadsRepository:
             ).mappings().all()
             matched_labels: list[str] = []
             for br in buyer_rows:
-                b_budget = int(br.get("budget_max") or 0)
-                b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
-                    matched_labels.append(str(br["full_name"]))
+                raw_criteria = br.get("search_criteria") or {}
+                if isinstance(raw_criteria, str):
+                    try:
+                        raw_criteria = json.loads(raw_criteria)
+                    except (TypeError, ValueError):
+                        raw_criteria = {}
+                criteria = raw_criteria if isinstance(raw_criteria, dict) else {}
+                if not criteria:
+                    continue
+                budget_max = int(criteria.get("max_budget_euro") or br.get("budget_max") or 0)
+                if budget_max <= 0:
+                    continue
+                buyer_result = compute_compatibility(
+                    PropertyMatchInput(
+                        price=prop.price,
+                        estimated_works=0,
+                        sector=prop.sector,
+                        property_type=prop.property_type,
+                        surface=prop.surface,
+                        bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
+                        dpe=prop.dpe,
+                    ),
+                    BuyerMatchInput(
+                        budget_max=budget_max,
+                        sectors=criteria.get("sectors") or ([str(br.get("sector") or "")] if br.get("sector") else []),
+                        property_type=(criteria.get("property_types") or [""])[0],
+                        min_surface=int(criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(criteria.get("min_rooms") or 0),
+                        essential_criteria=[],
+                    ),
+                )
+                if buyer_result.score >= 65:
+                    matched_labels.append(f"{br['full_name']} ({buyer_result.score}%)")
             await session.execute(
                 self._text(
                     """
@@ -383,12 +413,40 @@ class PostgresPortfolioLeadsRepository:
             ).mappings().all()
             matched_labels: list[str] = []
             for br in buyer_rows:
-                b_budget = int(br.get("budget_max") or 0)
-                b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
-                    matched_labels.append(str(br["full_name"]))
+                raw_criteria = br.get("search_criteria") or {}
+                if isinstance(raw_criteria, str):
+                    try:
+                        raw_criteria = json.loads(raw_criteria)
+                    except (TypeError, ValueError):
+                        raw_criteria = {}
+                criteria = raw_criteria if isinstance(raw_criteria, dict) else {}
+                if not criteria:
+                    continue
+                budget_max = int(criteria.get("max_budget_euro") or br.get("budget_max") or 0)
+                if budget_max <= 0:
+                    continue
+                buyer_result = compute_compatibility(
+                    PropertyMatchInput(
+                        price=prop.price,
+                        estimated_works=0,
+                        sector=prop.sector,
+                        property_type=prop.property_type,
+                        surface=prop.surface,
+                        bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
+                        dpe=prop.dpe,
+                    ),
+                    BuyerMatchInput(
+                        budget_max=budget_max,
+                        sectors=criteria.get("sectors") or ([str(br.get("sector") or "")] if br.get("sector") else []),
+                        property_type=(criteria.get("property_types") or [""])[0],
+                        min_surface=int(criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(criteria.get("min_rooms") or 0),
+                        essential_criteria=[],
+                    ),
+                )
+                if buyer_result.score >= 65:
+                    matched_labels.append(f"{br['full_name']} ({buyer_result.score}%)")
             await session.execute(
                 self._text(
                     """
