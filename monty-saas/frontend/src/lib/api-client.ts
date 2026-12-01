@@ -649,8 +649,11 @@ export const montyApi = {
     buyer_budget_max: number;
     buyer_sectors: string[];
     buyer_property_type: string;
+    buyer_property_types?: string[];
     buyer_min_surface: number;
+    buyer_max_surface?: number;
     buyer_min_rooms: number;
+    buyer_max_rooms?: number;
     buyer_essential_criteria?: string[];
     search_mode?: SearchPerimeterMode;
     search_center_lat?: number;
