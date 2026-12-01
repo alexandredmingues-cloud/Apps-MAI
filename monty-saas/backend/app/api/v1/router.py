@@ -76,7 +76,10 @@ class HealthResponse(BaseModel):
     database_configured: bool
     database_reachable: bool | None = None
     database_latency_ms: float | None = None
+    database_required_in_production: bool = False
     storage_mode: str
+    storage_backend: str = "local"
+    storage_persistent: bool = False
     dev_auth_enabled: bool
     redis_configured: bool
     redis_reachable: bool | None = None
@@ -143,7 +146,10 @@ async def health_check(
         database_configured=bool(settings.database_url),
         database_reachable=db_reachable,
         database_latency_ms=db_latency_ms,
+        database_required_in_production=settings.is_production,
         storage_mode="postgresql_rls" if settings.database_url else "in_memory_fallback",
+        storage_backend=settings.storage_backend_configured,
+        storage_persistent=settings.storage_persistent,
         dev_auth_enabled=settings.can_issue_dev_session,
         redis_configured=bool(settings.redis_url),
         redis_reachable=redis_reachable,
@@ -541,9 +547,27 @@ def _verify_firebase_token_via_google(
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
 
-    exp_raw = claims.get("exp")
-    if exp_raw is not None and int(exp_raw) < int(time.time()):
+    # Google tokeninfo doit fournir les deux dates JWT. Ne pas traiter une
+    # absence de claim comme une session valide : cela affaiblirait l'expiration.
+    def _numeric_date(name: str) -> int:
+        value = claims.get(name)
+        if isinstance(value, bool) or not (
+            isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
+        ):
+            raise ValueError(f"Claim Firebase {name} absent ou invalide.")
+        return int(value)
+
+    now = int(time.time())
+    issued_at = _numeric_date("iat")
+    expires_at = _numeric_date("exp")
+    if issued_at <= 0 or expires_at <= issued_at:
+        raise ValueError("Dates iat/exp du jeton Firebase invalides.")
+    if issued_at > now + 60:
+        raise ValueError("Jeton Firebase émis dans le futur.")
+    if expires_at <= now:
         raise ValueError("Jeton Firebase expiré.")
+    if expires_at - issued_at > 3660:
+        raise ValueError("Durée de validité du jeton Firebase excessive.")
 
     project_id = (settings.firebase_project_id or "").strip()
     if not project_id:

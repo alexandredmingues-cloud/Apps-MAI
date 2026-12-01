@@ -36,6 +36,9 @@ services:
       # au démarrage ; en production l'API refuse de démarrer sans lui.
       - key: RLS_CONTEXT_SECRET
         sync: false
+      # Projet Firebase attendu par /auth/firebase-exchange (fail-closed si absent).
+      - key: FIREBASE_PROJECT_ID
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: STRIPE_SECRET_KEY
@@ -66,6 +69,12 @@ services:
         sync: false
       - key: APKSIGNER_BIN
         value: /usr/bin/apksigner
+      # Stockage: Supabase Storage si SUPABASE_* est fourni. Pour un volume Render,
+      # monter un disque puis définir STORAGE_LOCAL_ROOT + STORAGE_LOCAL_ROOT_PERSISTENT=true.
+      - key: STORAGE_ALLOW_LOCAL_FALLBACK
+        value: "false"
+      - key: DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS
+        value: "5.0"
       - key: PLATFORM_ADMIN_USER_IDS
         sync: false
       - key: LOCAL_LLM_ALLOW_PRIVATE_HOSTS

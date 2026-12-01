@@ -6,10 +6,15 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, require_permission
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    require_permission,
+    use_postgres_tenant_store,
+)
 from app.core.rbac import MontyRole, Permission, TenantContext
 from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.ademe_dpe_service import ademe_dpe_service
 from app.domain.country_packs import CountryCode
 from app.domain.geocoding_service import geocode_french_address
@@ -20,7 +25,7 @@ price_index_router = APIRouter(tags=["Phase 29 — Monty Price Index"])
 
 
 def _use_pg_agency(sf: Any, agency_id: str) -> bool:
-    return sf is not None and is_valid_uuid(agency_id)
+    return use_postgres_tenant_store(sf, agency_id)
 
 
 class ComparableIn(BaseModel):

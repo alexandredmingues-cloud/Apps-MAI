@@ -8,6 +8,37 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+// --- Garde Firebase : un build Release ne doit jamais utiliser le stub (sans google-services.json).
+val releaseRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+val googleServicesFile = file("google-services.json")
+
+fun requireRealFirebaseConfig() {
+  if (!googleServicesFile.isFile) {
+    throw GradleException(
+      "Build Release refusée : app/google-services.json est absent (stub Firebase interdit). " +
+        "Injectez-le via le secret GitHub Actions GOOGLE_SERVICES_JSON_BASE64 (voir docs/FIREBASE_SETUP.md)."
+    )
+  }
+  val content = googleServicesFile.readText()
+  val stubMarkers = listOf("monty-ci-stub", "AIzaSyCI-STUB-NOT-A-REAL-KEY", "1:000000000000:android:")
+  if (stubMarkers.any(content::contains)) {
+    throw GradleException(
+      "Build Release refusée : app/google-services.json contient le stub CI. " +
+        "Injectez la configuration Firebase réelle via GOOGLE_SERVICES_JSON_BASE64."
+    )
+  }
+  if (!content.contains("\"client_type\"") || !Regex("\"client_type\"\\s*:\\s*3").containsMatchIn(content)) {
+    throw GradleException(
+      "Build Release refusée : google-services.json ne contient pas de client OAuth Web " +
+        "(client_type=3), requis par Google Sign-In Credential Manager."
+    )
+  }
+}
+
+if (releaseRequested) {
+  requireRealFirebaseConfig()
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -22,21 +53,33 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  // Do not remove or modify these signingConfigs. They are necessary for building, installing,
-  // and updating Android apps in AI Studio.
+  // Clés strictement séparées : debug (local), test (CI/staging), release (production).
+  // Ne jamais générer ni remplacer la clé release automatiquement.
   signingConfigs {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
+      keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
-    create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+    create("test") {
+      val testKeystorePath = System.getenv("TEST_KEYSTORE_PATH") ?: "${rootDir}/test-keystore.jks"
+      storeFile = file(testKeystorePath)
+      storePassword = System.getenv("TEST_STORE_PASSWORD")
+      keyAlias = System.getenv("TEST_KEY_ALIAS") ?: "montytest"
+      keyPassword = System.getenv("TEST_KEY_PASSWORD")
+    }
+  }
+
+  if (releaseRequested) {
+    val releaseStore = signingConfigs.getByName("release").storeFile
+    if (releaseStore == null || !releaseStore.exists()) {
+      throw GradleException(
+        "Build Release refusée : keystore de production introuvable (${releaseStore ?: "null"}). " +
+          "Fournissez KEYSTORE_PATH/STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD. " +
+          "Ne jamais générer ni remplacer la clé de production sans preuve et plan de migration."
+      )
     }
   }
 
@@ -51,9 +94,15 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // AGP génère et signe avec ~/.android/debug.keystore (clé locale, distincte de test/release).
+      signingConfig = signingConfigs.getByName("debug")
+    }
+    create("staging") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("test")
+      applicationIdSuffix = ".staging"
+      versionNameSuffix = "-staging"
+      matchingFallbacks += listOf("release")
     }
   }
   compileOptions {
@@ -79,7 +128,17 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+googleServices {
+  // Release : échec si google-services.json manquant. Debug/staging : simple avertissement.
+  missingGoogleServicesStrategy =
+    if (releaseRequested) MissingGoogleServicesStrategy.ERROR else MissingGoogleServicesStrategy.WARN
+}
+
+tasks.register("verifyFirebaseProdConfig") {
+  group = "verification"
+  description = "Échoue si une build Release utiliserait le stub Firebase (sans google-services.json)."
+  doLast { requireRealFirebaseConfig() }
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.

@@ -80,12 +80,8 @@ class MobileReleasesService:
 
     def _bootstrap_verified_release(self) -> None:
         staged = self._storage_dir / "monty-immo-v1.0.apk"
-        if not staged.exists():
-            # Fallback to Gradle output in repo if present
-            repo_apk = pathlib.Path(__file__).resolve().parents[4] / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-            if repo_apk.exists():
-                staged.write_bytes(repo_apk.read_bytes())
-
+        # Ne jamais publier automatiquement un APK de debug comme release de production.
+        # L'artefact signé doit être copié explicitement par le pipeline de release.
         if not staged.exists():
             return
 
