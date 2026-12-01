@@ -760,6 +760,7 @@ class MatchingRequest(BaseModel):
     property_type: str
     surface: int = Field(ge=5, le=5000)
     bedrooms: int = Field(ge=0, le=30)
+    rooms: int = Field(default=1, ge=0, le=30)
     dpe: str = "C"
     exterior: str = ""
     parking: str = ""
@@ -796,6 +797,7 @@ async def calculate_matching(
             property_type=body.property_type,
             surface=body.surface,
             bedrooms=body.bedrooms,
+            rooms=body.rooms,
             dpe=body.dpe,
             exterior=body.exterior,
             parking=body.parking,
