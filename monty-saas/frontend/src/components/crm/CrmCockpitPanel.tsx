@@ -293,6 +293,14 @@ export function CrmCockpitPanel({
       setFormError("Le budget doit être positif ou nul.");
       return;
     }
+    if (newRole === "BUYER" && buyerMaxRooms > 0 && buyerMinRooms > buyerMaxRooms) {
+      setFormError("Le nombre maximal de pièces doit être supérieur ou égal au minimum.");
+      return;
+    }
+    if (newRole === "BUYER" && buyerMaxSurface > 0 && buyerMinSurface > buyerMaxSurface) {
+      setFormError("La surface maximale doit être supérieure ou égale à la surface minimale.");
+      return;
+    }
     if (!hasInMemoryAccessToken()) {
       setFormError("Session Agence requise pour créer et persister un contact CRM dans PostgreSQL RLS.");
       return;
@@ -771,10 +779,10 @@ export function CrmCockpitPanel({
                   {(selectedContact.role === "BUYER" && selectedContact.buyer_criteria && (
                     <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
                       <p className="font-bold text-emerald-900">Critères de recherche acquéreur</p>
-                      <p>Types : {selectedContact.buyer_criteria.property_types.join(", ") || "Non renseigné"} • Secteurs : {selectedContact.buyer_criteria.sectors.join(", ") || "Non renseigné"}</p>
+                      <p>Types : {(selectedContact.buyer_criteria.property_types ?? []).join(", ") || "Non renseigné"} • Secteurs : {(selectedContact.buyer_criteria.sectors ?? []).join(", ") || "Non renseigné"}</p>
                       <p>Pièces : {selectedContact.buyer_criteria.min_rooms || "—"} à {selectedContact.buyer_criteria.max_rooms || "—"} • Chambres min. : {selectedContact.buyer_criteria.min_bedrooms || "—"}</p>
                       <p>Surface : {selectedContact.buyer_criteria.min_surface_m2 || "—"} à {selectedContact.buyer_criteria.max_surface_m2 || "—"} m²</p>
-                      <p>Souhaits : {selectedContact.buyer_criteria.features.join(", ") || "—"} • Indispensables : {selectedContact.buyer_criteria.essential_criteria.join(", ") || "—"}</p>
+                      <p>Souhaits : {(selectedContact.buyer_criteria.features ?? []).join(", ") || "—"} • Indispensables : {(selectedContact.buyer_criteria.essential_criteria ?? []).join(", ") || "—"}</p>
                       {selectedContact.buyer_criteria.notes && <p>Notes : {selectedContact.buyer_criteria.notes}</p>}
                     </div>
                   ))}
