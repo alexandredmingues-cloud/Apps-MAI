@@ -138,6 +138,14 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(updated.budget_euro, 375000)
             self.assertEqual(updated.last_contact_at, previous_last_contact)
             self.assertEqual((await crm2.list_contacts(ctx_a))[0].search_criteria["max_budget_euro"], 375000)
+            # Effacer le budget des critères doit aussi effacer le champ historique synchronisé.
+            cleared = await crm2.update_contact_search_criteria(
+                ctx_a,
+                contact_id=contact.id,
+                search_criteria={"sectors": ["Mas Drevon"]},
+            )
+            self.assertNotIn("max_budget_euro", cleared.search_criteria)
+            self.assertEqual(cleared.budget_euro, 0)
             with self.assertRaises(ValueError):
                 await crm2.update_contact_search_criteria(
                     ctx_b,
