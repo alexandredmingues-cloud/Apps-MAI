@@ -41,7 +41,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0029_dvf_geospatial_cache"
+HEAD_REVISION = "0030_crm_contact_search_criteria"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -291,6 +291,15 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
             "stripe_webhook_events",
         ):
             self.assertIn(expected, tables)
+
+        columns = {
+            row[0]
+            for row in self._fetchall(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'crm_contacts'"
+            )
+        }
+        self.assertIn("search_criteria", columns)
 
     def test_upgrade_from_existing_database_at_0007(self) -> None:
         self._alembic("upgrade", "0007_v2_dedup_and_kill_switch")
