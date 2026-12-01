@@ -154,7 +154,7 @@ async def create_crm_contact(
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
-            if c.role == ContactRole.BUYER and c.budget_euro > 0:
+            if c.role == ContactRole.BUYER and c.search_criteria:
                 from app.api.v1.portfolio_router import _portfolio_service
                 from app.domain.real_estate_engines import (
                     BuyerMatchInput,
@@ -162,29 +162,36 @@ async def create_crm_contact(
                     compute_compatibility,
                 )
 
+                criteria = c.search_criteria
+                budget_max = int(criteria.get("max_budget_euro") or c.budget_euro)
                 matched_props: list[str] = []
-                for p in _portfolio_service.list_properties(ctx):
-                    res = compute_compatibility(
-                        PropertyMatchInput(
-                            price=p.price,
-                            estimated_works=0,
-                            sector=p.sector,
-                            property_type=p.property_type,
-                            surface=p.surface,
-                            bedrooms=p.bedrooms,
-                            dpe=p.dpe,
-                        ),
-                        BuyerMatchInput(
-                            budget_max=c.budget_euro,
-                            sectors=[c.city] if c.city else [p.sector],
-                            property_type=p.property_type,
-                            min_surface=max(10, p.surface - 15),
-                            min_rooms=max(1, p.bedrooms),
-                            essential_criteria=[],
-                        ),
-                    )
-                    if res.score >= 65:
-                        matched_props.append(f"{p.title} ({res.score}%)")
+                if budget_max > 0:
+                    for p in _portfolio_service.list_properties(ctx):
+                        res = compute_compatibility(
+                            PropertyMatchInput(
+                                price=p.price,
+                                estimated_works=0,
+                                sector=p.sector,
+                                property_type=p.property_type,
+                                surface=p.surface,
+                                bedrooms=p.bedrooms,
+                                rooms=p.rooms,
+                                dpe=p.dpe,
+                            ),
+                            BuyerMatchInput(
+                                budget_max=budget_max,
+                                sectors=criteria.get("sectors") or ([c.city] if c.city else []),
+                                property_type=(criteria.get("property_types") or [""])[0],
+                                min_surface=int(criteria.get("min_surface_m2") or 0),
+                                min_rooms=int(criteria.get("min_rooms") or 0),
+                                essential_criteria=[],
+                                max_surface=criteria.get("max_surface_m2"),
+                                max_rooms=criteria.get("max_rooms"),
+                                property_types=criteria.get("property_types"),
+                            ),
+                        )
+                        if res.score >= 65:
+                            matched_props.append(f"{p.title} ({res.score}%)")
                 if matched_props:
                     interconnections_service.emit_notification(
                         agency_id=ctx.agency_id,
