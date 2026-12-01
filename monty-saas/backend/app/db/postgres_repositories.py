@@ -1079,6 +1079,7 @@ class PostgresCrmRepository:
                             phone = '',
                             phone_normalized_last9 = '',
                             postal_address = '',
+                            search_criteria = '{}'::jsonb,
                             is_anonymized = true,
                             updated_at = now()
                         WHERE is_anonymized = false
