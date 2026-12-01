@@ -30,7 +30,7 @@ REVOKE ALL ON monty_private.rls_context_secrets FROM PUBLIC;
 -- BYPASSRLS. Ces deux capacités sont précisément nécessaires pour créer les rôles
 -- 0021 ; le rôle de migration peut donc recevoir l'appartenance à monty_auth qu'il
 -- vient de créer. Un migrateur moins privilégié reste refusé.
-DO $
+DO $$
 DECLARE
   v_session_role text := session_user;
   v_is_superuser boolean;
@@ -68,7 +68,7 @@ BEGIN
         '0023: le rôle de migration doit être membre de monty_auth pour transférer monty_private.';
     END IF;
   END IF;
-END $;
+END $$;
 
 ALTER SCHEMA monty_private OWNER TO monty_auth;
 ALTER TABLE monty_private.rls_context_secrets OWNER TO monty_auth;
@@ -81,7 +81,7 @@ RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
-AS $
+AS $$
 DECLARE
   v_is_superuser boolean;
   v_can_create_roles boolean;
@@ -112,7 +112,7 @@ BEGIN
   ON CONFLICT (singleton) DO UPDATE
     SET secret = EXCLUDED.secret, updated_at = now();
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.monty_set_rls_context_secret(text) FROM PUBLIC;
 
 -- Retourne les claims vérifiés, ou NULL si le jeton est absent, malformé, expiré ou
