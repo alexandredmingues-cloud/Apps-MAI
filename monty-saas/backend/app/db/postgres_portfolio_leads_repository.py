@@ -196,7 +196,7 @@ class PostgresPortfolioLeadsRepository:
         surface: int,
         bedrooms: int = 2,
         rooms: int = 3,
-        dpe: str = "C",
+        dpe: str = "NC",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
     ) -> PortfolioProperty:
@@ -235,7 +235,7 @@ class PostgresPortfolioLeadsRepository:
                         "surface": surface,
                         "bedrooms": max(0, min(30, bedrooms)),
                         "rooms": max(1, min(30, rooms)),
-                        "dpe": (dpe.strip().upper()[:2] or "C"),
+                        "dpe": (dpe.strip().upper()[:2] or "NC"),
                         "mandate": mandate_norm,
                         "docs_ratio": ratio_clamped,
                     },
