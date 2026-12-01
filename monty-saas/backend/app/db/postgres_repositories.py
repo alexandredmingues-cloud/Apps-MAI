@@ -769,8 +769,7 @@ class PostgresCrmRepository:
                     text(
                         """
                         UPDATE crm_contacts
-                        SET search_criteria = CAST(:search_criteria AS jsonb),
-                            last_contacted_at = now()
+                        SET search_criteria = CAST(:search_criteria AS jsonb)
                         WHERE id = CAST(:contact_id AS uuid)
                           AND agency_id = CAST(:tenant_agency_id AS uuid)
                           AND archived = false
