@@ -160,6 +160,7 @@ async def update_portfolio_property(
                 price=body.price,
                 surface=body.surface,
                 bedrooms=body.bedrooms,
+                rooms=body.rooms,
                 dpe=body.dpe,
                 mandate=body.mandate,
                 docs_ratio=body.docs_ratio,
