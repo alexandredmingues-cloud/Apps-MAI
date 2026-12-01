@@ -53,19 +53,25 @@ BEGIN
         '0023: le rôle de migration doit être superuser ou disposer de CREATEROLE et BYPASSRLS.';
     END IF;
 
-    IF NOT pg_has_role(v_session_role, 'monty_auth', 'MEMBER') THEN
+    -- PostgreSQL 16+ distingue ADMIN, INHERIT et SET. Le créateur d'un rôle
+    -- CREATEROLE reçoit ADMIN OPTION mais SET FALSE par défaut : MEMBER ne suffit
+    -- donc pas pour ALTER ... OWNER. On exige explicitement le droit SET.
+    IF NOT pg_has_role(v_session_role, 'monty_auth', 'SET') THEN
       BEGIN
-        EXECUTE format('GRANT monty_auth TO %I', v_session_role);
+        EXECUTE format(
+          'GRANT monty_auth TO %I WITH SET TRUE, INHERIT FALSE',
+          v_session_role
+        );
       EXCEPTION WHEN insufficient_privilege THEN
         RAISE EXCEPTION
-          '0023: impossible d''accorder monty_auth au rôle de migration. '
-          'Le rôle doit avoir ADMIN OPTION sur monty_auth (ou être son créateur).';
+          '0023: impossible d''activer SET ROLE monty_auth pour le rôle de migration. '
+          'Accorder explicitement ADMIN OPTION et SET OPTION sur monty_auth.';
       END;
     END IF;
 
-    IF NOT pg_has_role(v_session_role, 'monty_auth', 'MEMBER') THEN
+    IF NOT pg_has_role(v_session_role, 'monty_auth', 'SET') THEN
       RAISE EXCEPTION
-        '0023: le rôle de migration doit être membre de monty_auth pour transférer monty_private.';
+        '0023: le rôle de migration doit pouvoir SET ROLE monty_auth pour transférer monty_private.';
     END IF;
   END IF;
 END $$;
@@ -96,7 +102,7 @@ BEGIN
      AND NOT (
        COALESCE(v_can_create_roles, false)
        AND COALESCE(v_can_bypass_rls, false)
-       AND pg_has_role(session_user, 'monty_auth', 'MEMBER')
+       AND pg_has_role(session_user, 'monty_auth', 'SET')
      ) THEN
     RAISE EXCEPTION
       'Only a PostgreSQL superuser or an authorized CREATEROLE+BYPASSRLS migration role may provision the RLS context secret'
