@@ -482,6 +482,15 @@ export function PortfolioMatchingPipelinePanel({
             />
             <input
               type="number"
+              min={1}
+              max={30}
+              value={newPropRooms}
+              onChange={(e) => setNewPropRooms(Number(e.target.value) || 1)}
+              placeholder="Pièces totales"
+              className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
+            />
+            <input
+              type="number"
               min={0}
               max={20}
               value={newPropBedrooms}
