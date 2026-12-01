@@ -69,6 +69,48 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             budget_euro=420000,
         )
 
+    def test_buyer_and_seller_real_estate_profiles_are_persisted(self) -> None:
+        buyer_criteria = {
+            "property_types": ["Appartement", "Maison"],
+            "sectors": ["Croix d'Argent", "Mas Drevon"],
+            "min_rooms": 3,
+            "max_rooms": 5,
+            "min_bedrooms": 2,
+            "min_surface_m2": 65,
+            "max_surface_m2": 110,
+            "features": ["Terrasse", "Parking"],
+            "essential_criteria": ["Ascenseur"],
+            "notes": "Proche tramway",
+        }
+        seller_property = {
+            "property_type": "Appartement",
+            "sector": "Montpellier Croix d'Argent",
+            "rooms": 4,
+            "bedrooms": 3,
+            "surface_m2": 82,
+            "asking_price_euro": 315000,
+            "mandate_type": "EXCLUSIF",
+            "notes": "Terrasse de 12 m²",
+        }
+        buyer = self.crm.create_contact(
+            self.director,
+            full_name="Acheteur Critères",
+            role=ContactRole.BUYER,
+            city="Montpellier",
+            budget_euro=350000,
+            buyer_criteria=buyer_criteria,
+        )
+        seller = self.crm.create_contact(
+            self.director,
+            full_name="Vendeur Profil",
+            role=ContactRole.SELLER,
+            city="Montpellier",
+            seller_property=seller_property,
+        )
+        persisted = {contact.id: contact for contact in self.crm.list_contacts(self.director)}
+        self.assertEqual(persisted[buyer.id].buyer_criteria, buyer_criteria)
+        self.assertEqual(persisted[seller.id].seller_property, seller_property)
+
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
         self.assertEqual(contacts, [])
