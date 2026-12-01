@@ -275,6 +275,22 @@ class CrmService:
         self._contacts[contact.id] = contact
         return contact
 
+    def update_contact_search_criteria(
+        self,
+        ctx: TenantContext,
+        *,
+        contact_id: str,
+        search_criteria: dict[str, Any],
+    ) -> CrmContact:
+        ctx.require_permission(Permission.CRM_WRITE)
+        contact = self._get_scoped_contact(ctx, contact_id)
+        if contact.is_anonymized:
+            raise ValueError("Impossible de modifier les critères d'un contact anonymisé.")
+        normalized = normalize_contact_search_criteria(contact.role, search_criteria)
+        updated = replace(contact, search_criteria=normalized, last_contact_at=date.today().isoformat())
+        self._contacts[contact.id] = updated
+        return updated
+
     def _get_scoped_contact(self, ctx: TenantContext, contact_id: str) -> CrmContact:
         contact = self._contacts.get(contact_id)
         if contact is None:
