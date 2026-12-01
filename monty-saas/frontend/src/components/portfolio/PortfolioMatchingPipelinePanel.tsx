@@ -15,6 +15,7 @@ import { NotariesAndRnicPanel } from "@/components/legal/NotariesAndRnicPanel";
 import { MontyPriceGauge } from "@/components/price-index/MontyPriceGauge";
 import { hasInMemoryAccessToken, montyApi } from "@/lib/api-client";
 import type {
+  CrmContact,
   DvfComparableInput,
   DvfValuationResult,
   MatchingCalculationResult,
@@ -69,9 +70,8 @@ export function PortfolioMatchingPipelinePanel({
   const [timelineResult, setTimelineResult] = useState<(SaleTimelineEstimate & { warnings?: string[] }) | null>(null);
 
   // Matching Acquéreur ↔ Bien
-  const [buyerBudget, setBuyerBudget] = useState(440000);
-  const [buyerMinSurface, setBuyerMinSurface] = useState(65);
-  const [buyerMinRooms, setBuyerMinRooms] = useState(2);
+  const [buyerContacts, setBuyerContacts] = useState<CrmContact[]>([]);
+  const [selectedBuyerId, setSelectedBuyerId] = useState("");
   const [matchResult, setMatchResult] = useState<MatchingCalculationResult | null>(null);
 
   // Visites & Transactions
@@ -101,13 +101,16 @@ export function PortfolioMatchingPipelinePanel({
       return;
     }
     try {
-      const [pRes, vRes, tRes, agRes] = await Promise.all([
+      const [pRes, vRes, tRes, agRes, buyerRes] = await Promise.all([
         montyApi.listPortfolioProperties(),
         montyApi.listPortfolioVisits(),
         montyApi.listPortfolioTransactions(),
         montyApi.getUnifiedAgenda().catch(() => ({ count: 0, items: [] as UnifiedAgendaItem[] })),
+        montyApi.listCrmContacts({ role: "BUYER" }).catch(() => ({ count: 0, contacts: [] as CrmContact[] })),
       ]);
       setProperties(pRes.properties);
+      setBuyerContacts(buyerRes.contacts);
+      if (buyerRes.contacts.length > 0 && !buyerRes.contacts.some((buyer) => buyer.id === selectedBuyerId)) setSelectedBuyerId(buyerRes.contacts[0].id);
       if (pRes.properties.length > 0 && !pRes.properties.some((p) => p.id === selectedPropId)) {
         setSelectedPropId(pRes.properties[0].id);
       }
@@ -134,6 +137,7 @@ export function PortfolioMatchingPipelinePanel({
   }, []);
 
   const selectedProp = properties.find((p) => p.id === selectedPropId) ?? properties[0] ?? null;
+  const selectedBuyer = buyerContacts.find((buyer) => buyer.id === selectedBuyerId) ?? null;
 
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
@@ -230,6 +234,16 @@ export function PortfolioMatchingPipelinePanel({
     setErrorMsg(null);
     setLoading(true);
     try {
+      if (!selectedBuyer) {
+        setErrorMsg("Sélectionnez un acquéreur enregistré dans le CRM pour lancer le matching.");
+        return;
+      }
+      const criteria = selectedBuyer.search_criteria ?? {};
+      const budgetMax = criteria.max_budget_euro ?? selectedBuyer.budget_euro;
+      if (budgetMax < 10_000) {
+        setErrorMsg("Renseignez un budget maximum dans la fiche CRM de cet acquéreur avant le matching.");
+        return;
+      }
       const res = await montyApi.calculateMatching({
         price: selectedProp.price,
         sector: selectedProp.sector,
@@ -237,12 +251,14 @@ export function PortfolioMatchingPipelinePanel({
         surface: selectedProp.surface,
         bedrooms: selectedProp.bedrooms,
         dpe: selectedProp.dpe,
-        buyer_budget_max: buyerBudget,
-        buyer_sectors: [selectedProp.sector],
-        buyer_property_type: selectedProp.property_type,
-        buyer_min_surface: buyerMinSurface,
-        buyer_min_rooms: buyerMinRooms,
-        buyer_essential_criteria: ["DPE <= C"],
+        buyer_budget_max: budgetMax,
+        buyer_sectors: criteria.sectors?.length ? criteria.sectors : [],
+        buyer_property_type: criteria.property_types?.[0] ?? "",
+        buyer_min_surface: criteria.min_surface_m2 ?? 0,
+        // Le schéma des biens ne stocke actuellement que bedrooms, pas le nombre total de pièces.
+        // Ne pas comparer min_rooms à bedrooms : ce serait un faux matching.
+        buyer_min_rooms: 0,
+        buyer_essential_criteria: [],
       });
       setMatchResult(res);
     } catch (err) {
@@ -605,34 +621,28 @@ export function PortfolioMatchingPipelinePanel({
             <GitCompareArrows className="w-4 h-4 text-goldAntique" />
             Moteur Matching Acquéreur ↔ {selectedProp.title}
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <label className="block">
-              <span className="font-semibold text-slateMuted">Budget max acquéreur (€)</span>
-              <input
-                type="number"
-                value={buyerBudget}
-                onChange={(e) => setBuyerBudget(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
+              <span className="font-semibold text-slateMuted">Acquéreur CRM</span>
+              <select value={selectedBuyerId} onChange={(e) => setSelectedBuyerId(e.target.value)} className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2">
+                <option value="">Sélectionner un acquéreur</option>
+                {buyerContacts.map((buyer) => <option key={buyer.id} value={buyer.id}>{buyer.full_name} — {(buyer.search_criteria?.max_budget_euro ?? buyer.budget_euro).toLocaleString("fr-FR")} €</option>)}
+              </select>
             </label>
-            <label className="block">
-              <span className="font-semibold text-slateMuted">Surface min (m²)</span>
-              <input
-                type="number"
-                value={buyerMinSurface}
-                onChange={(e) => setBuyerMinSurface(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
-            </label>
-            <label className="block">
-              <span className="font-semibold text-slateMuted">Chambres min</span>
-              <input
-                type="number"
-                value={buyerMinRooms}
-                onChange={(e) => setBuyerMinRooms(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
-            </label>
+            <div className="rounded-xl border border-borderSubtle bg-ivoryWarm p-3">
+              {selectedBuyer ? (
+                <>
+                  <p className="font-bold text-emeraldDeep">{selectedBuyer.full_name}</p>
+                  <p>Secteurs : {selectedBuyer.search_criteria?.sectors?.join(", ") || "Non précisés"}</p>
+                  <p>Types : {selectedBuyer.search_criteria?.property_types?.join(", ") || "Non précisés"}</p>
+                  <p>Surface min. : {selectedBuyer.search_criteria?.min_surface_m2 ?? "—"} m²</p>
+                  <p>Budget max. : {(selectedBuyer.search_criteria?.max_budget_euro ?? selectedBuyer.budget_euro).toLocaleString("fr-FR")} €</p>
+                  {selectedBuyer.search_criteria?.min_rooms ? <p className="mt-1 text-amber-800">Critère pièces ({selectedBuyer.search_criteria.min_rooms}) non comparé : le portefeuille ne stocke pas encore le nombre total de pièces.</p> : null}
+                </>
+              ) : (
+                <p className="text-slateMuted">Aucun acquéreur sélectionné. Créez ou sélectionnez un acquéreur dans le CRM.</p>
+              )}
+            </div>
           </div>
           <button
             type="button"
