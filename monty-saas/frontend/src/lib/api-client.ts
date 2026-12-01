@@ -21,6 +21,7 @@ import type {
   CountryCode,
   CountryJurisdictionPack,
   CrmContact,
+  CrmSearchCriteria,
   CsvImportSummary,
   DualBriefingResponse,
   DvfComparableInput,
@@ -410,6 +411,7 @@ export const montyApi = {
     country_code: CountryCode;
     city?: string;
     budget_euro?: number;
+    search_criteria?: CrmSearchCriteria;
     legal_basis?: string;
     consent_granted?: boolean;
   }) =>
