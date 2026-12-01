@@ -69,6 +69,57 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             budget_euro=420000,
         )
 
+    def test_buyer_search_criteria_are_validated_and_exported(self) -> None:
+        contact = self.crm.create_contact(
+            self.director,
+            full_name="Acquéreur critères",
+            role=ContactRole.BUYER,
+            search_criteria={
+                "sectors": ["Montpellier", "Croix d'Argent", "Montpellier"],
+                "property_types": ["APPARTEMENT", "MAISON"],
+                "min_rooms": 3,
+                "min_surface_m2": 65.5,
+                "max_budget_euro": 350000,
+            },
+        )
+        self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
+        self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
+        self.assertEqual(exported["subject"]["search_criteria"], contact.search_criteria)
+
+    def test_seller_property_criteria_are_saved(self) -> None:
+        contact = self.crm.create_contact(
+            self.director,
+            full_name="Vendeur critères",
+            role=ContactRole.SELLER,
+            search_criteria={
+                "sector": "Croix d'Argent",
+                "property_type": "APPARTEMENT",
+                "rooms": 4,
+                "surface_m2": 82.5,
+                "asking_price_euro": 289000,
+                "property_address": "Avenue de Toulouse",
+            },
+        )
+        self.assertEqual(contact.search_criteria["sector"], "Croix d'Argent")
+        self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
+
+    def test_search_criteria_reject_wrong_role_and_invalid_ranges(self) -> None:
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères incohérents",
+                role=ContactRole.BUYER,
+                search_criteria={"min_rooms": 5, "max_rooms": 2},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères mauvais rôle",
+                role=ContactRole.LEAD,
+                search_criteria={"sectors": ["Montpellier"]},
+            )
+
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
         self.assertEqual(contacts, [])
