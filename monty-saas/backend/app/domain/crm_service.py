@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+from typing import Any
 import uuid
 
 from app.core.rbac import Permission, TenantContext
@@ -61,6 +62,7 @@ class CrmContact:
     pending_offer_days: int = 0
     last_visit_days_ago: int | None = None
     is_anonymized: bool = False
+    search_criteria: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,85 @@ class FollowUpTask:
     due_date: str
     is_auto_generated: bool = True
     completed: bool = False
+
+
+
+def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any] | None) -> dict[str, Any]:
+    """Valide et normalise les critères immobiliers selon le type de contact."""
+    if criteria is None or criteria == {}:
+        return {}
+    if not isinstance(criteria, dict):
+        raise ValueError("Les critères immobiliers doivent être un objet JSON.")
+
+    def clean_number(key: str, *, integer: bool = True):
+        value = criteria.get(key)
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError(f"Le critère {key} doit être un nombre positif.")
+        try:
+            parsed = int(value) if integer else float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Le critère {key} doit être un nombre valide.") from None
+        if parsed < 0 or parsed > (30 if key.endswith("rooms") or key == "rooms" else 100000000):
+            raise ValueError(f"Le critère {key} est hors limites.")
+        return parsed
+
+    def clean_text(key: str, limit: int = 100) -> str:
+        value = criteria.get(key, "")
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError(f"Le critère {key} doit être du texte.")
+        return InputSanitizer.sanitize_text(value, limit)
+
+    if role == ContactRole.BUYER:
+        allowed = {"sectors", "property_types", "min_rooms", "max_rooms", "min_surface_m2", "max_surface_m2", "min_budget_euro", "max_budget_euro"}
+        if set(criteria) - allowed:
+            raise ValueError("Certains critères ne sont pas autorisés pour un acquéreur.")
+        sectors = criteria.get("sectors", [])
+        property_types = criteria.get("property_types", [])
+        if not isinstance(sectors, list) or not isinstance(property_types, list):
+            raise ValueError("Les secteurs et types de biens doivent être des listes.")
+        if len(sectors) > 20 or len(property_types) > 10:
+            raise ValueError("Trop de secteurs ou de types de biens.")
+        clean_sectors = list(dict.fromkeys(InputSanitizer.sanitize_text(str(v), 80) for v in sectors if str(v).strip()))
+        clean_types = list(dict.fromkeys(InputSanitizer.sanitize_text(str(v), 40).upper() for v in property_types if str(v).strip()))
+        valid_types = {"APPARTEMENT", "MAISON", "TERRAIN", "IMMEUBLE", "AUTRE"}
+        if any(value not in valid_types for value in clean_types):
+            raise ValueError("Un type de bien acquéreur est invalide.")
+        result = {
+            "sectors": clean_sectors,
+            "property_types": clean_types,
+            "min_rooms": clean_number("min_rooms"),
+            "max_rooms": clean_number("max_rooms"),
+            "min_surface_m2": clean_number("min_surface_m2", integer=False),
+            "max_surface_m2": clean_number("max_surface_m2", integer=False),
+            "min_budget_euro": clean_number("min_budget_euro"),
+            "max_budget_euro": clean_number("max_budget_euro"),
+        }
+        for low, high in (("min_rooms", "max_rooms"), ("min_surface_m2", "max_surface_m2"), ("min_budget_euro", "max_budget_euro")):
+            if result[low] is not None and result[high] is not None and result[low] > result[high]:
+                raise ValueError(f"{low} ne peut pas dépasser {high}.")
+        return {key: value for key, value in result.items() if value not in (None, [], "")}
+
+    if role == ContactRole.SELLER:
+        allowed = {"sector", "property_type", "rooms", "surface_m2", "asking_price_euro", "property_address"}
+        if set(criteria) - allowed:
+            raise ValueError("Certains critères ne sont pas autorisés pour un vendeur.")
+        result = {
+            "sector": clean_text("sector", 100),
+            "property_type": clean_text("property_type", 60),
+            "rooms": clean_number("rooms"),
+            "surface_m2": clean_number("surface_m2", integer=False),
+            "asking_price_euro": clean_number("asking_price_euro"),
+            "property_address": clean_text("property_address", 240),
+        }
+        return {key: value for key, value in result.items() if value not in (None, "", [])}
+
+    if criteria:
+        raise ValueError("Les critères immobiliers détaillés sont réservés aux acquéreurs et vendeurs.")
+    return {}
 
 
 class CrmService:
@@ -148,8 +229,10 @@ class CrmService:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        search_criteria: dict[str, Any] | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
+        normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -177,6 +260,7 @@ class CrmService:
             retention_until=ret,
             created_at=today,
             last_contact_at=today,
+            search_criteria=normalized_criteria,
         )
         self._contacts[contact.id] = contact
         return contact
@@ -347,6 +431,7 @@ class CrmService:
                 "budget_euro": contact.budget_euro,
                 "legal_basis": contact.legal_basis,
                 "retention_until": contact.retention_until,
+                "search_criteria": contact.search_criteria,
             },
             related_exchanges=exchanges,
             related_tasks=tasks,
