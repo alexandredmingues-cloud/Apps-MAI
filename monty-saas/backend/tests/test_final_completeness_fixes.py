@@ -59,13 +59,14 @@ class _FakePortfolioDbSession:
             "price_euro": 490000,
             "surface_m2": 75,
             "bedrooms": 2,
+            "rooms": 3,
             "dpe": "B",
             "mandate_type": "EXCLUSIF",
             "docs_ratio": 0.85,
             "created_at": "2026-11-25T10:00:00Z",
         }
         self.buyers: list[dict] = [
-            {"full_name": "Camille Laurent", "sector": "Lyon", "budget_max": 420000}
+            {"full_name": "Camille Laurent", "sector": "Lyon", "budget_max": 420000, "search_criteria": {"sectors": ["Lyon"], "property_types": ["APPARTEMENT"], "min_rooms": 2, "min_surface_m2": 70, "max_budget_euro": 420000}}
         ]
 
     async def execute(self, stmt, params=None):
@@ -255,6 +256,13 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
             country_code=CountryCode.FR,
             city="Lyon",
             budget_euro=420000,
+            search_criteria={
+                "sectors": ["Lyon"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 2,
+                "min_surface_m2": 70,
+                "max_budget_euro": 420000,
+            },
         )
         prop = portfolio.create_property(
             director,
