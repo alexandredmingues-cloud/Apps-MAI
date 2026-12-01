@@ -185,9 +185,10 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             self.director,
             full_name="Ancien Prospect Expiré",
             email="old@exemple.fr",
-            role=ContactRole.PROSPECT,
+            role=ContactRole.BUYER,
             country_code=CountryCode.FR,
             city="Nantes",
+            search_criteria={"sectors": ["Nantes"], "min_rooms": 2},
             retention_until=(date.today() - timedelta(days=5)).isoformat(),
         )
         self.crm.add_private_note(
@@ -236,6 +237,7 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         reloaded = [c for c in self.crm.list_contacts(self.director) if c.id == expired_contact.id][0]
         self.assertTrue(reloaded.is_anonymized)
         self.assertEqual(reloaded.email, "")
+        self.assertEqual(reloaded.search_criteria, {})
         self.assertEqual(self.crm.list_private_notes(self.director, contact_id=expired_contact.id), [])
 
 
