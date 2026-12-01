@@ -17,6 +17,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import load_settings  # noqa: E402
 from app.core.rbac import MontyRole, TenantContext  # noqa: E402
+from app.domain.crm_service import ContactRole  # noqa: E402
 from app.db.postgres_repositories import PostgresAuthRepository, PostgresCrmRepository  # noqa: E402
 from app.db.session import normalize_async_pg_url, tenant_db_session  # noqa: E402
 
