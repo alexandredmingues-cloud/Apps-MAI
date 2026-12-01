@@ -241,14 +241,15 @@ class PortfolioAndLeadsService:
                         property_type=prop.property_type,
                         surface=prop.surface,
                         bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
                         dpe=prop.dpe,
                     ),
                     BuyerMatchInput(
-                        budget_max=c.budget_euro,
-                        sectors=[c.city] if c.city else [prop.sector],
-                        property_type=prop.property_type,
-                        min_surface=max(10, prop.surface - 15),
-                        min_rooms=max(1, prop.bedrooms),
+                        budget_max=int(c.search_criteria.get("max_budget_euro") or c.budget_euro),
+                        sectors=c.search_criteria.get("sectors") or ([c.city] if c.city else []),
+                        property_type=(c.search_criteria.get("property_types") or [""])[0],
+                        min_surface=int(c.search_criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(c.search_criteria.get("min_rooms") or 0),
                         essential_criteria=[],
                     ),
                 )
@@ -281,6 +282,7 @@ class PortfolioAndLeadsService:
         price: int,
         surface: int,
         bedrooms: int = 2,
+        rooms: int = 3,
         dpe: str = "C",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
@@ -300,6 +302,7 @@ class PortfolioAndLeadsService:
             price=price,
             surface=surface,
             bedrooms=max(0, min(30, bedrooms)),
+            rooms=max(0, min(30, rooms)),
             dpe=(dpe.strip().upper()[:2] or "C"),
             mandate=mandate_norm,
             docs_ratio=max(0.0, min(1.0, float(docs_ratio))),
@@ -320,6 +323,7 @@ class PortfolioAndLeadsService:
         price: int | None = None,
         surface: int | None = None,
         bedrooms: int | None = None,
+        rooms: int | None = None,
         dpe: str | None = None,
         mandate: str | None = None,
         docs_ratio: float | None = None,
@@ -352,6 +356,8 @@ class PortfolioAndLeadsService:
             prop.surface = surface
         if bedrooms is not None:
             prop.bedrooms = max(0, min(30, bedrooms))
+        if rooms is not None:
+            prop.rooms = max(0, min(30, rooms))
         if dpe is not None and dpe.strip():
             prop.dpe = dpe.strip().upper()[:2]
         if mandate is not None and mandate.strip():
