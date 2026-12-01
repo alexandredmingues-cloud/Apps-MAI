@@ -318,6 +318,7 @@ class PropertyMatchInput:
     floor: str = ""
     latitude: float = 43.6108
     longitude: float = 3.8767
+    rooms: int = 1
 
 
 @dataclass(frozen=True)
@@ -402,12 +403,12 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         score -= 10
         alerts.append(f"Surface inférieure au critère ({prop.surface} m² vs {buyer.min_surface} m²).")
 
-    if prop.bedrooms >= buyer.min_rooms:
+    if prop.rooms >= buyer.min_rooms:
         score += 7
-        reasons.append(f"{prop.bedrooms} chambres disponibles (conforme aux {buyer.min_rooms} requises).")
+        reasons.append(f"{prop.rooms} pièces disponibles (conforme aux {buyer.min_rooms} requises).")
     else:
         score -= 12
-        alerts.append(f"Nombre de chambres insuffisant ({prop.bedrooms} vs {buyer.min_rooms} requises).")
+        alerts.append(f"Nombre de pièces insuffisant ({prop.rooms} vs {buyer.min_rooms} requises).")
 
     blob = f"{prop.exterior} {prop.parking} {prop.environment} {prop.transports} {prop.floor} DPE {prop.dpe}".lower()
     for crit in buyer.essential_criteria:
