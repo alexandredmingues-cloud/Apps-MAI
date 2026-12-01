@@ -1,0 +1,71 @@
+name: MON-AGENT Web CRM Validation
+
+on:
+  push:
+    branches:
+      - "agent/**"
+  pull_request:
+    branches:
+      - main
+      - develop
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - "monty-saas/backend/**"
+      - "monty-saas/frontend/**"
+      - ".github/workflows/web-crm-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: monty-saas/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: monty-saas/backend/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Compile, validate migration graph and run tests
+        env:
+          ENVIRONMENT: development
+          ENABLE_DEV_AUTH: "true"
+        run: |
+          python -m compileall -q app tests
+          alembic heads
+          python -m unittest discover -s tests -v
+
+  frontend:
+    name: Frontend lint, typecheck and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: monty-saas/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: monty-saas/frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Production build
+        env:
+          NODE_ENV: production
+        run: npm run build
