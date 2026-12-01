@@ -81,6 +81,24 @@ export function CrmCockpitPanel({
   const [newBudget, setNewBudget] = useState(350000);
   const [newRole, setNewRole] = useState<ContactRole>("BUYER");
   const [newCountry, setNewCountry] = useState<CountryCode>("FR");
+  const [buyerPropertyTypes, setBuyerPropertyTypes] = useState("Appartement, Maison");
+  const [buyerSectors, setBuyerSectors] = useState("");
+  const [buyerMinRooms, setBuyerMinRooms] = useState(0);
+  const [buyerMaxRooms, setBuyerMaxRooms] = useState(0);
+  const [buyerMinBedrooms, setBuyerMinBedrooms] = useState(0);
+  const [buyerMinSurface, setBuyerMinSurface] = useState(0);
+  const [buyerMaxSurface, setBuyerMaxSurface] = useState(0);
+  const [buyerFeatures, setBuyerFeatures] = useState("");
+  const [buyerMustHaves, setBuyerMustHaves] = useState("");
+  const [buyerNotes, setBuyerNotes] = useState("");
+  const [sellerPropertyType, setSellerPropertyType] = useState("Appartement");
+  const [sellerSector, setSellerSector] = useState("");
+  const [sellerRooms, setSellerRooms] = useState(0);
+  const [sellerBedrooms, setSellerBedrooms] = useState(0);
+  const [sellerSurface, setSellerSurface] = useState(0);
+  const [sellerAskingPrice, setSellerAskingPrice] = useState(0);
+  const [sellerMandate, setSellerMandate] = useState("");
+  const [sellerNotes, setSellerNotes] = useState("");
 
   // Relances automatiques & états UX
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
@@ -287,7 +305,29 @@ export function CrmCockpitPanel({
         role: newRole,
         country_code: newCountry,
         city: newCity,
-        budget_euro: newBudget,
+        budget_euro: newRole === "BUYER" ? newBudget : 0,
+        buyer_criteria: {
+          property_types: buyerPropertyTypes.split(",").map((v) => v.trim()).filter(Boolean),
+          sectors: buyerSectors.split(",").map((v) => v.trim()).filter(Boolean),
+          min_rooms: buyerMinRooms,
+          max_rooms: buyerMaxRooms,
+          min_bedrooms: buyerMinBedrooms,
+          min_surface_m2: buyerMinSurface,
+          max_surface_m2: buyerMaxSurface,
+          features: buyerFeatures.split(",").map((v) => v.trim()).filter(Boolean),
+          essential_criteria: buyerMustHaves.split(",").map((v) => v.trim()).filter(Boolean),
+          notes: buyerNotes.trim(),
+        },
+        seller_property: {
+          property_type: sellerPropertyType,
+          sector: sellerSector.trim(),
+          rooms: sellerRooms,
+          bedrooms: sellerBedrooms,
+          surface_m2: sellerSurface,
+          asking_price_euro: sellerAskingPrice,
+          mandate_type: sellerMandate,
+          notes: sellerNotes.trim(),
+        },
       });
       setContacts((prev) => [created, ...prev]);
       setSelectedContactId(created.id);
@@ -295,6 +335,10 @@ export function CrmCockpitPanel({
       setNewName("");
       setNewEmail("");
       setNewPhone("");
+      setBuyerSectors("");
+      setBuyerNotes("");
+      setSellerSector("");
+      setSellerNotes("");
       setShowCreateForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Échec d'enregistrement du contact CRM.");
@@ -620,6 +664,40 @@ export function CrmCockpitPanel({
                     className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
                   />
                 </div>
+                {newRole === "BUYER" && (
+                  <section className="rounded-lg border border-emeraldMid/30 bg-white p-3 space-y-2">
+                    <p className="font-bold text-emeraldDeep">Projet acquéreur — critères de recherche</p>
+                    <input value={buyerPropertyTypes} onChange={(e) => setBuyerPropertyTypes(e.target.value)} placeholder="Types de biens (Appartement, Maison...)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <input value={buyerSectors} onChange={(e) => setBuyerSectors(e.target.value)} placeholder="Secteurs / communes (séparés par des virgules)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                      <label className="space-y-1">Pièces min.<input type="number" min="0" max="30" value={buyerMinRooms} onChange={(e) => setBuyerMinRooms(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Pièces max.<input type="number" min="0" max="30" value={buyerMaxRooms} onChange={(e) => setBuyerMaxRooms(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Chambres min.<input type="number" min="0" max="30" value={buyerMinBedrooms} onChange={(e) => setBuyerMinBedrooms(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Surface min. (m²)<input type="number" min="0" max="10000" value={buyerMinSurface} onChange={(e) => setBuyerMinSurface(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Surface max. (m²)<input type="number" min="0" max="10000" value={buyerMaxSurface} onChange={(e) => setBuyerMaxSurface(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                    </div>
+                    <input value={buyerFeatures} onChange={(e) => setBuyerFeatures(e.target.value)} placeholder="Souhaits (terrasse, jardin, parking...)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <input value={buyerMustHaves} onChange={(e) => setBuyerMustHaves(e.target.value)} placeholder="Critères indispensables (séparés par des virgules)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <textarea value={buyerNotes} onChange={(e) => setBuyerNotes(e.target.value)} placeholder="Précisions sur le projet acquéreur" rows={2} className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                  </section>
+                )}
+                {newRole === "SELLER" && (
+                  <section className="rounded-lg border border-goldAntique/40 bg-white p-3 space-y-2">
+                    <p className="font-bold text-emeraldDeep">Bien du vendeur — caractéristiques</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input value={sellerPropertyType} onChange={(e) => setSellerPropertyType(e.target.value)} placeholder="Type de bien" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input value={sellerSector} onChange={(e) => setSellerSector(e.target.value)} placeholder="Adresse / secteur du bien" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <label className="space-y-1">Pièces<input type="number" min="0" max="30" value={sellerRooms} onChange={(e) => setSellerRooms(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Chambres<input type="number" min="0" max="30" value={sellerBedrooms} onChange={(e) => setSellerBedrooms(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Surface (m²)<input type="number" min="0" max="10000" value={sellerSurface} onChange={(e) => setSellerSurface(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                      <label className="space-y-1">Prix souhaité (€)<input type="number" min="0" value={sellerAskingPrice} onChange={(e) => setSellerAskingPrice(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-lg border border-borderSubtle px-2 py-1.5" /></label>
+                    </div>
+                    <select value={sellerMandate} onChange={(e) => setSellerMandate(e.target.value)} className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5">
+                      <option value="">Type de mandat (à définir)</option><option value="SIMPLE">Simple</option><option value="EXCLUSIF">Exclusif</option>
+                    </select>
+                    <textarea value={sellerNotes} onChange={(e) => setSellerNotes(e.target.value)} placeholder="Informations complémentaires sur le bien" rows={2} className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                  </section>
+                )}
                 <button type="submit" className="w-full py-2 rounded-lg bg-emeraldDeep text-goldChampagne font-bold">
                   Enregistrer le contact
                 </button>
@@ -690,6 +768,25 @@ export function CrmCockpitPanel({
                       Export Portabilité RGPD
                     </button>
                   </div>
+                  {(selectedContact.role === "BUYER" && selectedContact.buyer_criteria && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
+                      <p className="font-bold text-emerald-900">Critères de recherche acquéreur</p>
+                      <p>Types : {selectedContact.buyer_criteria.property_types.join(", ") || "Non renseigné"} • Secteurs : {selectedContact.buyer_criteria.sectors.join(", ") || "Non renseigné"}</p>
+                      <p>Pièces : {selectedContact.buyer_criteria.min_rooms || "—"} à {selectedContact.buyer_criteria.max_rooms || "—"} • Chambres min. : {selectedContact.buyer_criteria.min_bedrooms || "—"}</p>
+                      <p>Surface : {selectedContact.buyer_criteria.min_surface_m2 || "—"} à {selectedContact.buyer_criteria.max_surface_m2 || "—"} m²</p>
+                      <p>Souhaits : {selectedContact.buyer_criteria.features.join(", ") || "—"} • Indispensables : {selectedContact.buyer_criteria.essential_criteria.join(", ") || "—"}</p>
+                      {selectedContact.buyer_criteria.notes && <p>Notes : {selectedContact.buyer_criteria.notes}</p>}
+                    </div>
+                  ))}
+                  {(selectedContact.role === "SELLER" && selectedContact.seller_property && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1">
+                      <p className="font-bold text-amber-900">Bien du vendeur</p>
+                      <p>{selectedContact.seller_property.property_type || "Type non renseigné"} • {selectedContact.seller_property.sector || "Secteur non renseigné"}</p>
+                      <p>{selectedContact.seller_property.rooms || "—"} pièces • {selectedContact.seller_property.bedrooms || "—"} chambres • {selectedContact.seller_property.surface_m2 || "—"} m²</p>
+                      <p>Prix souhaité : {selectedContact.seller_property.asking_price_euro ? selectedContact.seller_property.asking_price_euro.toLocaleString("fr-FR")+" €" : "Non renseigné"} • Mandat : {selectedContact.seller_property.mandate_type || "À définir"}</p>
+                      {selectedContact.seller_property.notes && <p>Notes : {selectedContact.seller_property.notes}</p>}
+                    </div>
+                  ))}
                   <div className="flex flex-wrap gap-2 text-[11px]">
                     <span className="px-2.5 py-1 rounded-lg bg-ivoryWarm border border-borderSubtle">
                       Base légale : <strong>{selectedContact.legal_basis}</strong>
