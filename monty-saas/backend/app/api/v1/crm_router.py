@@ -200,6 +200,33 @@ async def create_crm_contact(
     return _contact_dto(c)
 
 
+class UpdateContactSearchCriteriaRequest(BaseModel):
+    search_criteria: dict[str, Any] = Field(default_factory=dict)
+
+
+@crm_router.patch("/contacts/{contact_id}/search-criteria")
+async def update_contact_search_criteria(
+    contact_id: str,
+    body: UpdateContactSearchCriteriaRequest,
+    ctx: TenantContext = Depends(require_permission(Permission.CRM_WRITE)),
+    sf=Depends(get_db_session_factory),
+) -> dict:
+    try:
+        if sf is not None:
+            contact = await PostgresCrmRepository(sf).update_contact_search_criteria(
+                ctx, contact_id=contact_id, search_criteria=body.search_criteria
+            )
+        else:
+            contact = _crm.update_contact_search_criteria(
+                ctx, contact_id=contact_id, search_criteria=body.search_criteria
+            )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _contact_dto(contact)
+
+
 class NoteRequest(BaseModel):
     content: str = Field(min_length=2, max_length=2000)
 
