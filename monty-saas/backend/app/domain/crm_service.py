@@ -243,6 +243,7 @@ class CrmService:
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
         normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
+        normalized_budget = int(normalized_criteria.get("max_budget_euro", budget_euro) or 0) if role == ContactRole.BUYER else max(0, int(budget_euro))
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -264,7 +265,7 @@ class CrmService:
             phone=safe_phone,
             role=role,
             city=safe_city,
-            budget_euro=max(0, int(budget_euro)),
+            budget_euro=normalized_budget,
             legal_basis=safe_basis,
             consent_granted=consent_granted,
             retention_until=ret,
