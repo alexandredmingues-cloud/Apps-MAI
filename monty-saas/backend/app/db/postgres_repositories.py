@@ -36,6 +36,7 @@ from app.domain.crm_service import (
     ExchangeChannel,
     FollowUpPriority,
     FollowUpTask,
+    normalize_contact_search_criteria,
 )
 _SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -535,6 +536,7 @@ class PostgresCrmRepository:
             pending_offer_days=int(row["pending_offer_days"] or 0),
             last_visit_days_ago=row["last_visit_days_ago"],
             is_anonymized=bool(row["is_anonymized"]),
+            search_criteria=dict(row["search_criteria"] or {}),
         )
 
     async def list_contacts(
@@ -565,7 +567,7 @@ class PostgresCrmRepository:
             SELECT id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                    contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                    rgpd_retention_until, created_at, last_contacted_at,
-                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
             FROM crm_contacts
             WHERE {' AND '.join(clauses)}
             ORDER BY COALESCE(last_contacted_at, created_at) DESC
@@ -588,8 +590,10 @@ class PostgresCrmRepository:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        search_criteria: dict | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
+        normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -609,17 +613,17 @@ class PostgresCrmRepository:
                           agency_id, created_by_user_id, assigned_to_user_id, country_code,
                           full_name, email, phone, phone_normalized_last9, contact_type,
                           sector, budget_max, rgpd_consent_granted, rgpd_consent_date,
-                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at
+                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at, search_criteria
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), CAST(:uid AS uuid), :country_code,
                           :full_name, :email, :phone, :phone_last9, :contact_type,
                           :sector, :budget_max, :consent, CURRENT_DATE,
-                          :legal_basis, :ret_until, now()
+                          :legal_basis, :ret_until, now(), CAST(:search_criteria AS jsonb)
                         )
                         RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                                   contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                                   rgpd_retention_until, created_at, last_contacted_at,
-                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
                         """
                     ),
                     {
@@ -636,6 +640,7 @@ class PostgresCrmRepository:
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
+                        "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
                     },
                 )
             ).mappings().one()
@@ -991,7 +996,7 @@ class PostgresCrmRepository:
                         SELECT id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                                contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                                rgpd_retention_until, created_at, last_contacted_at,
-                               has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                               has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
                         FROM crm_contacts
                         WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         """
@@ -1052,6 +1057,7 @@ class PostgresCrmRepository:
                     "budget_euro": contact.budget_euro,
                     "legal_basis": contact.legal_basis,
                     "retention_until": contact.retention_until,
+                    "search_criteria": contact.search_criteria,
                 },
                 related_exchanges=[dict(e) for e in exchanges],
                 related_tasks=[dict(t) for t in tasks],
