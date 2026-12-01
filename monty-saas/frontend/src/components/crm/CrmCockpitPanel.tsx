@@ -83,8 +83,8 @@ export function CrmCockpitPanel({
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
-  const [newCity, setNewCity] = useState("Lyon");
-  const [newBudget, setNewBudget] = useState(350000);
+  const [newCity, setNewCity] = useState("");
+  const [newBudget, setNewBudget] = useState(0);
   const [newRole, setNewRole] = useState<ContactRole>("BUYER");
   const [newCountry, setNewCountry] = useState<CountryCode>("FR");
   const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "" });
