@@ -87,8 +87,11 @@ export function CrmCockpitPanel({
   const [newBudget, setNewBudget] = useState(0);
   const [newRole, setNewRole] = useState<ContactRole>("BUYER");
   const [newCountry, setNewCountry] = useState<CountryCode>("FR");
-  const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "" });
+  const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "", maxBudget: "" });
   const [sellerCriteria, setSellerCriteria] = useState({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
+  const [editingCriteriaContactId, setEditingCriteriaContactId] = useState<string | null>(null);
+  const [criteriaSaveError, setCriteriaSaveError] = useState<string | null>(null);
+  const [isSavingCriteria, setIsSavingCriteria] = useState(false);
 
   // Relances automatiques & états UX
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
@@ -327,11 +330,70 @@ export function CrmCockpitPanel({
       setNewBudget(0);
       setNewRole("BUYER");
       setNewCountry("FR");
-      setBuyerCriteria({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "" });
+      setBuyerCriteria({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "", maxBudget: "" });
       setSellerCriteria({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
       setShowCreateForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Échec d'enregistrement du contact CRM.");
+    }
+  }
+
+  function beginEditContactCriteria(contact: CrmContact) {
+    const criteria = contact.search_criteria ?? {};
+    setCriteriaSaveError(null);
+    setEditingCriteriaContactId(contact.id);
+    if (contact.role === "BUYER") {
+      setBuyerCriteria({
+        sectors: (criteria.sectors ?? []).join(", "),
+        propertyTypes: (criteria.property_types ?? ["APPARTEMENT"]).join(", "),
+        minRooms: criteria.min_rooms?.toString() ?? "",
+        maxRooms: criteria.max_rooms?.toString() ?? "",
+        minSurface: criteria.min_surface_m2?.toString() ?? "",
+        maxSurface: criteria.max_surface_m2?.toString() ?? "",
+        maxBudget: (criteria.max_budget_euro ?? contact.budget_euro ?? 0).toString(),
+      });
+    } else if (contact.role === "SELLER") {
+      setSellerCriteria({
+        sector: criteria.sector ?? "",
+        propertyType: criteria.property_type ?? "APPARTEMENT",
+        rooms: criteria.rooms?.toString() ?? "",
+        surface: criteria.surface_m2?.toString() ?? "",
+        askingPrice: criteria.asking_price_euro?.toString() ?? "",
+        address: criteria.property_address ?? "",
+      });
+    }
+  }
+
+  async function handleSaveContactCriteria(contact: CrmContact) {
+    setCriteriaSaveError(null);
+    setIsSavingCriteria(true);
+    try {
+      const searchCriteria = contact.role === "BUYER"
+        ? {
+            sectors: buyerCriteria.sectors.split(",").map((value) => value.trim()).filter(Boolean),
+            property_types: buyerCriteria.propertyTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean),
+            min_rooms: optionalNumber(buyerCriteria.minRooms),
+            max_rooms: optionalNumber(buyerCriteria.maxRooms),
+            min_surface_m2: optionalNumber(buyerCriteria.minSurface),
+            max_surface_m2: optionalNumber(buyerCriteria.maxSurface),
+            max_budget_euro: optionalNumber(buyerCriteria.maxBudget),
+          }
+        : {
+            sector: sellerCriteria.sector.trim(),
+            property_type: sellerCriteria.propertyType,
+            rooms: optionalNumber(sellerCriteria.rooms),
+            surface_m2: optionalNumber(sellerCriteria.surface),
+            asking_price_euro: optionalNumber(sellerCriteria.askingPrice),
+            property_address: sellerCriteria.address.trim(),
+          };
+      const updated = await montyApi.updateCrmContactSearchCriteria(contact.id, searchCriteria);
+      setContacts((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+      setEditingCriteriaContactId(null);
+      setStatusMessage("Critères immobiliers mis à jour et enregistrés.");
+    } catch (err) {
+      setCriteriaSaveError(err instanceof Error ? err.message : "Impossible d'enregistrer les critères.");
+    } finally {
+      setIsSavingCriteria(false);
     }
   }
 
@@ -762,25 +824,50 @@ export function CrmCockpitPanel({
                       Conservation max : <strong>{selectedContact.retention_until}</strong>
                     </span>
                   </div>
-                  {selectedContact.search_criteria && Object.keys(selectedContact.search_criteria).length > 0 && (
-                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1 text-xs">
-                      <p className="font-bold text-emerald-900">Critères immobiliers enregistrés</p>
-                      {selectedContact.role === "BUYER" ? (
-                        <p className="text-emerald-950">
-                          Secteurs : {(selectedContact.search_criteria.sectors ?? []).join(", ") || "Non précisés"} ·
-                          Types : {(selectedContact.search_criteria.property_types ?? []).join(", ") || "Non précisés"} ·
-                          Pièces : {selectedContact.search_criteria.min_rooms ?? "—"} à {selectedContact.search_criteria.max_rooms ?? "—"} ·
-                          Surface : {selectedContact.search_criteria.min_surface_m2 ?? "—"} à {selectedContact.search_criteria.max_surface_m2 ?? "—"} m² ·
-                          Budget max. : {(selectedContact.search_criteria.max_budget_euro ?? selectedContact.budget_euro).toLocaleString("fr-FR")} €
-                        </p>
+                  {["BUYER", "SELLER"].includes(selectedContact.role) && (
+                    <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-emerald-900">Critères immobiliers</p>
+                        {editingCriteriaContactId !== selectedContact.id ? (
+                          <button type="button" onClick={() => beginEditContactCriteria(selectedContact)} className="rounded-lg border border-emerald-700 px-3 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-50">
+                            Modifier les critères
+                          </button>
+                        ) : (
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => setEditingCriteriaContactId(null)} className="rounded-lg border border-slate-300 px-3 py-1.5">Annuler</button>
+                            <button type="button" disabled={isSavingCriteria} onClick={() => handleSaveContactCriteria(selectedContact)} className="rounded-lg bg-emerald-800 px-3 py-1.5 font-semibold text-white disabled:opacity-50">
+                              {isSavingCriteria ? "Enregistrement…" : "Enregistrer"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {criteriaSaveError && <p role="alert" className="text-red-700">{criteriaSaveError}</p>}
+                      {editingCriteriaContactId === selectedContact.id ? (
+                        selectedContact.role === "BUYER" ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label>Secteurs (séparés par virgule)<input value={buyerCriteria.sectors} onChange={(e) => setBuyerCriteria((v) => ({ ...v, sectors: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Types de biens<input value={buyerCriteria.propertyTypes} onChange={(e) => setBuyerCriteria((v) => ({ ...v, propertyTypes: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Pièces minimum<input type="number" min="0" step="1" value={buyerCriteria.minRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minRooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Pièces maximum<input type="number" min="0" step="1" value={buyerCriteria.maxRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxRooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface minimum (m²)<input type="number" min="0" step="0.5" value={buyerCriteria.minSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minSurface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface maximum (m²)<input type="number" min="0" step="0.5" value={buyerCriteria.maxSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxSurface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Budget maximum (€)<input type="number" min="0" step="1000" value={buyerCriteria.maxBudget} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxBudget: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label>Secteur<input value={sellerCriteria.sector} onChange={(e) => setSellerCriteria((v) => ({ ...v, sector: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Type de bien<input value={sellerCriteria.propertyType} onChange={(e) => setSellerCriteria((v) => ({ ...v, propertyType: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Nombre de pièces<input type="number" min="0" step="1" value={sellerCriteria.rooms} onChange={(e) => setSellerCriteria((v) => ({ ...v, rooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface (m²)<input type="number" min="0" step="0.5" value={sellerCriteria.surface} onChange={(e) => setSellerCriteria((v) => ({ ...v, surface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Prix souhaité (€)<input type="number" min="0" step="1000" value={sellerCriteria.askingPrice} onChange={(e) => setSellerCriteria((v) => ({ ...v, askingPrice: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Adresse du bien<input value={sellerCriteria.address} onChange={(e) => setSellerCriteria((v) => ({ ...v, address: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                          </div>
+                        )
                       ) : (
                         <p className="text-emerald-950">
-                          Bien : {selectedContact.search_criteria.property_type || "Non précisé"} ·
-                          Secteur : {selectedContact.search_criteria.sector || "Non précisé"} ·
-                          {selectedContact.search_criteria.rooms ?? "—"} pièces ·
-                          {selectedContact.search_criteria.surface_m2 ?? "—"} m² ·
-                          Prix souhaité : {selectedContact.search_criteria.asking_price_euro?.toLocaleString("fr-FR") ?? "—"} € ·
-                          Adresse : {selectedContact.search_criteria.property_address || "Non précisée"}
+                          {selectedContact.role === "BUYER"
+                            ? `Secteurs : ${(selectedContact.search_criteria?.sectors ?? []).join(", ") || "Non précisés"} · Types : ${(selectedContact.search_criteria?.property_types ?? []).join(", ") || "Non précisés"} · Pièces : ${selectedContact.search_criteria?.min_rooms ?? "—"} à ${selectedContact.search_criteria?.max_rooms ?? "—"} · Surface : ${selectedContact.search_criteria?.min_surface_m2 ?? "—"} à ${selectedContact.search_criteria?.max_surface_m2 ?? "—"} m² · Budget max. : ${(selectedContact.search_criteria?.max_budget_euro ?? selectedContact.budget_euro).toLocaleString("fr-FR")} €`
+                            : `Bien : ${selectedContact.search_criteria?.property_type || "Non précisé"} · Secteur : ${selectedContact.search_criteria?.sector || "Non précisé"} · ${selectedContact.search_criteria?.rooms ?? "—"} pièces · ${selectedContact.search_criteria?.surface_m2 ?? "—"} m² · Prix souhaité : ${selectedContact.search_criteria?.asking_price_euro?.toLocaleString("fr-FR") ?? "—"} € · Adresse : ${selectedContact.search_criteria?.property_address || "Non précisée"}`}
                         </p>
                       )}
                     </div>
