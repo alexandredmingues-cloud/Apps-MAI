@@ -376,12 +376,14 @@ class PostgresPortfolioLeadsRepository:
                             docs_ratio = COALESCE(:docs_ratio, docs_ratio),
                             updated_at = now()
                         WHERE id = CAST(:pid AS uuid)
+                          AND agency_id = CAST(:agency_id AS uuid)
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
                                   surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         """
                     ),
                     {
                         "pid": property_id,
+                        "agency_id": ctx.agency_id,
                         "title": clean_title,
                         "sector": clean_sector,
                         "kind": clean_type,
