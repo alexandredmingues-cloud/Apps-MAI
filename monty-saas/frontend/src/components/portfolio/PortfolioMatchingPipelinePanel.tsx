@@ -56,11 +56,11 @@ export function PortfolioMatchingPipelinePanel({
   // Création nouveau bien
   const [showAddProperty, setShowAddProperty] = useState(false);
   const [newPropTitle, setNewPropTitle] = useState("");
-  const [newPropSector, setNewPropSector] = useState("Lyon 6e");
+  const [newPropSector, setNewPropSector] = useState("");
   const [newPropKind, setNewPropKind] = useState("Appartement");
-  const [newPropPrice, setNewPropPrice] = useState(395000);
-  const [newPropSurface, setNewPropSurface] = useState(74);
-  const [newPropBedrooms, setNewPropBedrooms] = useState(2);
+  const [newPropPrice, setNewPropPrice] = useState(0);
+  const [newPropSurface, setNewPropSurface] = useState(0);
+  const [newPropBedrooms, setNewPropBedrooms] = useState(0);
   const [newPropRooms, setNewPropRooms] = useState(3);
   const [newPropDpe, setNewPropDpe] = useState("C");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
@@ -460,14 +460,14 @@ export function PortfolioMatchingPipelinePanel({
             </select>
             <input
               type="number"
-              value={newPropPrice}
+              value={newPropPrice || ""}
               onChange={(e) => setNewPropPrice(Number(e.target.value) || 0)}
               placeholder="Prix (€)"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
             />
             <input
               type="number"
-              value={newPropSurface}
+              value={newPropSurface || ""}
               onChange={(e) => setNewPropSurface(Number(e.target.value) || 0)}
               placeholder="Surface (m²)"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
@@ -485,7 +485,7 @@ export function PortfolioMatchingPipelinePanel({
               type="number"
               min={0}
               max={20}
-              value={newPropBedrooms}
+              value={newPropBedrooms || ""}
               onChange={(e) => setNewPropBedrooms(Number(e.target.value) || 0)}
               placeholder="Chambres"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
