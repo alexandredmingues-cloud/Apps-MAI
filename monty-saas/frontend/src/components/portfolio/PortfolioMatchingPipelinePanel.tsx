@@ -258,10 +258,11 @@ export function PortfolioMatchingPipelinePanel({
         buyer_budget_max: budgetMax,
         buyer_sectors: criteria.sectors?.length ? criteria.sectors : [],
         buyer_property_type: criteria.property_types?.[0] ?? "",
+        buyer_property_types: criteria.property_types ?? [],
         buyer_min_surface: criteria.min_surface_m2 ?? 0,
-        // Le schéma des biens ne stocke actuellement que bedrooms, pas le nombre total de pièces.
-        // Ne pas comparer min_rooms à bedrooms : ce serait un faux matching.
+        buyer_max_surface: criteria.max_surface_m2,
         buyer_min_rooms: criteria.min_rooms ?? 0,
+        buyer_max_rooms: criteria.max_rooms,
         buyer_essential_criteria: [],
       });
       setMatchResult(res);
