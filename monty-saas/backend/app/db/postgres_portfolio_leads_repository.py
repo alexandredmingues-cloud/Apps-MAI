@@ -89,6 +89,7 @@ class PostgresPortfolioLeadsRepository:
             price=int(row["price_euro"]),
             surface=int(row["surface_m2"]),
             bedrooms=int(row["bedrooms"] or 0),
+            rooms=int(row.get("rooms") or 0),
             dpe=str(row["dpe"] or "C"),
             mandate=mandate,
             docs_ratio=float(row["docs_ratio"] if row.get("docs_ratio") is not None else 0.70),
@@ -170,7 +171,7 @@ class PostgresPortfolioLeadsRepository:
                     self._text(
                         """
                         SELECT id, agency_id, title, sector, property_type, price_euro,
-                               surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                               surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         FROM properties
                         ORDER BY created_at DESC
                         LIMIT 200
@@ -208,11 +209,11 @@ class PostgresPortfolioLeadsRepository:
                         """
                         INSERT INTO properties (
                           agency_id, assigned_agent_id, title, sector, property_type,
-                          price_euro, surface_m2, bedrooms, dpe, mandate_type, docs_ratio,
+                          price_euro, surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio,
                           publisher_type, publication_status
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), :title, :sector, :kind,
-                          :price, :surface, :bedrooms, :dpe, :mandate, :docs_ratio,
+                          :price, :surface, :rooms, :bedrooms, :dpe, :mandate, :docs_ratio,
                           'AGENCE', 'BROUILLON'
                         )
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
@@ -228,6 +229,7 @@ class PostgresPortfolioLeadsRepository:
                         "price": price,
                         "surface": surface,
                         "bedrooms": max(0, min(30, bedrooms)),
+                        "rooms": max(0, min(30, rooms)),
                         "dpe": (dpe.strip().upper()[:2] or "C"),
                         "mandate": mandate_norm,
                         "docs_ratio": ratio_clamped,
@@ -312,6 +314,7 @@ class PostgresPortfolioLeadsRepository:
             raise ValueError("Surface minimale 5 m².")
         clean_type = InputSanitizer.sanitize_text(property_type, 60) if property_type is not None else None
         clean_bedrooms = max(0, min(30, bedrooms)) if bedrooms is not None else None
+        clean_rooms = max(0, min(30, rooms)) if rooms is not None else None
         clean_dpe = (dpe.strip().upper()[:2] or None) if dpe is not None else None
         clean_mandate = (
             ("EXCLUSIF" if mandate.strip().upper().startswith("EXCLU") else "SIMPLE")
@@ -332,6 +335,7 @@ class PostgresPortfolioLeadsRepository:
                             price_euro = COALESCE(:price, price_euro),
                             surface_m2 = COALESCE(:surface, surface_m2),
                             bedrooms = COALESCE(:bedrooms, bedrooms),
+                            rooms = COALESCE(:rooms, rooms),
                             dpe = COALESCE(:dpe, dpe),
                             mandate_type = COALESCE(:mandate, mandate_type),
                             docs_ratio = COALESCE(:docs_ratio, docs_ratio),
@@ -349,6 +353,7 @@ class PostgresPortfolioLeadsRepository:
                         "price": price,
                         "surface": surface,
                         "bedrooms": clean_bedrooms,
+                        "rooms": clean_rooms,
                         "dpe": clean_dpe,
                         "mandate": clean_mandate,
                         "docs_ratio": clean_ratio,
