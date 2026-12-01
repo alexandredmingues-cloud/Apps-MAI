@@ -420,6 +420,12 @@ export const montyApi = {
       body: JSON.stringify(payload),
     }),
 
+  updateCrmContactSearchCriteria: (contactId: string, search_criteria: CrmSearchCriteria) =>
+    requestJson<CrmContact>(`/api/v1/crm/contacts/${contactId}/search-criteria`, {
+      method: "PATCH",
+      body: JSON.stringify({ search_criteria }),
+    }),
+
   getPrivateNotes: (contactId: string) =>
     requestJson<{ notes: AdvisorPrivateNote[] }>(`/api/v1/crm/contacts/${contactId}/private-notes`),
 
