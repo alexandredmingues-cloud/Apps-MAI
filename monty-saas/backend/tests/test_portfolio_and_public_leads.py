@@ -244,6 +244,34 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
         self.assertTrue(any("4 pièces disponibles" in item for item in result.matched_criteria))
         self.assertFalse(any("Nombre de pièces insuffisant" in item for item in result.incompatible_criteria))
 
+    def test_matching_applies_max_rooms_surface_and_property_types(self) -> None:
+        result = compute_compatibility(
+            PropertyMatchInput(
+                price=250000,
+                estimated_works=0,
+                sector="Croix d'Argent",
+                property_type="Maison",
+                surface=120,
+                bedrooms=2,
+                rooms=5,
+                dpe="C",
+            ),
+            BuyerMatchInput(
+                budget_max=300000,
+                sectors=["Croix d'Argent"],
+                property_type="",
+                min_surface=60,
+                min_rooms=2,
+                essential_criteria=[],
+                max_surface=100,
+                max_rooms=4,
+                property_types=["APPARTEMENT"],
+            ),
+        )
+        self.assertTrue(any("Type de bien incompatible" in item for item in result.incompatible_criteria))
+        self.assertTrue(any("Surface supérieure au maximum" in item for item in result.incompatible_criteria))
+        self.assertTrue(any("Nombre de pièces supérieur au maximum" in item for item in result.incompatible_criteria))
+
     def test_migration_0008_enforces_rls_and_rgpd_consent(self) -> None:
         sql_path = BACKEND_DIR / "alembic" / "versions" / "0008_portfolio_pipeline_and_public_leads.sql"
         sql = sql_path.read_text(encoding="utf-8")
