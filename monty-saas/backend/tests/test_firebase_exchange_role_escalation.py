@@ -161,8 +161,9 @@ class FirebaseTokenVerificationTests(unittest.TestCase):
             self._verify(claims)
 
     def test_expired_token_is_rejected(self) -> None:
+        now = int(time.time())
         with self.assertRaises(ValueError):
-            self._verify(_claims(exp=str(int(time.time()) - 60)))
+            self._verify(_claims(iat=str(now - 3600), exp=str(now - 60)))
 
     def test_missing_exp_is_rejected(self) -> None:
         claims = _claims()
