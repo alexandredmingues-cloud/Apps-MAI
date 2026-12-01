@@ -95,6 +95,24 @@ class PostgresTenantFilterTest(unittest.IsolatedAsyncioTestCase):
         update_section = source.split("async def update_property(", 1)[1].split("# --- VISITES ---", 1)[0]
         self.assertIn("AND agency_id = CAST(:agency_id AS uuid)", update_section)
 
+    def test_portfolio_and_lead_queries_have_explicit_agency_filters(self) -> None:
+        source = (BACKEND_DIR / "app" / "db" / "postgres_portfolio_leads_repository.py").read_text(encoding="utf-8")
+        methods = [
+            ("list_properties", "WHERE agency_id = CAST(:aid AS uuid)"),
+            ("list_visits", "WHERE v.agency_id = CAST(:aid AS uuid)"),
+            ("create_visit", "AND agency_id = CAST(:aid AS uuid)"),
+            ("update_visit_status", "AND agency_id = CAST(:aid AS uuid)"),
+            ("list_transactions", "WHERE o.agency_id = CAST(:aid AS uuid)"),
+            ("create_transaction", "AND agency_id = CAST(:aid AS uuid)"),
+            ("update_transaction_stage", "AND agency_id = CAST(:aid AS uuid)"),
+            ("list_public_leads", "agency_id = CAST(:aid AS uuid)"),
+            ("update_public_lead_status", "AND agency_id = CAST(:aid AS uuid)"),
+        ]
+        for method_name, required_filter in methods:
+            with self.subTest(method=method_name):
+                section = source.split(f"async def {method_name}(", 1)[1].split("\n    async def ", 1)[0]
+                self.assertIn(required_filter, section)
+
     async def test_private_notes_require_contact_in_tenant(self) -> None:
         with self.assertRaises(PermissionError):
             await self.repo.list_private_notes(
