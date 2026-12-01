@@ -52,6 +52,7 @@ class PortfolioProperty:
     mandate: str
     docs_ratio: float
     created_at: str
+    rooms: int = 1
 
 
 @dataclass
