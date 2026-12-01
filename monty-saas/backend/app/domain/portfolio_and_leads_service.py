@@ -231,6 +231,8 @@ class PortfolioAndLeadsService:
             )
 
             for c in self._crm.list_contacts(ctx, role=ContactRole.BUYER):
+                if not c.search_criteria:
+                    continue
                 buyer_budget = int(c.search_criteria.get("max_budget_euro") or c.budget_euro)
                 if buyer_budget <= 0:
                     continue
