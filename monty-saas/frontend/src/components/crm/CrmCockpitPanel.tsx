@@ -664,13 +664,16 @@ export function CrmCockpitPanel({
                     placeholder="Ville"
                     className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
                   />
-                  <input
-                    type="number"
-                    value={newBudget}
-                    onChange={(e) => setNewBudget(Number(e.target.value) || 0)}
-                    placeholder="Budget €"
-                    className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
-                  />
+                  {newRole === "BUYER" && (
+                    <input
+                      type="number"
+                      min="0"
+                      value={newBudget}
+                      onChange={(e) => setNewBudget(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="Budget acquéreur (€)"
+                      className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
+                    />
+                  )}
                 </div>
                 {newRole === "BUYER" && (
                   <section className="rounded-lg border border-emeraldMid/30 bg-white p-3 space-y-2">
