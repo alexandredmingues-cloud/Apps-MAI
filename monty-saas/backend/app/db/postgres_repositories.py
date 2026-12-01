@@ -597,6 +597,7 @@ class PostgresCrmRepository:
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
         normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
+        normalized_budget = int(normalized_criteria.get("max_budget_euro", budget_euro) or 0) if role == ContactRole.BUYER else max(0, int(budget_euro))
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -639,7 +640,7 @@ class PostgresCrmRepository:
                         "phone_last9": _normalize_phone_last9(safe_phone),
                         "contact_type": role.value,
                         "sector": safe_city,
-                        "budget_max": max(0, int(budget_euro)),
+                        "budget_max": normalized_budget,
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
