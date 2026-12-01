@@ -366,7 +366,7 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
 
     sector_prefix = prop.sector.split(" ")[0].lower()
-    match_sector = any(sector_prefix in s.lower() for s in buyer.sectors)
+    match_sector = not buyer.sectors or any(sector_prefix in s.lower() for s in buyer.sectors)
     if buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (buyer.search_center_lat != 0.0 or buyer.search_center_lon != 0.0):
         commute = evaluate_property_access(
             origin_lat=buyer.search_center_lat,
