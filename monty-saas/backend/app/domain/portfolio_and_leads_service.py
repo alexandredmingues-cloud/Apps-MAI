@@ -231,7 +231,8 @@ class PortfolioAndLeadsService:
             )
 
             for c in self._crm.list_contacts(ctx, role=ContactRole.BUYER):
-                if c.budget_euro <= 0:
+                buyer_budget = int(c.search_criteria.get("max_budget_euro") or c.budget_euro)
+                if buyer_budget <= 0:
                     continue
                 score_res = compute_compatibility(
                     PropertyMatchInput(
@@ -245,7 +246,7 @@ class PortfolioAndLeadsService:
                         dpe=prop.dpe,
                     ),
                     BuyerMatchInput(
-                        budget_max=int(c.search_criteria.get("max_budget_euro") or c.budget_euro),
+                        budget_max=buyer_budget,
                         sectors=c.search_criteria.get("sectors") or ([c.city] if c.city else []),
                         property_type=(c.search_criteria.get("property_types") or [""])[0],
                         min_surface=int(c.search_criteria.get("min_surface_m2") or 0),
