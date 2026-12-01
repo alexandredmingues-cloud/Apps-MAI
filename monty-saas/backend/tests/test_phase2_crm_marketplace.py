@@ -104,6 +104,38 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         self.assertEqual(contact.search_criteria["sector"], "Croix d'Argent")
         self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
 
+    def test_contact_search_criteria_can_be_updated_and_remain_tenant_scoped(self) -> None:
+        contact = self.crm.update_contact_search_criteria(
+            self.director,
+            contact_id=self.contact.id,
+            search_criteria={
+                "sectors": ["Montpellier", "Croix d'Argent"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "max_rooms": 4,
+                "min_surface_m2": 65,
+                "max_budget_euro": 320000,
+            },
+        )
+        self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
+        self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(
+            self.crm.list_contacts(self.director)[0].search_criteria["max_budget_euro"],
+            320000,
+        )
+        with self.assertRaises(PermissionError):
+            self.crm.update_contact_search_criteria(
+                self.other_agency,
+                contact_id=self.contact.id,
+                search_criteria={"sectors": ["Paris"]},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.update_contact_search_criteria(
+                self.director,
+                contact_id=self.contact.id,
+                search_criteria={"min_rooms": 5, "max_rooms": 2},
+            )
+
     def test_search_criteria_reject_wrong_role_and_invalid_ranges(self) -> None:
         with self.assertRaises(ValueError):
             self.crm.create_contact(
