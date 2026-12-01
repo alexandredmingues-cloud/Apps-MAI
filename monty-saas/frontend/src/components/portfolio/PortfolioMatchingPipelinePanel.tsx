@@ -62,7 +62,7 @@ export function PortfolioMatchingPipelinePanel({
   const [newPropSurface, setNewPropSurface] = useState(0);
   const [newPropBedrooms, setNewPropBedrooms] = useState(0);
   const [newPropRooms, setNewPropRooms] = useState(3);
-  const [newPropDpe, setNewPropDpe] = useState("C");
+  const [newPropDpe, setNewPropDpe] = useState("NC");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
 
   // DVF V2, Monty Price Index & Délai de vente
@@ -496,6 +496,7 @@ export function PortfolioMatchingPipelinePanel({
                 onChange={(e) => setNewPropDpe(e.target.value)}
                 className="w-20 rounded-xl border border-borderSubtle bg-ivoryWarm px-2 py-2"
               >
+                <option value="NC">DPE non communiqué</option>
                 {["A", "B", "C", "D", "E", "F", "G"].map((d) => (
                   <option key={d} value={d}>
                     DPE {d}
