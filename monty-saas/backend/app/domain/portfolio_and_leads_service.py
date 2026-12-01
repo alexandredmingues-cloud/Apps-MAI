@@ -251,10 +251,10 @@ class PortfolioAndLeadsService:
                         budget_max=buyer_budget,
                         sectors=c.search_criteria.get("sectors") or ([c.city] if c.city else []),
                         property_type=(c.search_criteria.get("property_types") or [""])[0],
-                        min_surface=int(c.search_criteria.get("min_surface_m2") or 0),
+                        min_surface=float(c.search_criteria.get("min_surface_m2") or 0),
                         min_rooms=int(c.search_criteria.get("min_rooms") or 0),
                         essential_criteria=[],
-                        max_surface=c.search_criteria.get("max_surface_m2"),
+                        max_surface=float(c.search_criteria["max_surface_m2"]) if c.search_criteria.get("max_surface_m2") is not None else None,
                         max_rooms=c.search_criteria.get("max_rooms"),
                         property_types=c.search_criteria.get("property_types"),
                     ),
@@ -308,7 +308,7 @@ class PortfolioAndLeadsService:
             price=price,
             surface=surface,
             bedrooms=max(0, min(30, bedrooms)),
-            rooms=max(0, min(30, rooms)),
+            rooms=max(1, min(30, rooms)),
             dpe=(dpe.strip().upper()[:2] or "C"),
             mandate=mandate_norm,
             docs_ratio=max(0.0, min(1.0, float(docs_ratio))),
@@ -363,7 +363,7 @@ class PortfolioAndLeadsService:
         if bedrooms is not None:
             prop.bedrooms = max(0, min(30, bedrooms))
         if rooms is not None:
-            prop.rooms = max(0, min(30, rooms))
+            prop.rooms = max(1, min(30, rooms))
         if dpe is not None and dpe.strip():
             prop.dpe = dpe.strip().upper()[:2]
         if mandate is not None and mandate.strip():
