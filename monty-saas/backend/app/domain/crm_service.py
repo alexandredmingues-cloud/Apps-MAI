@@ -61,6 +61,8 @@ class CrmContact:
     pending_offer_days: int = 0
     last_visit_days_ago: int | None = None
     is_anonymized: bool = False
+    buyer_criteria: dict[str, object] = field(default_factory=dict)
+    seller_property: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -148,6 +150,8 @@ class CrmService:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        buyer_criteria: dict[str, object] | None = None,
+        seller_property: dict[str, object] | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
         pack = get_country_pack(country_code)
@@ -177,6 +181,8 @@ class CrmService:
             retention_until=ret,
             created_at=today,
             last_contact_at=today,
+            buyer_criteria=dict(buyer_criteria or {}),
+            seller_property=dict(seller_property or {}),
         )
         self._contacts[contact.id] = contact
         return contact
