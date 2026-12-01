@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+import math
 from typing import Any
 import uuid
 
@@ -116,12 +117,16 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
         if isinstance(value, bool):
             raise ValueError(f"Le critère {key} doit être un nombre positif.")
         try:
-            parsed = int(value) if integer else float(value)
+            numeric = float(value)
         except (TypeError, ValueError):
             raise ValueError(f"Le critère {key} doit être un nombre valide.") from None
-        if parsed < 0 or parsed > (30 if key.endswith("rooms") or key == "rooms" else 100000000):
+        if not math.isfinite(numeric):
+            raise ValueError(f"Le critère {key} doit être un nombre fini.")
+        if numeric < 0 or numeric > (30 if key.endswith("rooms") or key == "rooms" else 100000000):
             raise ValueError(f"Le critère {key} est hors limites.")
-        return parsed
+        if integer and not numeric.is_integer():
+            raise ValueError(f"Le critère {key} doit être un nombre entier.")
+        return int(numeric) if integer else numeric
 
     def clean_text(key: str, limit: int = 100) -> str:
         value = criteria.get(key, "")
@@ -139,6 +144,8 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
         property_types = criteria.get("property_types", [])
         if not isinstance(sectors, list) or not isinstance(property_types, list):
             raise ValueError("Les secteurs et types de biens doivent être des listes.")
+        if any(not isinstance(value, str) for value in sectors + property_types):
+            raise ValueError("Chaque secteur et type de bien doit être une chaîne de caractères.")
         if len(sectors) > 20 or len(property_types) > 10:
             raise ValueError("Trop de secteurs ou de types de biens.")
         clean_sectors = list(dict.fromkeys(InputSanitizer.sanitize_text(str(v), 80) for v in sectors if str(v).strip()))
@@ -165,9 +172,12 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
         allowed = {"sector", "property_type", "rooms", "surface_m2", "asking_price_euro", "property_address"}
         if set(criteria) - allowed:
             raise ValueError("Certains critères ne sont pas autorisés pour un vendeur.")
+        seller_property_type = clean_text("property_type", 60).upper()
+        if seller_property_type and seller_property_type not in {"APPARTEMENT", "MAISON", "TERRAIN", "IMMEUBLE", "AUTRE"}:
+            raise ValueError("Le type de bien vendeur est invalide.")
         result = {
             "sector": clean_text("sector", 100),
-            "property_type": clean_text("property_type", 60),
+            "property_type": seller_property_type,
             "rooms": clean_number("rooms"),
             "surface_m2": clean_number("surface_m2", integer=False),
             "asking_price_euro": clean_number("asking_price_euro"),
