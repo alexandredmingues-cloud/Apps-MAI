@@ -50,6 +50,7 @@ class _FakeResult:
 class _FakePortfolioDbSession:
     def __init__(self) -> None:
         self.notifications: list[dict] = []
+        self.statements: list[str] = []
         self.property_row: dict = {
             "id": "00000000-0000-0000-0000-000000000101",
             "agency_id": "11111111-1111-1111-1111-111111111111",
@@ -65,11 +66,22 @@ class _FakePortfolioDbSession:
             "created_at": "2026-11-25T10:00:00Z",
         }
         self.buyers: list[dict] = [
-            {"full_name": "Camille Laurent", "sector": "Lyon", "budget_max": 420000}
+            {
+                "full_name": "Camille Laurent",
+                "sector": "Lyon",
+                "budget_max": 420000,
+                "search_criteria": {
+                    "sectors": ["Lyon"],
+                    "property_types": ["APPARTEMENT"],
+                    "min_rooms": 2,
+                    "max_budget_euro": 420000,
+                },
+            }
         ]
 
     async def execute(self, stmt, params=None):
         sql = " ".join(str(stmt).split())
+        self.statements.append(sql)
         p = params or {}
         if "UPDATE properties" in sql:
             if p.get("pid") != self.property_row["id"]:
@@ -307,6 +319,10 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
         self.assertEqual(pg_updated.price, 410000)
         self.assertEqual(len(fake_db.notifications), 1)
         self.assertEqual(fake_db.notifications[0]["etype"], "BUYER_MATCH_FOUND")
+        self.assertTrue(
+            any("SELECT full_name, sector, budget_max, search_criteria" in sql for sql in fake_db.statements),
+            "La requête de matching après modification doit charger les critères acquéreur.",
+        )
 
     def test_buyer_creation_matching_and_portfolio_patch_wiring(self) -> None:
         crm = CrmService()
