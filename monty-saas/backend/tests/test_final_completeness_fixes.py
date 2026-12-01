@@ -60,6 +60,7 @@ class _FakePortfolioDbSession:
             "price_euro": 490000,
             "surface_m2": 75,
             "bedrooms": 2,
+            "rooms": 3,
             "dpe": "B",
             "mandate_type": "EXCLUSIF",
             "docs_ratio": 0.85,
