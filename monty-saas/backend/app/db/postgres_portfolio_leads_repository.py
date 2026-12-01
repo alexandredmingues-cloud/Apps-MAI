@@ -287,6 +287,9 @@ class PostgresPortfolioLeadsRepository:
                         min_surface=int(criteria.get("min_surface_m2") or 0),
                         min_rooms=int(criteria.get("min_rooms") or 0),
                         essential_criteria=[],
+                        max_surface=criteria.get("max_surface_m2"),
+                        max_rooms=criteria.get("max_rooms"),
+                        property_types=criteria.get("property_types"),
                     ),
                 )
                 if buyer_result.score >= 65:
