@@ -175,10 +175,12 @@ class PostgresPortfolioLeadsRepository:
                         SELECT id, agency_id, title, sector, property_type, price_euro,
                                surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         FROM properties
+                        WHERE agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_property(r) for r in rows]
@@ -491,11 +493,13 @@ class PostgresPortfolioLeadsRepository:
                                v.buyer_name, v.date_label, v.visit_date, v.time_slot,
                                v.status, v.client_impressions, v.created_at
                         FROM visits v
-                        LEFT JOIN properties p ON p.id = v.property_id
+                        LEFT JOIN properties p ON p.id = v.property_id AND p.agency_id = v.agency_id
+                        WHERE v.agency_id = CAST(:aid AS uuid)
                         ORDER BY v.created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_visit(r) for r in rows]
@@ -519,8 +523,8 @@ class PostgresPortfolioLeadsRepository:
         async with self._open_tenant_session(ctx) as session:
             prop = (
                 await session.execute(
-                    self._text("SELECT id, title FROM properties WHERE id = CAST(:pid AS uuid)"),
-                    {"pid": property_id},
+                    self._text("SELECT id, title FROM properties WHERE id = CAST(:pid AS uuid) AND agency_id = CAST(:aid AS uuid)"),
+                    {"pid": property_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if prop is None:
@@ -575,11 +579,12 @@ class PostgresPortfolioLeadsRepository:
                             client_impressions = COALESCE(:fb, client_impressions),
                             updated_at = now()
                         WHERE id = CAST(:vid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, property_id, property_title, buyer_name,
                                   date_label, visit_date, time_slot, status, client_impressions, created_at
                         """
                     ),
-                    {"vid": visit_id, "st": status.value, "fb": clean_fb},
+                    {"vid": visit_id, "aid": ctx.agency_id, "st": status.value, "fb": clean_fb},
                 )
             ).mappings().first()
             if row is None:
@@ -598,11 +603,13 @@ class PostgresPortfolioLeadsRepository:
                                COALESCE(NULLIF(o.property_title, ''), p.title, '') AS property_title,
                                o.buyer_name, o.offered_price, o.stage, o.notary_target_date, o.created_at
                         FROM offers o
-                        LEFT JOIN properties p ON p.id = o.property_id
+                        LEFT JOIN properties p ON p.id = o.property_id AND p.agency_id = o.agency_id
+                        WHERE o.agency_id = CAST(:aid AS uuid)
                         ORDER BY o.created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_transaction(r) for r in rows]
@@ -626,8 +633,8 @@ class PostgresPortfolioLeadsRepository:
         async with self._open_tenant_session(ctx) as session:
             prop = (
                 await session.execute(
-                    self._text("SELECT id, title, price_euro FROM properties WHERE id = CAST(:pid AS uuid)"),
-                    {"pid": property_id},
+                    self._text("SELECT id, title, price_euro FROM properties WHERE id = CAST(:pid AS uuid) AND agency_id = CAST(:aid AS uuid)"),
+                    {"pid": property_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if prop is None:
@@ -682,11 +689,12 @@ class PostgresPortfolioLeadsRepository:
                             status = :status_lbl,
                             updated_at = now()
                         WHERE id = CAST(:tid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, property_id, property_title, buyer_name,
                                   offered_price, stage, notary_target_date, created_at
                         """
                     ),
-                    {"tid": tx_id, "st": stage.value, "status_lbl": f"Étape {stage.value}"},
+                    {"tid": tx_id, "aid": ctx.agency_id, "st": stage.value, "status_lbl": f"Étape {stage.value}"},
                 )
             ).mappings().first()
             if row is None:
@@ -871,12 +879,12 @@ class PostgresPortfolioLeadsRepository:
                                    horizon, property_title, notes, rgpd_consent_granted,
                                    rgpd_consent_at, status, created_at
                             FROM public_inbound_leads
-                            WHERE status = :st
+                            WHERE agency_id = CAST(:aid AS uuid) AND status = :st
                             ORDER BY created_at DESC
                             LIMIT 200
                             """
                         ),
-                        {"st": status.value},
+                        {"aid": ctx.agency_id, "st": status.value},
                     )
                 ).mappings().all()
             else:
@@ -890,10 +898,12 @@ class PostgresPortfolioLeadsRepository:
                                    horizon, property_title, notes, rgpd_consent_granted,
                                    rgpd_consent_at, status, created_at
                             FROM public_inbound_leads
+                            WHERE agency_id = CAST(:aid AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 200
                             """
-                        )
+                        ),
+                        {"aid": ctx.agency_id},
                     )
                 ).mappings().all()
             return [self._row_to_lead(r) for r in rows]
@@ -914,6 +924,7 @@ class PostgresPortfolioLeadsRepository:
                         UPDATE public_inbound_leads
                         SET status = :st, updated_at = now()
                         WHERE id = CAST(:lid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, crm_contact_id, lead_kind, country_code,
                                   full_name, email::text AS email, phone, city, budget_euro,
                                   min_rooms, search_transport_mode, max_travel_minutes,
@@ -921,7 +932,7 @@ class PostgresPortfolioLeadsRepository:
                                   rgpd_consent_at, status, created_at
                         """
                     ),
-                    {"lid": lead_id, "st": status.value},
+                    {"lid": lead_id, "aid": ctx.agency_id, "st": status.value},
                 )
             ).mappings().first()
             if row is None:
