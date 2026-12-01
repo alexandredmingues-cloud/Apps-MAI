@@ -460,6 +460,7 @@ class CrmService:
                     full_name="[Contact anonymisé RGPD]",
                     email="",
                     phone="",
+                    search_criteria={},
                     is_anonymized=True,
                 )
                 self._private_notes.pop(cid, None)
