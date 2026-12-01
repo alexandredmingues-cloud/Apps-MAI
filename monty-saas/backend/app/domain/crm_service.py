@@ -287,7 +287,11 @@ class CrmService:
         if contact.is_anonymized:
             raise ValueError("Impossible de modifier les critères d'un contact anonymisé.")
         normalized = normalize_contact_search_criteria(contact.role, search_criteria)
-        updated = replace(contact, search_criteria=normalized)
+        updated = replace(
+            contact,
+            search_criteria=normalized,
+            budget_euro=int(normalized.get("max_budget_euro") or 0) if contact.role == ContactRole.BUYER else contact.budget_euro,
+        )
         self._contacts[contact.id] = updated
         return updated
 
