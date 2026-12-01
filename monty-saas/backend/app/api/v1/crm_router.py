@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -77,6 +78,7 @@ def _contact_dto(c) -> dict:
         "role": c.role.value,
         "city": c.city,
         "budget_euro": c.budget_euro,
+        "search_criteria": c.search_criteria,
         "legal_basis": c.legal_basis,
         "consent_granted": c.consent_granted,
         "retention_until": c.retention_until,
@@ -112,6 +114,7 @@ class CreateContactRequest(BaseModel):
     country_code: CountryCode = CountryCode.FR
     city: str = Field(default="", max_length=100)
     budget_euro: int = Field(default=0, ge=0)
+    search_criteria: dict[str, Any] = Field(default_factory=dict)
     legal_basis: str = LEGAL_BASIS_CONSENT
     consent_granted: bool = True
 
@@ -133,6 +136,7 @@ async def create_crm_contact(
                 country_code=body.country_code,
                 city=body.city,
                 budget_euro=body.budget_euro,
+                search_criteria=body.search_criteria,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
@@ -146,6 +150,7 @@ async def create_crm_contact(
                 country_code=body.country_code,
                 city=body.city,
                 budget_euro=body.budget_euro,
+                search_criteria=body.search_criteria,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
