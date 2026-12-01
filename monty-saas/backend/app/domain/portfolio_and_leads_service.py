@@ -289,7 +289,7 @@ class PortfolioAndLeadsService:
         surface: int,
         bedrooms: int = 2,
         rooms: int = 3,
-        dpe: str = "C",
+        dpe: str = "NC",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
     ) -> PortfolioProperty:
