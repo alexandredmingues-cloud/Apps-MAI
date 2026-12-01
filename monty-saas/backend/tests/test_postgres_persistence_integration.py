@@ -96,8 +96,17 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             full_name="Acquéreur Persistant",
             email="acquereur.persistant@monty-test.fr",
             city="Lyon",
+            role=ContactRole.BUYER,
+            search_criteria={
+                "sectors": ["Montpellier", "Croix d'Argent"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "min_surface_m2": 65.0,
+                "max_budget_euro": 350000,
+            },
         )
         self.assertEqual(len(await crm.list_contacts(ctx_a)), 1)
+        self.assertEqual(contact.search_criteria["min_rooms"], 3)
         self.assertEqual(len(await crm.list_contacts(ctx_b)), 0)
 
         # Ferme le pool puis rouvre un nouvel engine (redémarrage applicatif).
@@ -110,6 +119,8 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(len(persisted), 1)
             self.assertEqual(persisted[0].id, contact.id)
             self.assertEqual(persisted[0].full_name, "Acquéreur Persistant")
+            self.assertEqual(persisted[0].search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
+            self.assertEqual(persisted[0].search_criteria["max_budget_euro"], 350000)
 
             # Isolation RLS stricte : l'agence B ne voit jamais la ligne de l'agence A.
             self.assertEqual(len(await crm2.list_contacts(ctx_b)), 0)
