@@ -730,7 +730,14 @@ class PostgresCrmRepository:
             ).mappings().first()
             if existing is None:
                 raise ValueError("Contact introuvable, archivé ou anonymisé.")
-            role = ContactRole(str(existing["contact_type"]))
+            raw_role = str(existing["contact_type"])
+            legacy_roles = {"Acquéreur": ContactRole.BUYER, "Vendeur": ContactRole.SELLER, "Partenaire": ContactRole.PARTNER}
+            try:
+                role = ContactRole(raw_role)
+            except ValueError:
+                role = legacy_roles.get(raw_role)
+                if role is None:
+                    raise ValueError("Type de contact inconnu : impossible de valider ses critères.")
             normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
             row = (
                 await session.execute(
