@@ -469,6 +469,8 @@ class PostgresCrmRepository:
             pending_offer_days=int(row["pending_offer_days"] or 0),
             last_visit_days_ago=row["last_visit_days_ago"],
             is_anonymized=bool(row["is_anonymized"]),
+            buyer_criteria=dict(row.get("buyer_criteria") or {}),
+            seller_property=dict(row.get("seller_property") or {}),
         )
 
     async def list_contacts(
@@ -499,7 +501,8 @@ class PostgresCrmRepository:
             SELECT id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                    contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                    rgpd_retention_until, created_at, last_contacted_at,
-                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized,
+                   buyer_criteria, seller_property
             FROM crm_contacts
             WHERE {' AND '.join(clauses)}
             ORDER BY COALESCE(last_contacted_at, created_at) DESC
@@ -522,6 +525,8 @@ class PostgresCrmRepository:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        buyer_criteria: dict[str, object] | None = None,
+        seller_property: dict[str, object] | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
         pack = get_country_pack(country_code)
@@ -543,17 +548,20 @@ class PostgresCrmRepository:
                           agency_id, created_by_user_id, assigned_to_user_id, country_code,
                           full_name, email, phone, phone_normalized_last9, contact_type,
                           sector, budget_max, rgpd_consent_granted, rgpd_consent_date,
-                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at
+                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at,
+                          buyer_criteria, seller_property
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), CAST(:uid AS uuid), :country_code,
                           :full_name, :email, :phone, :phone_last9, :contact_type,
                           :sector, :budget_max, :consent, CURRENT_DATE,
-                          :legal_basis, :ret_until, now()
+                          :legal_basis, :ret_until, now(),
+                          CAST(:buyer_criteria AS jsonb), CAST(:seller_property AS jsonb)
                         )
                         RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                                   contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                                   rgpd_retention_until, created_at, last_contacted_at,
-                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized,
+                                  buyer_criteria, seller_property
                         """
                     ),
                     {
@@ -570,6 +578,8 @@ class PostgresCrmRepository:
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
+                        "buyer_criteria": json.dumps(buyer_criteria or {}),
+                        "seller_property": json.dumps(seller_property or {}),
                     },
                 )
             ).mappings().one()
