@@ -84,6 +84,7 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.last_contact_at, previous_last_contact)
         exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
         self.assertEqual(exported["data"]["search_criteria"], contact.search_criteria)
 
@@ -105,6 +106,7 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
 
     def test_contact_search_criteria_can_be_updated_and_remain_tenant_scoped(self) -> None:
+        previous_last_contact = self.contact.last_contact_at
         contact = self.crm.update_contact_search_criteria(
             self.director,
             contact_id=self.contact.id,
