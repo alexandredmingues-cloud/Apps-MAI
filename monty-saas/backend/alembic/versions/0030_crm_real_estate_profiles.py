@@ -3,7 +3,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0030_crm_real_estate_profiles"
-down_revision = "0029_dvf_geospatial_cache"
+down_revision = "0012_v3_orchestrator_and_seller_orders"
 branch_labels = None
 depends_on = None
 
