@@ -86,6 +86,8 @@ def _contact_dto(c) -> dict:
         "pending_offer_days": c.pending_offer_days,
         "last_visit_days_ago": c.last_visit_days_ago,
         "is_anonymized": c.is_anonymized,
+        "buyer_criteria": c.buyer_criteria,
+        "seller_property": c.seller_property,
     }
 
 
@@ -104,6 +106,30 @@ async def list_crm_contacts(
     return {"count": len(items), "contacts": [_contact_dto(c) for c in items]}
 
 
+class BuyerCriteriaRequest(BaseModel):
+    property_types: list[str] = Field(default_factory=list, max_length=10)
+    sectors: list[str] = Field(default_factory=list, max_length=30)
+    min_rooms: int = Field(default=0, ge=0, le=30)
+    max_rooms: int = Field(default=0, ge=0, le=30)
+    min_bedrooms: int = Field(default=0, ge=0, le=30)
+    min_surface_m2: int = Field(default=0, ge=0, le=10000)
+    max_surface_m2: int = Field(default=0, ge=0, le=10000)
+    features: list[str] = Field(default_factory=list, max_length=30)
+    essential_criteria: list[str] = Field(default_factory=list, max_length=30)
+    notes: str = Field(default="", max_length=1000)
+
+
+class SellerPropertyRequest(BaseModel):
+    property_type: str = Field(default="", max_length=80)
+    sector: str = Field(default="", max_length=160)
+    rooms: int = Field(default=0, ge=0, le=30)
+    bedrooms: int = Field(default=0, ge=0, le=30)
+    surface_m2: int = Field(default=0, ge=0, le=10000)
+    asking_price_euro: int = Field(default=0, ge=0, le=100000000)
+    mandate_type: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=1000)
+
+
 class CreateContactRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=140)
     email: str = Field(default="", max_length=160)
@@ -114,6 +140,8 @@ class CreateContactRequest(BaseModel):
     budget_euro: int = Field(default=0, ge=0)
     legal_basis: str = LEGAL_BASIS_CONSENT
     consent_granted: bool = True
+    buyer_criteria: BuyerCriteriaRequest = Field(default_factory=BuyerCriteriaRequest)
+    seller_property: SellerPropertyRequest = Field(default_factory=SellerPropertyRequest)
 
 
 @crm_router.post("/contacts", status_code=status.HTTP_201_CREATED)
@@ -135,6 +163,8 @@ async def create_crm_contact(
                 budget_euro=body.budget_euro,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
+                buyer_criteria=body.buyer_criteria.dict(),
+                seller_property=body.seller_property.dict(),
             )
         else:
             c = _crm.create_contact(
@@ -148,6 +178,8 @@ async def create_crm_contact(
                 budget_euro=body.budget_euro,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
+                buyer_criteria=body.buyer_criteria.dict(),
+                seller_property=body.seller_property.dict(),
             )
             if c.role == ContactRole.BUYER and c.budget_euro > 0:
                 from app.api.v1.portfolio_router import _portfolio_service
