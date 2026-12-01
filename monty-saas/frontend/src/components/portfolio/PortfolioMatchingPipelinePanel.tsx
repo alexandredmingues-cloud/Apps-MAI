@@ -61,6 +61,7 @@ export function PortfolioMatchingPipelinePanel({
   const [newPropPrice, setNewPropPrice] = useState(395000);
   const [newPropSurface, setNewPropSurface] = useState(74);
   const [newPropBedrooms, setNewPropBedrooms] = useState(2);
+  const [newPropRooms, setNewPropRooms] = useState(3);
   const [newPropDpe, setNewPropDpe] = useState("C");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
 
@@ -160,6 +161,7 @@ export function PortfolioMatchingPipelinePanel({
         price: newPropPrice,
         surface: newPropSurface,
         bedrooms: newPropBedrooms,
+        rooms: newPropRooms,
         dpe: newPropDpe,
         mandate: newPropMandate,
         docs_ratio: 0.75,
@@ -250,6 +252,7 @@ export function PortfolioMatchingPipelinePanel({
         property_type: selectedProp.property_type,
         surface: selectedProp.surface,
         bedrooms: selectedProp.bedrooms,
+        rooms: selectedProp.rooms,
         dpe: selectedProp.dpe,
         buyer_budget_max: budgetMax,
         buyer_sectors: criteria.sectors?.length ? criteria.sectors : [],
@@ -257,7 +260,7 @@ export function PortfolioMatchingPipelinePanel({
         buyer_min_surface: criteria.min_surface_m2 ?? 0,
         // Le schéma des biens ne stocke actuellement que bedrooms, pas le nombre total de pièces.
         // Ne pas comparer min_rooms à bedrooms : ce serait un faux matching.
-        buyer_min_rooms: 0,
+        buyer_min_rooms: criteria.min_rooms ?? 0,
         buyer_essential_criteria: [],
       });
       setMatchResult(res);
@@ -466,6 +469,15 @@ export function PortfolioMatchingPipelinePanel({
               value={newPropSurface}
               onChange={(e) => setNewPropSurface(Number(e.target.value) || 0)}
               placeholder="Surface (m²)"
+              className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
+            />
+            <input
+              type="number"
+              min={0}
+              max={30}
+              value={newPropRooms}
+              onChange={(e) => setNewPropRooms(Number(e.target.value) || 0)}
+              placeholder="Pièces totales"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
             />
             <input
