@@ -461,8 +461,10 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
 
     if prop.dpe.upper() in ("A", "B", "C"):
         reasons.append(f"Excellente performance énergétique (DPE {prop.dpe}) limitant les charges.")
-    else:
+    elif prop.dpe.upper() in ("D", "E", "F", "G"):
         alerts.append(f"DPE {prop.dpe} : vigilance sur la consommation énergétique.")
+    else:
+        alerts.append("DPE non communiqué : diagnostic à obtenir avant décision.")
 
     return CompatibilityResult(
         score=max(12, min(99, score)),
