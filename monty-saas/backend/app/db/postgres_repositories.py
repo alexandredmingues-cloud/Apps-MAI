@@ -712,6 +712,26 @@ class PostgresCrmRepository:
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
         async with tenant_db_session(self._sf, ctx) as session:
+            existing = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT contact_type
+                        FROM crm_contacts
+                        WHERE id = CAST(:contact_id AS uuid)
+                          AND agency_id = CAST(:tenant_agency_id AS uuid)
+                          AND archived = false
+                          AND is_anonymized = false
+                        FOR UPDATE
+                        """
+                    ),
+                    {"contact_id": contact_id, "tenant_agency_id": ctx.agency_id},
+                )
+            ).mappings().first()
+            if existing is None:
+                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+            role = ContactRole(str(existing["contact_type"]))
+            normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
             row = (
                 await session.execute(
                     text(
@@ -730,7 +750,7 @@ class PostgresCrmRepository:
                         """
                     ),
                     {
-                        "search_criteria": json.dumps(search_criteria, ensure_ascii=False),
+                        "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
                         "contact_id": contact_id,
                         "tenant_agency_id": ctx.agency_id,
                     },
