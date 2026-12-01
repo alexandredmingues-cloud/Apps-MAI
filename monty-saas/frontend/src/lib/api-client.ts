@@ -637,6 +637,7 @@ export const montyApi = {
     property_type: string;
     surface: number;
     bedrooms: number;
+    rooms: number;
     dpe: string;
     exterior?: string;
     parking?: string;
