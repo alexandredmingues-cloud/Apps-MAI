@@ -84,6 +84,7 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.budget_euro, 350000)
         self.assertEqual(contact.budget_euro, 320000)
         self.assertEqual(contact.last_contact_at, previous_last_contact)
         exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
