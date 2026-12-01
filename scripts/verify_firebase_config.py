@@ -59,10 +59,11 @@ def main() -> int:
     project_info = data.get("project_info") or {}
     project_id = str(project_info.get("project_id") or "").strip()
     project_number = str(project_info.get("project_number") or "").strip()
+    expected_project = str(args.expected_project or "").strip()
     if not project_id:
         errors.append("project_info.project_id absent.")
-    if args.expected_project and project_id != args.expected_project:
-        errors.append(f"project_id='{project_id}' != attendu '{args.expected_project}'.")
+    if expected_project and project_id != expected_project:
+        errors.append(f"project_id='{project_id}' != attendu '{expected_project}'.")
 
     clients = data.get("client") or []
     if not isinstance(clients, list) or not clients:
