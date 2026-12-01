@@ -782,6 +782,7 @@ export const montyApi = {
     price: number;
     surface: number;
     bedrooms: number;
+    rooms: number;
     dpe: string;
     mandate: "EXCLUSIF" | "SIMPLE";
     docs_ratio?: number;
