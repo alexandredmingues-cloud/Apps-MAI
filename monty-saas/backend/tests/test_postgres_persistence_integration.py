@@ -134,6 +134,7 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                 },
             )
             self.assertEqual(updated.search_criteria["sectors"], ["Mas Drevon", "Croix d'Argent"])
+            self.assertEqual(updated.budget_euro, 375000)
             self.assertEqual(updated.last_contact_at, previous_last_contact)
             self.assertEqual((await crm2.list_contacts(ctx_a))[0].search_criteria["max_budget_euro"], 375000)
             with self.assertRaises(ValueError):
