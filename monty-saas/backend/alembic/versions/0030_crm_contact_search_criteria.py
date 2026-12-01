@@ -1,4 +1,6 @@
 """Persist role-specific buyer and seller property criteria on CRM contacts."""
+from pathlib import Path
+
 from alembic import op
 
 revision = "0030_crm_contact_search_criteria"
@@ -8,12 +10,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute(
-        """
-        ALTER TABLE crm_contacts
-        ADD COLUMN IF NOT EXISTS search_criteria jsonb NOT NULL DEFAULT '{}'::jsonb;
-        """
-    )
+    op.execute(Path(__file__).with_suffix(".sql").read_text(encoding="utf-8"))
 
 
 def downgrade() -> None:
