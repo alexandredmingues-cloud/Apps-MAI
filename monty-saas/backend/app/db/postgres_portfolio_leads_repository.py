@@ -89,7 +89,7 @@ class PostgresPortfolioLeadsRepository:
             price=int(row["price_euro"]),
             surface=int(row["surface_m2"]),
             bedrooms=int(row["bedrooms"] or 0),
-            rooms=int(row.get("rooms") or 0),
+            rooms=int(row.get("rooms") or 1),
             dpe=str(row["dpe"] or "C"),
             mandate=mandate,
             docs_ratio=float(row["docs_ratio"] if row.get("docs_ratio") is not None else 0.70),
@@ -191,6 +191,7 @@ class PostgresPortfolioLeadsRepository:
         price: int,
         surface: int,
         bedrooms: int = 2,
+        rooms: int = 3,
         dpe: str = "C",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
@@ -217,7 +218,7 @@ class PostgresPortfolioLeadsRepository:
                           'AGENCE', 'BROUILLON'
                         )
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
-                                  surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                                  surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         """
                     ),
                     {
@@ -297,6 +298,7 @@ class PostgresPortfolioLeadsRepository:
         price: int | None = None,
         surface: int | None = None,
         bedrooms: int | None = None,
+        rooms: int | None = None,
         dpe: str | None = None,
         mandate: str | None = None,
         docs_ratio: float | None = None,
@@ -342,7 +344,7 @@ class PostgresPortfolioLeadsRepository:
                             updated_at = now()
                         WHERE id = CAST(:pid AS uuid)
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
-                                  surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                                  surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         """
                     ),
                     {
