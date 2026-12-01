@@ -84,7 +84,7 @@ class CreatePortfolioPropertyRequest(BaseModel):
     surface: int = Field(ge=5, le=5000)
     bedrooms: int = Field(default=2, ge=0, le=30)
     rooms: int = Field(default=3, ge=1, le=30)
-    dpe: str = Field(default="C", max_length=4)
+    dpe: str = Field(default="NC", max_length=4)
     mandate: str = Field(default="EXCLUSIF", max_length=20)
     docs_ratio: float = Field(default=0.70, ge=0.0, le=1.0)
 
