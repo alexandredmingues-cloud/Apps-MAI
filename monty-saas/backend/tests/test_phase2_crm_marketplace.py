@@ -120,6 +120,28 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 search_criteria={"sectors": ["Montpellier"]},
             )
 
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Pièces fractionnaires",
+                role=ContactRole.BUYER,
+                search_criteria={"min_rooms": 3.5},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Surface non finie",
+                role=ContactRole.BUYER,
+                search_criteria={"min_surface_m2": float("nan")},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Type invalide",
+                role=ContactRole.SELLER,
+                search_criteria={"property_type": "BATEAU"},
+            )
+
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
         self.assertEqual(contacts, [])
