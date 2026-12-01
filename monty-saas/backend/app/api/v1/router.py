@@ -761,7 +761,7 @@ class MatchingRequest(BaseModel):
     surface: int = Field(ge=5, le=5000)
     bedrooms: int = Field(ge=0, le=30)
     rooms: int = Field(default=1, ge=0, le=30)
-    dpe: str = "C"
+    dpe: str = "NC"
     exterior: str = ""
     parking: str = ""
     environment: str = ""
