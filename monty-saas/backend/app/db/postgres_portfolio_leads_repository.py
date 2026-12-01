@@ -407,7 +407,7 @@ class PostgresPortfolioLeadsRepository:
                 await session.execute(
                     self._text(
                         """
-                        SELECT full_name, sector, budget_max
+                        SELECT full_name, sector, budget_max, search_criteria
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
                           AND agency_id = CAST(:aid AS uuid)
