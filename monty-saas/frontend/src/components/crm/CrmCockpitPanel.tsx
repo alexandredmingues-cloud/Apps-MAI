@@ -87,7 +87,7 @@ export function CrmCockpitPanel({
   const [newBudget, setNewBudget] = useState(350000);
   const [newRole, setNewRole] = useState<ContactRole>("BUYER");
   const [newCountry, setNewCountry] = useState<CountryCode>("FR");
-  const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", minSurface: "" });
+  const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "" });
   const [sellerCriteria, setSellerCriteria] = useState({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
 
   // Relances automatiques & états UX
@@ -301,7 +301,9 @@ export function CrmCockpitPanel({
               sectors: buyerCriteria.sectors.split(",").map((value) => value.trim()).filter(Boolean),
               property_types: buyerCriteria.propertyTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean),
               min_rooms: optionalNumber(buyerCriteria.minRooms),
+              max_rooms: optionalNumber(buyerCriteria.maxRooms),
               min_surface_m2: optionalNumber(buyerCriteria.minSurface),
+              max_surface_m2: optionalNumber(buyerCriteria.maxSurface),
               max_budget_euro: newBudget > 0 ? newBudget : undefined,
             }
           : newRole === "SELLER"
@@ -653,8 +655,10 @@ export function CrmCockpitPanel({
                     <input type="text" value={buyerCriteria.sectors} onChange={(e) => setBuyerCriteria((v) => ({ ...v, sectors: e.target.value }))} placeholder="Secteurs recherchés (séparés par des virgules)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
                     <input type="text" value={buyerCriteria.propertyTypes} onChange={(e) => setBuyerCriteria((v) => ({ ...v, propertyTypes: e.target.value }))} placeholder="Types : APPARTEMENT, MAISON, TERRAIN..." className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="number" min="0" max="30" value={buyerCriteria.minRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minRooms: e.target.value }))} placeholder="Pièces minimum" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
-                      <input type="number" min="0" value={buyerCriteria.minSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minSurface: e.target.value }))} placeholder="Surface minimum m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" max="30" value={buyerCriteria.minRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minRooms: e.target.value }))} placeholder="Pièces min." className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" max="30" value={buyerCriteria.maxRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxRooms: e.target.value }))} placeholder="Pièces max." className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" value={buyerCriteria.minSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minSurface: e.target.value }))} placeholder="Surface min. m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" value={buyerCriteria.maxSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxSurface: e.target.value }))} placeholder="Surface max. m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
                     </div>
                     <p className="text-[10px] text-slateMuted">Le budget maximum est repris du champ « Budget € » ci-dessus.</p>
                   </div>
@@ -759,8 +763,8 @@ export function CrmCockpitPanel({
                         <p className="text-emerald-950">
                           Secteurs : {(selectedContact.search_criteria.sectors ?? []).join(", ") || "Non précisés"} ·
                           Types : {(selectedContact.search_criteria.property_types ?? []).join(", ") || "Non précisés"} ·
-                          Pièces min. : {selectedContact.search_criteria.min_rooms ?? "—"} ·
-                          Surface min. : {selectedContact.search_criteria.min_surface_m2 ?? "—"} m² ·
+                          Pièces : {selectedContact.search_criteria.min_rooms ?? "—"} à {selectedContact.search_criteria.max_rooms ?? "—"} ·
+                          Surface : {selectedContact.search_criteria.min_surface_m2 ?? "—"} à {selectedContact.search_criteria.max_surface_m2 ?? "—"} m² ·
                           Budget max. : {(selectedContact.search_criteria.max_budget_euro ?? selectedContact.budget_euro).toLocaleString("fr-FR")} €
                         </p>
                       ) : (
