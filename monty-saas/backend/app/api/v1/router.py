@@ -773,8 +773,8 @@ class MatchingRequest(BaseModel):
     buyer_sectors: list[str] = Field(default_factory=list)
     buyer_property_type: str = ""
     buyer_property_types: list[str] = Field(default_factory=list)
-    buyer_min_surface: int = Field(default=0, ge=0, le=5000)
-    buyer_max_surface: int | None = Field(default=None, ge=0, le=5000)
+    buyer_min_surface: float = Field(default=0, ge=0, le=5000)
+    buyer_max_surface: float | None = Field(default=None, ge=0, le=5000)
     buyer_min_rooms: int = Field(default=0, ge=0, le=30)
     buyer_max_rooms: int | None = Field(default=None, ge=0, le=30)
     buyer_essential_criteria: list[str] = Field(default_factory=list)
@@ -785,6 +785,14 @@ class MatchingRequest(BaseModel):
     search_radius_km: int = 5
     search_max_travel_minutes: int = 20
     search_transport_mode: TransportMode = TransportMode.TRAM
+
+    @model_validator(mode="after")
+    def validate_buyer_criteria_ranges(self) -> "MatchingRequest":
+        if self.buyer_max_rooms is not None and self.buyer_max_rooms < self.buyer_min_rooms:
+            raise ValueError("Le nombre de pièces maximum doit être supérieur ou égal au minimum.")
+        if self.buyer_max_surface is not None and self.buyer_max_surface < self.buyer_min_surface:
+            raise ValueError("La surface maximum doit être supérieure ou égale au minimum.")
+        return self
 
 
 @router.post("/calculators/matching", tags=["Calculators"])
