@@ -644,6 +644,7 @@ class PostgresCrmRepository:
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
                         "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_max": int(normalized_criteria.get("max_budget_euro") or 0) if role == ContactRole.BUYER else None,
                     },
                 )
             ).mappings().one()
@@ -769,7 +770,8 @@ class PostgresCrmRepository:
                     text(
                         """
                         UPDATE crm_contacts
-                        SET search_criteria = CAST(:search_criteria AS jsonb)
+                        SET search_criteria = CAST(:search_criteria AS jsonb),
+                            budget_max = COALESCE(:budget_max, budget_max)
                         WHERE id = CAST(:contact_id AS uuid)
                           AND agency_id = CAST(:tenant_agency_id AS uuid)
                           AND archived = false
