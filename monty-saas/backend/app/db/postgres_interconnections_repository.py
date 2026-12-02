@@ -147,8 +147,8 @@ class PostgresInterconnectionsRepository:
                         WHERE v.agency_id = CAST(:aid AS uuid) AND v.status <> 'ANNULEE'
                         ORDER BY v.visit_date ASC, v.created_at DESC
                         LIMIT 40
-                        """
-                    )
+                        """),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in v_rows:
@@ -175,8 +175,8 @@ class PostgresInterconnectionsRepository:
                         WHERE agency_id = CAST(:aid AS uuid) AND status IN ('OPEN', 'À faire', 'En cours')
                         ORDER BY due_at ASC
                         LIMIT 40
-                        """
-                    )
+                        """),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in t_rows:
@@ -206,8 +206,8 @@ class PostgresInterconnectionsRepository:
                         WHERE o.agency_id = CAST(:aid AS uuid) AND o.notary_target_date IS NOT NULL
                         ORDER BY o.notary_target_date ASC
                         LIMIT 40
-                        """
-                    )
+                        """),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in o_rows:
