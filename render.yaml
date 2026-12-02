@@ -20,8 +20,9 @@ services:
         value: "false"
       - key: JWT_SECRET
         generateValue: true
+      # Ajouter l'URL de production Vercel dans le dashboard Render avant le go-live.
       - key: ALLOWED_ORIGINS
-        value: https://apps-mai-1.onrender.com,https://monty-site.onrender.com
+        value: https://apps-mai-1.onrender.com,https://monty-site.onrender.com,https://monty-saas-web.onrender.com
       # Runtime : DSN du rôle monty_app (NOSUPERUSER NOBYPASSRLS) — jamais le rôle de migration.
       - key: DATABASE_URL
         sync: false
@@ -71,6 +72,10 @@ services:
         value: /usr/bin/apksigner
       # Stockage: Supabase Storage si SUPABASE_* est fourni. Pour un volume Render,
       # monter un disque puis définir STORAGE_LOCAL_ROOT + STORAGE_LOCAL_ROOT_PERSISTENT=true.
+      - key: STORAGE_LOCAL_ROOT
+        value: /opt/render/project/src/monty-saas/backend/storage
+      - key: STORAGE_LOCAL_ROOT_PERSISTENT
+        value: "true"
       - key: STORAGE_ALLOW_LOCAL_FALLBACK
         value: "false"
       - key: DATABASE_STARTUP_CHECK_TIMEOUT_SECONDS
@@ -85,8 +90,9 @@ services:
     runtime: node
     rootDir: monty-saas/frontend
     plan: starter
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm run start -- --port ${PORT:-3000}
+    healthCheckPath: /
     envVars:
       - key: NODE_VERSION
         value: "20"
