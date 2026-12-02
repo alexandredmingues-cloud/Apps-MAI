@@ -102,8 +102,8 @@ export function AdminSaasConsole({ role }: { role: MontyRole }) {
       const origin = typeof window !== "undefined" ? window.location.origin : "https://monty-site.onrender.com";
       const res = await montyApi.createCheckoutSession({
         plan_code: planCode,
-        success_url: `${origin}/?billing=success`,
-        cancel_url: `${origin}/?billing=cancel`,
+        success_url: `${origin}/pro?billing=success`,
+        cancel_url: `${origin}/pro?billing=cancel`,
       });
       if (res.checkout_url && typeof window !== "undefined") {
         window.location.href = res.checkout_url;

@@ -3,7 +3,7 @@ import { DEFAULT_PASSWORD, uniqueSuffix } from "./helpers";
 
 test.describe("Site public", () => {
   test("les pages publiques principales sont accessibles et navigables", async ({ page }) => {
-    await page.goto("/site");
+    await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText("L'immobilier clair");
 
     const nav = page.getByRole("navigation");
@@ -21,6 +21,22 @@ test.describe("Site public", () => {
 
     await page.getByRole("link", { name: "Mon Espace", exact: true }).first().click();
     await expect(page).toHaveURL(/\/mon-compte$/);
+  });
+
+  test("les pages commerciales et légales sont publiées", async ({ page }) => {
+    const pages = [
+      ["/tarifs", /Un abonnement adapté/],
+      ["/contact", /Parlons de votre agence/],
+      ["/mentions-legales", /Mentions légales/],
+      ["/confidentialite", /Politique de confidentialité/],
+      ["/cgv", /Conditions générales de vente/],
+    ] as const;
+
+    for (const [path, heading] of pages) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
+    }
   });
 
   test("la recherche d'annonces affiche le catalogue de démonstration signalé", async ({ page }) => {

@@ -41,7 +41,7 @@ export default defineConfig({
     },
     {
       command: `npm run dev -- --port ${FRONTEND_PORT}`,
-      url: `${FRONTEND_URL}/site`,
+      url: `${FRONTEND_URL}/`,
       timeout: 180_000,
       reuseExistingServer: !process.env.CI,
       env: {

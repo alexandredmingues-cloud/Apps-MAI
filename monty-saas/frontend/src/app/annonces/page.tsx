@@ -4,7 +4,7 @@ import { PublicWebFooter, PublicWebHeader } from "@/components/layout/PublicWebH
 import { MarketplaceAndPublishView } from "@/components/marketplace/MarketplaceAndPublishView";
 
 export const metadata: Metadata = {
-  title: "Annonces & Recherche par Temps de Trajet | Monty Immobilier",
+  title: "Annonces & recherche par temps de trajet",
   description:
     "Recherchez des biens immobiliers (particuliers & agences) en France et au Portugal selon votre temps de trajet réel en train, tramway, bus, vélo, à pied ou en voiture, avec comparateur DVF et délai estimé.",
 };

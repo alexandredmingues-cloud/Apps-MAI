@@ -2,7 +2,7 @@
   "name": "Monty Immobilier & SaaS",
   "short_name": "Monty Immo",
   "description": "Plateforme immobilière particuliers et professionnels : recherche par trajet, Monty Price Index, Monty AI, copropriétés RNIC et simulateurs.",
-  "start_url": "/site",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF7F2",
   "theme_color": "#0B3B2E",
@@ -14,5 +14,6 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "scope": "/"
 }

@@ -8,7 +8,7 @@ function contactForm(page: Page) {
 async function registerAgency(page: Page, label: string) {
   const suffix = uniqueSuffix();
   const email = `ui.${label.toLowerCase()}.${suffix}@monty-test.fr`;
-  await page.goto("/");
+  await page.goto("/pro");
   await page.getByRole("button", { name: "Créer une agence" }).click();
   await page.getByPlaceholder("Nom de l'agence").fill(`Agence UI ${label} ${suffix}`);
   await page.getByPlaceholder("Votre nom complet").fill(`Directeur ${label}`);
@@ -138,7 +138,7 @@ test.describe("CRM acquéreur et vendeur", () => {
   });
 
   test("validation UI et contrôle d'accès du module CRM", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pro");
     await page.getByRole("button", { name: /^CRM/ }).click();
     await expect(page.getByText(/Session Monty Pro requise/)).toBeVisible();
 

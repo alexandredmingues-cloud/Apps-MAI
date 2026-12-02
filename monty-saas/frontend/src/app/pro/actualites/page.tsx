@@ -69,7 +69,7 @@ export default function ProNewsPage() {
           </p>
           <div className="flex flex-wrap gap-2">
             <Link
-              href="/"
+              href="/pro"
               className="px-4 py-2.5 rounded-xl bg-emeraldDeep text-goldChampagne text-xs font-bold hover:bg-emeraldMid"
             >
               Connexion Cockpit Pro

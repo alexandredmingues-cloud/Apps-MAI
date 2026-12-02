@@ -20,6 +20,8 @@ export interface MontyUiMessages {
   navCopro: string;
   navNews: string;
   navSimulators: string;
+  navPricing: string;
+  navContact: string;
   navDownloadApp: string;
   navMySpace: string;
   navProSaas: string;
@@ -32,6 +34,9 @@ export interface MontyUiMessages {
   footerQuickAccess: string;
   footerPrivacyTitle: string;
   footerPrivacyBody: string;
+  footerLegal: string;
+  footerPricing: string;
+  footerContact: string;
   priceIndexCalculatedAt: string;
   priceIndexDisclaimerFallback: string;
 }
@@ -45,7 +50,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     navCopro: "Copropriétés",
     navNews: "Actualités",
     navSimulators: "Simulateurs",
-    navDownloadApp: "Télécharger l'app",
+    navPricing: "Tarifs",
+    navContact: "Contact",
+    navDownloadApp: "App mobile",
     navMySpace: "Mon Espace",
     navProSaas: "Espace Pro SaaS",
     navDownloadFull: "Télécharger l'application",
@@ -58,6 +65,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     footerPrivacyTitle: "Conformité RGPD & Sécurité",
     footerPrivacyBody:
       "Aucune donnée privée d'agence, de client, de mandat ou note interne n'est accessible depuis l'espace public. Les alertes nécessitent un consentement explicite révocable (Art. 6.1.a RGPD) et les estimations restent indicatives.",
+    footerLegal: "Informations légales",
+    footerPricing: "Tarifs & abonnements",
+    footerContact: "Contact & démonstration",
     priceIndexCalculatedAt: "Calculé le",
     priceIndexDisclaimerFallback:
       "Indicateur automatisé non contractuel établi à partir de transactions comparables et de critères déclaratifs. Ne constitue pas une expertise immobilière certifiée.",
@@ -70,7 +80,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     navCopro: "Condomínios",
     navNews: "Notícias",
     navSimulators: "Simuladores",
-    navDownloadApp: "Transferir App",
+    navPricing: "Preços",
+    navContact: "Contacto",
+    navDownloadApp: "App móvel",
     navMySpace: "O Meu Espaço",
     navProSaas: "Área Pro SaaS",
     navDownloadFull: "Transferir Aplicação",
@@ -83,6 +95,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     footerPrivacyTitle: "Conformidade RGPD & Segurança",
     footerPrivacyBody:
       "Nenhum dado privado de agência, cliente, mandato ou nota interna é acessível na área pública. Os alertas exigem consentimento explícito revogável (Art. 6.1.a RGPD) e as avaliações são indicativas.",
+    footerLegal: "Informações legais",
+    footerPricing: "Preços e subscrições",
+    footerContact: "Contacto e demonstração",
     priceIndexCalculatedAt: "Calculado em",
     priceIndexDisclaimerFallback:
       "Indicador automatizado não contratual baseado em transações comparáveis e critérios declarativos. Não constitui avaliação imobiliária certificada.",
@@ -95,7 +110,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     navCopro: "Condominiums",
     navNews: "News",
     navSimulators: "Calculators",
-    navDownloadApp: "Download App",
+    navPricing: "Pricing",
+    navContact: "Contact",
+    navDownloadApp: "Mobile app",
     navMySpace: "My Account",
     navProSaas: "Pro SaaS Workspace",
     navDownloadFull: "Download Android App",
@@ -108,6 +125,9 @@ const MESSAGES: Record<UiLocaleCode, MontyUiMessages> = {
     footerPrivacyTitle: "GDPR Compliance & Security",
     footerPrivacyBody:
       "No private agency, client, mandate or internal note data is exposed on public pages. Alerts require explicit revocable consent (GDPR Art. 6.1.a) and valuations remain indicative.",
+    footerLegal: "Legal information",
+    footerPricing: "Pricing & plans",
+    footerContact: "Contact & demo",
     priceIndexCalculatedAt: "Calculated at",
     priceIndexDisclaimerFallback:
       "Non-contractual automated indicator computed from comparable transactions and declarative criteria. Does not constitute a certified real estate appraisal.",

@@ -35,21 +35,21 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", label: "Dashboard", phaseBadge: "Phase 1", icon: LayoutDashboard },
-  { key: "actualites", label: "Veille & Actus Pro", phaseBadge: "Double Public", icon: Newspaper },
-  { key: "crm", label: "CRM", phaseBadge: "Phase 2", icon: Users },
-  { key: "buyers", label: "Acquéreurs", phaseBadge: "Phase 3", icon: UserCheck },
-  { key: "sellers", label: "Vendeurs", phaseBadge: "Phase 3", icon: FolderKanban },
-  { key: "properties", label: "Biens", phaseBadge: "Phase 3", icon: Building2 },
-  { key: "matching", label: "Matching", phaseBadge: "Phase 4", icon: GitCompareArrows },
+  { key: "dashboard", label: "Dashboard", phaseBadge: "Vue d'ensemble", icon: LayoutDashboard },
+  { key: "actualites", label: "Veille & Actus Pro", phaseBadge: "Public", icon: Newspaper },
+  { key: "crm", label: "CRM", phaseBadge: "Actif", icon: Users },
+  { key: "buyers", label: "Acquéreurs", phaseBadge: "Actif", icon: UserCheck },
+  { key: "sellers", label: "Vendeurs", phaseBadge: "Actif", icon: FolderKanban },
+  { key: "properties", label: "Biens", phaseBadge: "Actif", icon: Building2 },
+  { key: "matching", label: "Matching", phaseBadge: "Actif", icon: GitCompareArrows },
   { key: "estimation", label: "Estimation & Outils", phaseBadge: "6 Simulateurs", icon: Calculator },
-  { key: "visits", label: "Visites", phaseBadge: "Phase 3", icon: CalendarCheck },
-  { key: "transactions", label: "Transactions", phaseBadge: "Phase 3", icon: Handshake },
-  { key: "ai", label: "Intelligence artificielle", phaseBadge: "Phase 4", icon: Bot },
-  { key: "marketplace", label: "Marketplace", phaseBadge: "Phase 5", icon: Store },
-  { key: "automations", label: "Automatisations", phaseBadge: "Phase 2", icon: Workflow },
-  { key: "documents", label: "Documents", phaseBadge: "Phase 3", icon: FileText },
-  { key: "admin", label: "Administration", phaseBadge: "Phase 1/5", icon: Settings },
+  { key: "visits", label: "Visites", phaseBadge: "Actif", icon: CalendarCheck },
+  { key: "transactions", label: "Transactions", phaseBadge: "Actif", icon: Handshake },
+  { key: "ai", label: "Intelligence artificielle", phaseBadge: "Actif", icon: Bot },
+  { key: "marketplace", label: "Marketplace", phaseBadge: "Actif", icon: Store },
+  { key: "automations", label: "Automatisations", phaseBadge: "Actif", icon: Workflow },
+  { key: "documents", label: "Documents", phaseBadge: "Actif", icon: FileText },
+  { key: "admin", label: "Administration", phaseBadge: "Admin", icon: Settings },
 ];
 
 interface MontyShellProps {
@@ -175,7 +175,7 @@ export function MontyShell({
             <span>{t.navDownloadFull}</span>
           </Link>
           <Link
-            href="/site"
+            href="/"
             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-goldAntique/15 border border-goldAntique/40 text-goldChampagne font-semibold hover:bg-goldAntique/25 transition"
           >
             <Globe2 className="w-4 h-4 shrink-0" />
