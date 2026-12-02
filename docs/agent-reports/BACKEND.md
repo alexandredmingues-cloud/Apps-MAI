@@ -1146,3 +1146,170 @@ Baseline 406 → 412 : `+4` tests unitaires de helpers, `+1` test d'intégration
 - Doit passer avant / après : avant la revue finale de la PR #64
 - Corps prêt dans : ce rapport, §15.3 à §15.5
 
+---
+
+# 16. Missions #66 (protection de main) et #65 (tests & fiabilité) — 2026-12-02
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02`
+- Date : 2026-12-02
+- Résultat : **#66 bloquée par les droits du jeton** (preuves ci-dessous), **#65 partiellement livrée**
+  (volet backend), PR #64 réconciliée.
+
+## 16.1 Mission #66 — protection de `main` : BLOQUÉE, preuve à l'appui
+
+Je ne peux pas appliquer la protection : le jeton dont je dispose est un **jeton d'installation
+GitHub App** auquel la permission `administration` n'a pas été accordée.
+
+```
+$ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: token <jeton>" \
+    https://api.github.com/repos/alexandredmingues-cloud/Apps-MAI/branches/main/protection
+403
+$ # en-tête de la même réponse :
+x-accepted-github-permissions: administration=read
+$ # sonde non destructive d'écriture (corps vide, donc aucun effet possible) :
+$ curl -s -X POST .../rulesets -d '{}'
+403   x-accepted-github-permissions: administration=write
+$ # lecture seule des rulesets (autorisée) :
+$ curl -s .../rulesets
+200 []
+```
+
+Deux conclusions factuelles :
+
+1. `main` n'a **aucun ruleset** (`[]`) et l'API de protection répond 403 : la déclaration « branche
+   non protégée » est confirmée par la lecture des rulesets, pas seulement par l'affichage GitHub.
+2. Aucune écriture n'est possible avec mon jeton, ni via l'API de protection, ni via les rulesets.
+   Je n'ai donc **rien modifié** et je ne prétends pas la mission faite.
+
+### Runbook à exécuter par Manus (jeton `admin:repo` ou propriétaire du dépôt)
+
+Option A — interface : `Settings` → `Rules` → `Rulesets` → `New branch ruleset`.
+
+Option B — API (recommandée, reproductible) :
+
+```bash
+export GH_TOKEN=<jeton avec administration:write>
+cat > /tmp/main-protection.json <<'JSON'
+{
+  "name": "protect-main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_linear_history" },
+    { "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": true,
+        "allowed_merge_methods": ["squash", "merge"]
+      } },
+    { "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "Backend FastAPI & PostgreSQL Tests" },
+          { "context": "Frontend Next.js Typecheck & Build" }
+        ]
+      } }
+  ]
+}
+JSON
+gh api --method POST /repos/alexandredmingues-cloud/Apps-MAI/rulesets --input /tmp/main-protection.json
+```
+
+Puis vérifier :
+
+```bash
+gh api /repos/alexandredmingues-cloud/Apps-MAI/rulesets --jq '.[].name'
+gh api /repos/alexandredmingues-cloud/Apps-MAI/branches/main/protection --jq '.required_status_checks.contexts'
+```
+
+### Deux pièges à trancher avant d'activer
+
+1. **`MON-AGENT Web CRM Validation` ne peut pas être une vérification requise.** Ce workflow est
+   filtré par `paths` (`monty-saas/backend/**`, `monty-saas/frontend/**`) : une PR qui ne touche que
+   `docs/` ne déclencherait jamais ces jobs et resterait **bloquée indéfiniment**. Les contextes
+   proposés ci-dessus viennent de `Monty CI — Tri-Platform Verification`, qui tourne sur toute PR
+   vers `main` sans filtre de chemins. Si ces jobs sont instables, il faut d'abord un job agrégateur
+   toujours exécuté — c'est une modification de `.github/workflows/**`, hors de mon périmètre.
+2. **`strict_required_status_checks_policy: true`** impose une branche à jour avec `main` avant
+   fusion : plus sûr, mais chaque commit sur `main` invalide les PR ouvertes. À confirmer selon le
+   nombre de PR simultanées.
+
+## 16.2 Mission #65 — volet backend
+
+| Point demandé | État | Preuve |
+|---|---|---|
+| Playwright acquéreur / vendeur | **hors périmètre backend** | aucune modification ; à attribuer à l'agent frontend |
+| Persistance après reconnexion | déjà couvert, conservé | `test_data_persists_across_reconnect_and_rls_isolates_agencies` (nouveau moteur + nouveau processus) |
+| Isolation inter-agences | déjà couvert, conservé | suite RLS + `test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation` (403 inter-agences) |
+| Résistance aux erreurs API | **ajouté** | `tests/test_api_error_resistance.py` (3 tests) |
+| Redémarrage API / worker ARQ | partiel | état persisté + rejeu de job idempotent ; pas de test de redémarrage ARQ réel avec Redis (aucun Redis dans l'environnement de test) |
+| Idempotence des tâches | **ajouté** | import CSV rejoué (0 importé / 2 doublons), sweep RGPD rejoué (0 anonymisé), purge PostgreSQL rejouée (1 puis 0) |
+| Audit RGPD | partiel | purge, export et effacement de `search_criteria` testés ; quasi-identifiants conservés (§15.7-2) |
+
+### Nouveau fichier `tests/test_api_error_resistance.py`
+
+Trois propriétés vérifiées sans mock applicatif (seule la fabrique de sessions est remplacée par une
+fabrique pointant sur un port fermé `127.0.0.1:1`) :
+
+1. `GET /api/v1/crm/contacts` avec PostgreSQL injoignable → code 5xx, et la réponse ne contient ni
+   `postgresql`, ni `asyncpg`, ni `Traceback`, ni l'identifiant de connexion ;
+2. `GET /api/v1/health` reste **200** pendant la panne : l'API ne tombe pas avec la base ;
+3. requête anonyme ou jeton forgé → **401** sans tentative de connexion à la base.
+
+### Idempotence mesurée
+
+```
+test_worker_jobs_are_idempotent_when_replayed ... ok
+  import CSV   : 1er passage -> imported=1, skipped_duplicates=1
+                 2e passage  -> imported=0, skipped_duplicates=2
+  sweep RGPD   : 1er passage -> anonymized=1
+                 2e passage  -> anonymized=0
+  état final   : 1 contact anonymisé, nom remplacé par « [Contact anonymisé RGPD] »
+test_rgpd_purge_is_tenant_scoped ... ok
+  purge PostgreSQL rejouée -> 1 puis 0 (état persisté, donc rejeu sûr après redémarrage du worker)
+```
+
+## 16.3 PR #64 — réconciliation des preuves
+
+- Tests : **406** (base) → **412** (ré-audit §15) → **416** avec 0 skip (cette mission). Les mentions
+  « 406 tests » du corps de PR et des anciens rapports sont périmées ; la valeur de référence est 416.
+- CI : `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` passent
+  sur `c573dc3` (constat GitHub de Manus, 12:39 UTC).
+- Vercel : `apps-mai` a `rootDirectory = monty-saas/backend`, ce qui est une erreur de configuration
+  du projet Vercel (le site à héberger est `monty-saas/frontend`). Ce n'est pas corrigeable depuis le
+  dépôt : action requise dans Vercel → Project Settings → General → Root Directory. Je n'ai rien
+  modifié côté backend pour compenser.
+- Supabase Preview : `skipped` ≠ validation distante ; aucune preuve Supabase réelle n'existe à ce
+  jour. Toutes mes preuves PostgreSQL viennent d'une base locale PG 17 réelle.
+
+## 16.4 Tests finaux de cette mission
+
+| Commande | Résultat |
+|---|---|
+| `python -m compileall -q app tests` | OK |
+| `python -m unittest discover -s tests -v` | **416 tests, OK**, 0 échec, 0 skip |
+
+Détail de l'environnement reconstruit (conteneur neuf) : PostgreSQL 17 local, base `monty_pr64_test`
+avec `monty_app` (`NOSUPERUSER`, `NOBYPASSRLS`), `alembic upgrade head` → `0031`, `apksigner` et
+`openssl` installés pour que les 8 tests APK ne soient pas ignorés.
+
+## 16.5 BLOCAGES POUR MANUS
+
+1. **#66 impossible pour moi** : jeton GitHub App sans `administration`. Runbook prêt en §16.1 ;
+   nécessite un jeton `admin:repo` ou une action dans l'interface GitHub.
+2. **Playwright (#65)** : hors périmètre backend, non traité.
+3. **Redémarrage ARQ réel** : aucun Redis dans l'environnement de test ; la preuve apportée porte sur
+   la persistance et le rejeu, pas sur un redémarrage de processus ARQ.
+4. **Vercel `apps-mai`** : `rootDirectory` erroné, action hors dépôt.
+5. Décisions produit toujours ouvertes : 403 vs 404, quasi-identifiants RGPD, précédence du budget
+   dans le formulaire frontend (§15.7).
+

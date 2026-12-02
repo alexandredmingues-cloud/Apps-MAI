@@ -299,6 +299,8 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                 conn.commit()
 
             self.assertEqual(await crm.execute_rgpd_purge(ctx_a), 1)
+            # Rejeu du job ARQ après redémarrage : aucune ré-anonymisation, état persisté.
+            self.assertEqual(await crm.execute_rgpd_purge(ctx_a), 0)
             async with tenant_db_session(sf, ctx_a) as session:
                 row_a = (
                     await session.execute(
