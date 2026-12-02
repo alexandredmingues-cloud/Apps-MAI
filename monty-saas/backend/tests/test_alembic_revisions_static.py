@@ -649,3 +649,31 @@ class FirebaseClientIdentityMigrationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.module.downgrade()
         self.assertIn("forward-only", str(raised.exception))
+
+
+class GlobalTableDeleteMigrationTests(unittest.TestCase):
+    """0036 : le rôle runtime ne supprime pas les tables globales."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0036_global_tables_no_runtime_delete.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0036_global_tables_no_runtime_delete.py")
+
+    def test_revision_chains_after_0035(self) -> None:
+        self.assertEqual(self.module.revision, "0036_global_no_runtime_delete")
+        self.assertEqual(self.module.down_revision, "0035_firebase_client_identity")
+
+    def test_each_global_table_loses_runtime_delete(self) -> None:
+        for table in (
+            "agent_governance_state",
+            "country_jurisdiction_packs",
+            "dvf_mutations_cache",
+            "mobile_app_releases",
+            "monty_ai_engine_configs",
+            "whatsapp_consent_events",
+        ):
+            self.assertIn(f"REVOKE DELETE ON TABLE public.{table} FROM monty_app;", self.sql)
+
+    def test_downgrade_refuses_to_restore_delete(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))

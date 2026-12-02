@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0035_firebase_client_identity"
+HEAD_REVISION = "0036_global_no_runtime_delete"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1912,6 +1912,29 @@ class FirebaseRpcTrustTests(RlsHarness):
         self.assertEqual(len(exchanged), 1)
         self.assertEqual(str(exchanged[0][0]), USER_A)
         self.assertEqual(str(exchanged[0][1]), AGENCY_A)
+
+
+class GlobalTableDeleteHardeningTests(RlsHarness):
+    """[P1] Les tables globales sans RLS ne sont pas supprimables par le runtime."""
+
+    TABLES = (
+        "agent_governance_state",
+        "country_jurisdiction_packs",
+        "dvf_mutations_cache",
+        "mobile_app_releases",
+        "monty_ai_engine_configs",
+        "whatsapp_consent_events",
+    )
+
+    def test_runtime_role_cannot_delete_global_rows(self) -> None:
+        for table in self.TABLES:
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege, msg=table):
+                self._run_as(APP_ROLE, f"DELETE FROM {table} WHERE false")
+
+    def test_service_role_keeps_delete_on_global_rows(self) -> None:
+        for table in self.TABLES:
+            rows, rowcount = self._run_as(SERVICE_ROLE, f"DELETE FROM {table} WHERE false")
+            self.assertEqual(rowcount, 0, table)
 
 
 class UsersTableHardeningTests(RlsHarness):
