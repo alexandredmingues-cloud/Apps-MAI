@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.v1.deps import get_db_session_factory, require_permission
-from app.api.v1.crm_router import _crm, crm_router
+from app.api.v1.crm_router import crm_router
 from app.core.rbac import MontyRole, Permission, TenantContext
 
 
@@ -21,7 +21,7 @@ def test_complete_unknown_followup_returns_http_403() -> None:
     app.dependency_overrides[get_db_session_factory] = lambda: None
 
     # Use a fresh in-memory service so this test is isolated from other test cases.
-    from app.api.v1 import crm_router as crm_module
+    import app.api.v1.crm_router as crm_module
     original = crm_module._crm
     crm_module._crm = type(original)()
     try:
