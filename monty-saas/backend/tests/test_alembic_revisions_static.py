@@ -560,3 +560,34 @@ class MigrationConcurrencyTests(unittest.TestCase):
         env = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
         self.assertIn('database_url.startswith("postgresql://")', env)
         self.assertIn('"postgresql://", "postgresql+psycopg://"', env)
+
+
+class UsersRlsMigrationTests(unittest.TestCase):
+    """0033 : la table globale users ne doit plus être ouverte au rôle runtime."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0033_users_rls_hardening.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0033_users_rls_hardening.py")
+
+    def test_revision_chains_after_0032(self) -> None:
+        self.assertEqual(self.module.revision, "0033_users_rls_hardening")
+        self.assertEqual(self.module.down_revision, "0032_client_doc_notify_rpc")
+
+    def test_users_are_forced_under_rls(self) -> None:
+        self.assertIn("ALTER TABLE public.users ENABLE ROW LEVEL SECURITY", self.sql)
+        self.assertIn("ALTER TABLE public.users FORCE ROW LEVEL SECURITY", self.sql)
+        self.assertIn("CREATE POLICY users_select_tenant", self.sql)
+
+    def test_runtime_role_loses_direct_writes(self) -> None:
+        self.assertIn("REVOKE INSERT, UPDATE, DELETE ON TABLE public.users FROM monty_app", self.sql)
+        self.assertIn("GRANT SELECT ON TABLE public.users TO monty_app", self.sql)
+
+    def test_email_check_and_login_timestamp_use_security_definer_rpcs(self) -> None:
+        self.assertIn("FUNCTION public.monty_auth_email_exists(citext)", self.sql)
+        self.assertIn("FUNCTION public.monty_auth_mark_login(uuid)", self.sql)
+        self.assertIn("OWNER TO monty_auth", self.sql)
+
+    def test_downgrade_refuses_to_reopen_users(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))

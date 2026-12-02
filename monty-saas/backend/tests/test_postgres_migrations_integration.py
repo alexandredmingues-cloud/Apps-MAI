@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0032_client_doc_notify_rpc"
+HEAD_REVISION = "0033_users_rls_hardening"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1797,6 +1797,76 @@ class ServiceRoleIsolationTests(RlsHarness):
             "WHERE p.proname LIKE 'monty_auth%%'"
         )
         self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
+
+
+class UsersTableHardeningTests(RlsHarness):
+    """[P0] `users` ne doit plus être lisible/modifiable en masse par le rôle runtime."""
+
+    def test_director_sees_only_users_of_its_own_agency(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT email FROM users ORDER BY email",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        emails = {row[0] for row in rows}
+        self.assertEqual(
+            emails,
+            {
+                "directeur.a@test.fr",
+                "admin.a@test.fr",
+                "agent.a@test.fr",
+                "acheteur1.a@test.fr",
+                "acheteur2.a@test.fr",
+            },
+        )
+        self.assertNotIn("agent.b@test.fr", emails)
+
+    def test_agent_and_buyer_see_only_themselves(self) -> None:
+        for role, user, expected in (
+            ("AGENT", USER_AGENT, "agent.a@test.fr"),
+            ("BUYER", USER_BUYER, "acheteur1.a@test.fr"),
+        ):
+            rows, _ = self._run_as(
+                APP_ROLE, "SELECT email FROM users", agency=AGENCY_A, user=user, role=role
+            )
+            self.assertEqual([row[0] for row in rows], [expected], role)
+
+    def test_without_signed_context_users_are_invisible(self) -> None:
+        self.assertEqual(self._count_as("users", agency="", role=""), 0)
+
+    def test_service_role_still_reads_every_user(self) -> None:
+        rows, _ = self._run_as(SERVICE_ROLE, "SELECT count(*) FROM users")
+        self.assertEqual(int(rows[0][0]), 6)
+
+    def test_runtime_role_cannot_write_users_directly(self) -> None:
+        for sql in (
+            "INSERT INTO users (email, password_hash, display_name) VALUES ('x@test.fr', 'hash', 'X')",
+            "UPDATE users SET display_name = 'compromis'",
+            "DELETE FROM users",
+        ):
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege, msg=sql):
+                self._run_as(
+                    APP_ROLE,
+                    sql,
+                    agency=AGENCY_A,
+                    user=USER_A,
+                    role="DIRECTOR",
+                )
+
+    def test_email_existence_rpc_is_the_only_registration_lookup(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_auth_email_exists(%(known)s), monty_auth_email_exists(%(unknown)s)",
+            {"known": "directeur.a@test.fr", "unknown": "inconnu@test.fr"},
+        )
+        self.assertEqual(rows, [(True, False)])
+
+    def test_login_timestamp_is_updated_through_the_auth_rpc(self) -> None:
+        self._run_as(APP_ROLE, "SELECT monty_auth_mark_login(%(u)s)", {"u": USER_A}, commit=True)
+        rows = self._fetchall("SELECT last_login_at IS NOT NULL FROM users WHERE id = %(u)s", {"u": USER_A})
+        self.assertEqual(rows, [(True,)])
 
 
 class AuthFunctionsOwnershipTests(RlsHarness):

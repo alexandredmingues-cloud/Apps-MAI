@@ -204,10 +204,10 @@ class PostgresAuthRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                existing = (
-                    await session.execute(text("SELECT 1 FROM users WHERE email = :email"), {"email": clean_email})
-                ).first()
-                if existing is not None:
+                existing = await session.execute(
+                    text("SELECT monty_auth_email_exists(:email)"), {"email": clean_email}
+                )
+                if bool(existing.scalar()):
                     raise ValueError("Un compte existe déjà pour cet e-mail.")
                 row = (
                     await session.execute(
@@ -286,10 +286,10 @@ class PostgresAuthRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                existing = (
-                    await session.execute(text("SELECT 1 FROM users WHERE email = :email"), {"email": clean_email})
-                ).first()
-                if existing is not None:
+                existing = await session.execute(
+                    text("SELECT monty_auth_email_exists(:email)"), {"email": clean_email}
+                )
+                if bool(existing.scalar()):
                     raise ValueError("Un compte existe déjà pour cet e-mail.")
                 row = (
                     await session.execute(
@@ -351,7 +351,7 @@ class PostgresAuthRepository:
                     raise ValueError("Identifiants invalides.")
 
                 await session.execute(
-                    text("UPDATE users SET last_login_at = now() WHERE id = CAST(:uid AS uuid)"),
+                    text("SELECT monty_auth_mark_login(CAST(:uid AS uuid))"),
                     {"uid": row["user_id"]},
                 )
                 role_enum = MontyRole.SUPER_ADMIN if row["is_super_admin"] else MontyRole(row["role"])
