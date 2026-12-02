@@ -58,6 +58,7 @@ La vérification ne repose pas sur le seul statut vert. Le commentaire du bot Ve
 
 - `apps-mai` est donc correctement pointé vers le frontend Next.js. L'ancienne anomalie `rootDirectory = monty-saas/backend` n'est plus présente dans les métadonnées du HEAD.
 - `apps-monagent` a `rootDirectory = null`. La racine du dépôt ne contient pas l'application Next.js : elle contient notamment le package Firebase de tests, Android/Gradle, `render.yaml` et `monty-saas/`. Un check vert sur ce projet ne prouve donc pas qu'il sert le site ; il peut s'agir d'un projet legacy ou mal configuré.
+- Le backend est défini séparément dans `render.yaml` (`monty-saas-api`, `rootDir: monty-saas/backend`). Aucun élément du dépôt n'attribue donc à `apps-monagent` le rôle de frontend ou de backend ; son rôle applicatif reste indéterminé sans le dashboard Vercel.
 - Les deux URLs de preview répondent `302` vers l'authentification Vercel (`vercel.com/sso-api`) : leur HTML et leur runtime ne sont pas accessibles sans session/token Vercel. Aucun réglage Vercel n'a été modifié.
 - Le payload du bot est une preuve de configuration liée au HEAD, pas un log de build complet. Le dashboard Vercel et les logs détaillés restent inaccessibles avec les droits disponibles ; cette limite est explicite.
 
@@ -176,7 +177,7 @@ Une suite complète locale a été tentée sur `c3f2b1f`. PostgreSQL n'est pas i
 | ID | Sévérité | Constat | Preuve | Action |
 |---|---|---|---|---|
 | F1 | **Moyenne** | `test_register_login_and_team_invites` est défini au niveau module, donc non collecté par `unittest discover`. Il est appelé sans `self` et l'argument `email` de `claim_invite` manque. | `tests/test_v2_security_persistence.py:106` ; CI `c3f2b1f` = 416 tests sans ce nom ; invocation explicite = `TypeError`. | Corrigé dans PR #68 ; CI #68 = 418 tests OK. |
-| F2 | **Faible** | En mémoire, `complete_task` lève `ValueError` pour une tâche inconnue, donc 400, alors que PostgreSQL lève `PermissionError`, donc 403. | `app/domain/crm_service.py:487-495` ; `app/api/v1/crm_router.py:329-344`. | Corrigé dans PR #68 + test dédié. |
+| F2 | **Faible** | En mémoire, `complete_task` lève `ValueError` pour une tâche inconnue, donc 400, alors que PostgreSQL lève `PermissionError`, donc 403. | `app/domain/crm_service.py:487-495` ; `app/api/v1/crm_router.py:329-344`. | Corrigé dans PR #68 + test service dédié ; le 403 HTTP est mappé mais pas directement asserté par un test d'endpoint. |
 | F3 | **Faible** | Les tests « worker Redis/ARQ » sont des tests de fonctions en mémoire, pas des tests de redémarrage de worker. Le nom et le commentaire surévaluent la preuve. | `tests/test_v2_security_persistence.py:270` et `:312`. | À renommer ou compléter par un test Redis/ARQ réel dans un ticket séparé. Ne pas présenter comme preuve de redémarrage. |
 | F4 | **Info** | `list_private_notes` et l'export RGPD lisent les lignes liées par `contact_id` sans répéter `agency_id`, en s'appuyant sur la RLS. Le contact parent est bien scopé. | `app/db/postgres_repositories.py:835-847` et `:1128-1152`. | Ajouter `agency_id = :aid` en défense en profondeur si souhaité ; pas de vulnérabilité démontrée. |
 | F5 | **Info** | La PR #64 contient des commits de la mission #65/#66 (tests de sécurité V2, doc BACKEND) sans rapport direct avec le CRM web. | Commit `eab5c76` et fichiers `docs/agent-reports/BACKEND.md`, `tests/test_v2_security_persistence.py`. | Séparer lors d'une prochaine PR ; aucun impact fonctionnel constaté. |
@@ -185,14 +186,44 @@ Une suite complète locale a été tentée sur `c3f2b1f`. PostgreSQL n'est pas i
 | F8 | **Moyenne** | `apps-monagent` a `rootDirectory = null` (racine du dépôt), qui ne contient pas l'application Next.js. Le check est vert, mais ne prouve pas que le bon projet sert le site. | Payload Vercel du HEAD ; `package.json` racine = tests Firebase ; frontend réel dans `monty-saas/frontend`. | Faire confirmer par le propriétaire Vercel si ce projet est legacy ou s'il doit pointer vers le frontend ; ne modifier aucun réglage dans cette mission. |
 | F9 | **Info** | Aucun test Playwright/Cypress, aucun dossier `e2e/`, aucun script navigateur. | `monty-saas/frontend/package.json` ; `package-lock.json` (peer optionnelle seulement). | Ticket frontend séparé pour les parcours acquéreur/vendeur ; ne pas présenter les tests HTTP comme E2E. |
 
+### 5.1 Préparation de l'intégration de #68
+
+- `#68` est un **descendant direct** de `c3f2b1f` : son parent est exactement le HEAD de #64.
+- Un seul commit : `4464688138a932aed2722ceadf3c61269a693d13` (`test(crm): collect invite test and align follow-up 403 contract`).
+- Diff : 3 fichiers, 13 insertions, 3 suppressions, **aucune migration**, aucun changement frontend.
+- `git merge-tree --write-tree c3f2b1f 4464688` retourne le code 0 : **aucun conflit**.
+- L'intégration autorisée serait donc un fast-forward, sans commit de merge :
+  ```text
+  git checkout fix/site-completion-2026-12-02
+  git merge --ff-only 4464688138a932aed2722ceadf3c61269a693d13
+  git push origin fix/site-completion-2026-12-02
+  ```
+  Ces commandes ne sont **pas exécutées** : aucune autorisation explicite n'a été donnée.
+- Couverture des deux corrections :
+  - **F1** : le test est maintenant dans `V2AuthAndInvitesTests` et apparaît dans le log CI #68 : `test_register_login_and_team_invites ... ok`. En local : `V2AuthAndInvitesTests` = **2 tests OK**.
+  - **F2** : `test_unknown_followup_task_is_not_found_or_forbidden` apparaît dans le log CI #68 et passe ; en local, `test_phase2_crm_marketplace` = **16 tests OK**. Le test vérifie le type d'exception `PermissionError`. Le mapping HTTP `PermissionError → 403` existe dans `crm_router.py:340-341`, mais aucun nouveau test n'appelle directement l'endpoint pour asserter le code 403 : couverture service acquise, couverture HTTP indirecte.
+- CI #68 : **418 tests backend OK** (`Ran 418 tests in 108.805s`) et frontend OK. Aucun test de régression supplémentaire n'a été observé.
+- Les checks Vercel de #68 sont en échec par quota, pas par code ; il ne faut pas relancer les déploiements en boucle.
+
+### 5.2 Rôle de `apps-monagent`
+
+Les éléments disponibles ne permettent pas de lui attribuer un rôle applicatif :
+
+- `apps-mai` est le seul projet dont le `rootDirectory` pointe vers `monty-saas/frontend`.
+- `apps-monagent` a `rootDirectory = null` ; la racine du dépôt ne contient ni l'application Next.js ni le backend FastAPI.
+- Le backend est défini dans `render.yaml` avec `rootDir: monty-saas/backend` ; ce n'est pas `apps-monagent`.
+- Les previews des deux projets sont protégées par l'authentification Vercel ; le dashboard et les logs ne sont pas accessibles avec les droits disponibles.
+
+Conclusion : `apps-monagent` est **probablement un projet legacy ou un projet générique**, mais son rôle ne peut pas être prouvé sans confirmation du propriétaire Vercel ou accès au dashboard. Aucun réglage n'a été modifié. Ce point empêche de considérer son check vert comme une validation fonctionnelle du site.
+
 ## 6. Décision argumentée
 
 La PR #64 est techniquement solide sur le périmètre web : le SHA exact est vert sur GitHub Actions, le build frontend est reproductible localement, les parcours HTTP répondent, et l'isolation multi-agence n'a pas montré de faille exploitable. `apps-mai` pointe bien vers `monty-saas/frontend`.
 
-Elle ne doit cependant pas être déclarée prête sur la seule base de la CI verte, car F1 montre qu'un test de sécurité ajouté par la PR n'était pas exécuté et aurait échoué, et F2 montre une divergence de contrat entre le fallback mémoire et PostgreSQL. Ces deux défauts sont corrigés dans la PR #68, séparée et en brouillon. F8 ajoute une réserve de déploiement : le check `apps-monagent` est vert, mais son `rootDirectory` nul ne démontre pas qu'il sert le site.
+Elle ne doit cependant pas être déclarée prête sur la seule base de la CI verte, car F1 montre qu'un test de sécurité ajouté par la PR n'était pas exécuté et aurait échoué, et F2 montre une divergence de contrat entre le fallback mémoire et PostgreSQL. Ces deux défauts sont corrigés dans la PR #68, séparée et en brouillon. F8 ajoute une réserve de déploiement : le check `apps-monagent` est vert, mais son `rootDirectory` nul ne démontre pas qu'il sert le site. La couverture HTTP directe du 403 reste indirecte (le test de #68 couvre le service, pas l'endpoint).
 
 **Décision : NEEDS_FIXES.**
-Après fusion de #68 dans la branche de #64, nouvelle CI verte et clarification du rôle de `apps-monagent`, la décision pourra devenir **READY_FOR_HUMAN_REVIEW**. En aucun cas cette revue n'autorise une fusion automatique ou un déploiement production.
+L'intégration de #68 n'est **pas autorisée à ce stade** : elle n'a pas été fusionnée. Après autorisation explicite, fast-forward de #68 dans la branche de #64, nouvelle CI verte, vérification du 403 HTTP et clarification du rôle de `apps-monagent`, la décision pourra devenir **READY_FOR_HUMAN_REVIEW**. En aucun cas cette revue n'autorise une fusion automatique ou un déploiement production.
 
 ## 7. Livrables
 
@@ -200,6 +231,8 @@ Après fusion de #68 dans la branche de #64, nouvelle CI verte et clarification 
 - PR de rapport : #69, brouillon, cible `integration/pr54-pr56-2026-12-01`
 - PR de correction : #68, brouillon, cible `fix/site-completion-2026-12-02`
 - SHA de correction : `4464688138a932aed2722ceadf3c61269a693d13`
+- État de l'intégration : **non fusionnée**, en attente d'autorisation explicite ; fast-forward possible sans conflit.
+- `apps-monagent` : rôle non clarifié, aucun réglage Vercel modifié.
 - Fichier modifié par la PR de rapport :
   - `docs/agent-reports/PR64_FINAL_REVIEW_2026-12-02.md`
 - Fichiers modifiés par la PR de correction :
