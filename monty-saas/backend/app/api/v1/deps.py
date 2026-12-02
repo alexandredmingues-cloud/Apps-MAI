@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, load_settings
 from app.core.rbac import MontyRole, Permission, TenantContext
@@ -27,6 +27,45 @@ def get_db_session_factory(settings: Settings = Depends(get_settings)):
             )
         return None
     return factory
+
+
+def client_ip(request: Request, settings: Settings) -> str:
+    """IP cliente fiable : les en-têtes proxy ne sont lus que si le déploiement le déclare."""
+    if settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            first = forwarded.split(",", 1)[0].strip()
+            if first:
+                return first
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_auth_rate_limit(
+    request: Request,
+    settings: Settings,
+    *,
+    scope: str,
+    identity: str,
+    max_requests: int,
+    window_seconds: int,
+) -> None:
+    """Limite les tentatives d'authentification par IP et, pour le login, par compte."""
+    if not settings.auth_rate_limit_enabled:
+        return
+    decision = _rate_limiter.check_and_consume(
+        f"auth:{scope}:{identity}",
+        max_requests=max_requests,
+        window_seconds=window_seconds,
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de tentatives. Réessayez dans quelques minutes.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
 
 
 def use_postgres_tenant_store(sf: object, agency_id: str) -> bool:

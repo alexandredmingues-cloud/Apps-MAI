@@ -119,6 +119,71 @@ class SecurityHeadersTests(unittest.TestCase):
         self.assertEqual(headers["x-frame-options"], "SAMEORIGIN")
 
 
+class AuthRateLimitTests(unittest.TestCase):
+    """La limitation d'authentification ne dépend pas d'une IP proxy non déclarée."""
+
+    @staticmethod
+    def _request(headers: dict[str, str] | None = None):
+        from starlette.requests import Request
+
+        return Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/v1/auth/login",
+                "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
+                "client": ("203.0.113.10", 4242),
+                "server": ("testserver", 80),
+                "scheme": "http",
+                "http_version": "1.1",
+                "query_string": b"",
+            }
+        )
+
+    def test_proxy_headers_are_ignored_by_default(self) -> None:
+        import dataclasses
+        from app.api.v1.deps import client_ip
+        from app.core.config import load_settings
+
+        settings = dataclasses.replace(load_settings(), trust_proxy_headers=False)
+        request = self._request({"x-forwarded-for": "198.51.100.7, 10.0.0.1"})
+        self.assertEqual(client_ip(request, settings), "203.0.113.10")
+
+    def test_trusted_proxy_uses_the_first_forwarded_address(self) -> None:
+        import dataclasses
+        from app.api.v1.deps import client_ip
+        from app.core.config import load_settings
+
+        settings = dataclasses.replace(load_settings(), trust_proxy_headers=True)
+        request = self._request({"x-forwarded-for": "198.51.100.7, 10.0.0.1"})
+        self.assertEqual(client_ip(request, settings), "198.51.100.7")
+
+    def test_rate_limit_raises_429_with_retry_after(self) -> None:
+        import dataclasses
+        import uuid
+
+        from fastapi import HTTPException
+
+        from app.api.v1.deps import enforce_auth_rate_limit
+        from app.core.config import load_settings
+
+        settings = dataclasses.replace(load_settings(), auth_rate_limit_enabled=True)
+        request = self._request()
+        identity = f"test-{uuid.uuid4()}"
+        enforce_auth_rate_limit(
+            request, settings, scope="test", identity=identity, max_requests=2, window_seconds=60
+        )
+        enforce_auth_rate_limit(
+            request, settings, scope="test", identity=identity, max_requests=2, window_seconds=60
+        )
+        with self.assertRaises(HTTPException) as raised:
+            enforce_auth_rate_limit(
+                request, settings, scope="test", identity=identity, max_requests=2, window_seconds=60
+            )
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertIn("Retry-After", raised.exception.headers)
+
+
 class TrustedHostTests(unittest.TestCase):
     def _host_app(self, allowed: list[str]) -> Starlette:
         app = Starlette(routes=[Route("/api/v1/health", _ok)])
