@@ -1,10 +1,10 @@
 # MON-AGENT — Registre de Pilotage Central
 
 **Date de création :** 2026-12-01  
-**Dernière mise à jour :** 2026-12-02 10:05 CET (audit autonome continu)  
+**Dernière mise à jour :** 2026-12-02 15:13 CET (audit autonome continu)  
 **Commit de référence (main) :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
 **Auditeur :** Agent autonome permanent (Grok / MON-AGENT)  
-**Branche de travail :** `docs/master-progress-continuous-grok-2026-12-02`
+**Branche de travail :** `docs/master-progress-continuous-grok-2026-12-02-v2`
 
 ## 1. État réel du projet
 
@@ -17,9 +17,10 @@ Plateforme immobilière multi-plateformes **MONTY IMMOBILIER / MON-AGENT** :
 
 **Branche main** : dernière CI (run ~46496759052) échec Android dû à rate-limit Maven 429 (transient, pas défaut code). Backend/Frontend/Firestore success.
 
-**PR ouvertes prioritaires (2026-12-02 10:05 CET)** :
+**PR ouvertes prioritaires (2026-12-02 15:13 CET)** :
 - #4 : Flutter multiplateforme (draft, à conserver ouverte). Confirmée draft, non fusionnée.
-- #64 : Compléter le CRM web : critères acquéreur/vendeur, persistance PostgreSQL et audit du site (draft, empilée sur integration/pr54-pr56-2026-12-01). Tests backend 405 OK, typecheck/lint/build OK, E2E HTTP réel.
+- #64 : Compléter le CRM web : critères acquéreur/vendeur, persistance PostgreSQL et audit du site (draft, empilée sur integration/pr54-pr56-2026-12-01). Tests backend ~406-418 OK selon mises à jour, typecheck/lint/build OK, E2E HTTP réel. Vercel en quota.
+- #69 : revue finale indépendante de la PR #64 (draft).
 - #63 : [WIP] Sécurité web — isolation tenant des interconnexions, documents et KPIs (draft, empilée sur #58).
 - #58 : Candidat d’intégration #54 + #56 — garde-fous stockage/RLS + corrections tenant/lint (draft).
 - #56 : Durcissement P0/P1 PostgreSQL/Supabase fail-fast, garde Firebase et tests Android (draft).
@@ -72,7 +73,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 7. Tests
 
-- Backend : unittest (nombreux, ~380+ sur branches intégration avec Postgres réel ; #64 revendique 405 OK).
+- Backend : unittest (nombreux, ~380+ sur branches intégration avec Postgres réel ; #64 revendique 406-418 OK).
 - Firestore : emulator tests.
 - Android : unit + instrumented (en durcissement).
 - Frontend : typecheck + lint + build.
@@ -90,13 +91,13 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 9. Correctifs réalisés (dans branches/PR drafts)
 
-- Fail-fast stockage/DB production, isolation tenant, lint bloquant, suppression seeds, tests instrumented shell unique, signed RLS, DVF geospatial, isolation interconnexions (#63), critères CRM web + persistance PostgreSQL (#64), etc. (#50, #54, #56, #58, #60, #63, #64).
+- Fail-fast stockage/DB production, isolation tenant, lint bloquant, suppression seeds, tests instrumented shell unique, signed RLS, DVF geospatial, isolation interconnexions (#63), critères CRM web + persistance PostgreSQL (#64), etc. (#50, #54, #56, #58, #60, #63, #64, #69).
 
 ## 10. Résultats CI récents
 
 - Main : Backend/Frontend/Firestore success ; Android failure (Maven 429 transient ou secrets).
 - #58 : Backend/Frontend/Firestore/Release guard success ; Android unit/instrumented failure (project_id mismatch).
-- #64 : tests locaux backend 405 OK + frontend OK (non encore confirmés CI sur cette PR).
+- #64 : tests locaux backend 406-418 OK + frontend OK ; Vercel quota limité.
 
 ## 11. Risques de sécurité
 
@@ -119,6 +120,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 13. Historique des notes
 
+- **2026-12-02 15:13 CET (continu v2)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-02-v2. Ajout PR #69 (revue #64). Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows, branches. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-02 10:05 CET (continu)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-02. Ajout PR #64 (CRM web critères + persistance PostgreSQL + E2E). Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-02 09:15 CET (continu)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-02. Ajout PR #63 (isolation tenant interconnexions). Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-01 21:06 CET (continu v3)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-01-v3. Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
