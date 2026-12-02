@@ -6,6 +6,7 @@ on:
     branches:
       - "agent/**"
       - "fix/**"
+      - "test/**"
   pull_request:
     branches:
       - main
@@ -119,3 +120,132 @@ jobs:
         env:
           NODE_ENV: production
         run: npm run build
+
+  e2e:
+    name: Playwright CRM end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: monty_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d monty_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ENVIRONMENT: development
+      ENABLE_DEV_AUTH: "true"
+      DATABASE_URL: postgresql+asyncpg://monty_app:monty_app_test@127.0.0.1:5432/monty_test
+      DATABASE_URL_SYNC: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/monty_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+      RLS_CONTEXT_SECRET: monty-playwright-rls-secret-0123456789abcdef
+      JWT_SECRET: monty-playwright-jwt-secret-0123456789abcdef
+      ALLOWED_ORIGINS: http://127.0.0.1:3100
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3100
+      PLAYWRIGHT_API_BASE_URL: http://127.0.0.1:18000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: monty-saas/backend/requirements.txt
+      - name: Install backend dependencies
+        working-directory: monty-saas/backend
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Prepare PostgreSQL schema and app role
+        working-directory: monty-saas/backend
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
+          DROP SCHEMA IF EXISTS public CASCADE;
+          CREATE SCHEMA public;
+          GRANT ALL ON SCHEMA public TO PUBLIC;
+          SQL
+          alembic upgrade head
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'monty_app') THEN
+              CREATE ROLE monty_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            END IF;
+          END
+          $$;
+          ALTER ROLE monty_app WITH PASSWORD 'monty_app_test';
+          GRANT USAGE ON SCHEMA public TO monty_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO monty_app;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO monty_app;
+          SELECT monty_set_rls_context_secret('monty-playwright-rls-secret-0123456789abcdef');
+          SQL
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: monty-saas/frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: monty-saas/frontend
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: monty-saas/frontend
+        run: npx playwright install --with-deps chromium
+      - name: Start backend API
+        working-directory: monty-saas/backend
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 18000 > /tmp/monty-e2e-backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18000/api/v1/health > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/monty-e2e-backend.log
+          exit 1
+      - name: Start frontend
+        working-directory: monty-saas/frontend
+        run: |
+          NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:18000 nohup npm run dev -- --hostname 127.0.0.1 --port 3100 > /tmp/monty-e2e-frontend.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3100/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/monty-e2e-frontend.log
+          exit 1
+      - name: Run Playwright CRM E2E
+        working-directory: monty-saas/frontend
+        run: npm run test:e2e
+      - name: Collect E2E logs and reports
+        if: always()
+        working-directory: monty-saas/frontend
+        run: |
+          mkdir -p test-results
+          cp /tmp/monty-e2e-backend.log test-results/backend.log 2>/dev/null || true
+          cp /tmp/monty-e2e-frontend.log test-results/frontend.log 2>/dev/null || true
+      - name: Upload Playwright report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-crm-report
+          path: |
+            monty-saas/frontend/playwright-report
+            monty-saas/frontend/test-results
+          if-no-files-found: ignore
