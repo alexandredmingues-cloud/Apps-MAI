@@ -785,6 +785,11 @@ class PostgresCrmRepository:
                     ),
                     {
                         "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_max": (
+                            int(normalized_criteria.get("max_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else None
+                        ),
                         "contact_id": contact_id,
                         "tenant_agency_id": ctx.agency_id,
                     },
