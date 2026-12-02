@@ -33,6 +33,9 @@ monty-saas/backend/.env
 monty-saas/frontend/.env*
 monty-saas/frontend/.next/
 monty-saas/frontend/node_modules/
+monty-saas/frontend/test-results/
+monty-saas/frontend/playwright-report/
+monty-saas/frontend/.playwright/
 __pycache__/
 *.py[cod]
 .venv/

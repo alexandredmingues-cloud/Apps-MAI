@@ -321,6 +321,12 @@ export function CrmCockpitPanel({
       setFormError("Le budget doit être positif ou nul.");
       return;
     }
+    const buyerMaxBudget = optionalNumber(buyerCriteria.maxBudget);
+    const buyerMinBudget = optionalNumber(buyerCriteria.minBudget);
+    if (newRole === "BUYER" && buyerMinBudget !== undefined && buyerMaxBudget !== undefined && buyerMinBudget > buyerMaxBudget) {
+      setFormError("Le budget minimum ne peut pas dépasser le budget maximum.");
+      return;
+    }
     if (!hasInMemoryAccessToken()) {
       setFormError("Session Agence requise pour créer et persister un contact CRM dans PostgreSQL RLS.");
       return;
@@ -333,7 +339,7 @@ export function CrmCockpitPanel({
         role: newRole,
         country_code: newCountry,
         city: newCity,
-        budget_euro: newBudget,
+        budget_euro: newRole === "BUYER" ? (buyerMaxBudget ?? 0) : newBudget,
         search_criteria: newRole === "BUYER"
           ? {
               sectors: commaSeparated(buyerCriteria.sectors),
@@ -344,8 +350,8 @@ export function CrmCockpitPanel({
               max_bedrooms: optionalNumber(buyerCriteria.maxBedrooms),
               min_surface_m2: optionalNumber(buyerCriteria.minSurface),
               max_surface_m2: optionalNumber(buyerCriteria.maxSurface),
-              min_budget_euro: optionalNumber(buyerCriteria.minBudget),
-              max_budget_euro: newBudget > 0 ? newBudget : optionalNumber(buyerCriteria.maxBudget),
+              min_budget_euro: buyerMinBudget,
+              max_budget_euro: buyerMaxBudget,
               essential_criteria: commaSeparated(buyerCriteria.essentialCriteria),
               secondary_criteria: commaSeparated(buyerCriteria.secondaryCriteria),
             }
@@ -437,6 +443,12 @@ export function CrmCockpitPanel({
 
   async function handleSaveContactCriteria(contact: CrmContact) {
     setCriteriaSaveError(null);
+    const buyerMin = optionalNumber(buyerCriteria.minBudget);
+    const buyerMax = optionalNumber(buyerCriteria.maxBudget);
+    if (contact.role === "BUYER" && buyerMin !== undefined && buyerMax !== undefined && buyerMin > buyerMax) {
+      setCriteriaSaveError("Le budget minimum ne peut pas dépasser le budget maximum.");
+      return;
+    }
     setIsSavingCriteria(true);
     try {
       const searchCriteria = contact.role === "BUYER"
@@ -787,13 +799,15 @@ export function CrmCockpitPanel({
                     placeholder="Ville"
                     className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
                   />
-                  <input
-                    type="number"
-                    value={newBudget}
-                    onChange={(e) => setNewBudget(Number(e.target.value) || 0)}
-                    placeholder="Budget €"
-                    className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
-                  />
+                  {newRole !== "BUYER" && (
+                    <input
+                      type="number"
+                      value={newBudget}
+                      onChange={(e) => setNewBudget(Number(e.target.value) || 0)}
+                      placeholder="Budget €"
+                      className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
+                    />
+                  )}
                 </div>
                 {newRole === "BUYER" && (
                   <div className="rounded-lg border border-emeraldMid/30 bg-white p-3 space-y-2">
@@ -812,7 +826,7 @@ export function CrmCockpitPanel({
                     </div>
                     <input type="text" value={buyerCriteria.essentialCriteria} onChange={(e) => setBuyerCriteria((v) => ({ ...v, essentialCriteria: e.target.value }))} placeholder="Critères indispensables (terrasse, parking, tram...)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
                     <input type="text" value={buyerCriteria.secondaryCriteria} onChange={(e) => setBuyerCriteria((v) => ({ ...v, secondaryCriteria: e.target.value }))} placeholder="Critères secondaires (calme, ascenseur...)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
-                    <p className="text-[10px] text-slateMuted">Le champ « Budget € » reste le budget maximum historique ; le budget max. ci-dessus le complète.</p>
+                    <p className="text-[10px] text-slateMuted">Le budget maximum ci-dessus alimente le budget de référence du contact ; le budget minimum reste un critère de recherche.</p>
                   </div>
                 )}
                 {newRole === "SELLER" && (

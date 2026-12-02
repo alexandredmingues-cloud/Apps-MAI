@@ -839,10 +839,11 @@ class PostgresCrmRepository:
                         SELECT id::text, agency_id::text, entity_id::text AS contact_id, author_user_id::text, content, created_at
                         FROM advisor_private_notes
                         WHERE entity_type = 'CRM_CONTACT' AND entity_id = CAST(:cid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [
@@ -1131,11 +1132,11 @@ class PostgresCrmRepository:
                         """
                         SELECT id::text, channel, summary, occurred_at::text AS created_at
                         FROM contact_exchanges
-                        WHERE contact_id = CAST(:cid AS uuid)
+                        WHERE contact_id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         ORDER BY occurred_at DESC
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             tasks = (
@@ -1144,10 +1145,10 @@ class PostgresCrmRepository:
                         """
                         SELECT id::text, title, status, due_at::date::text AS due_date
                         FROM follow_up_tasks
-                        WHERE contact_id = CAST(:cid AS uuid)
+                        WHERE contact_id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             await write_audit_log(

@@ -336,6 +336,21 @@ class WebCrmApiE2ETests(unittest.TestCase):
             "EXCLUSIF",
         )
 
+    def test_unknown_followup_completion_returns_403(self) -> None:
+        agency = self._register("Followup")
+        headers = self._headers(agency["access_token"])
+
+        missing = self.client.post(
+            "/api/v1/crm/followups/00000000-0000-4000-8000-000000000000/complete",
+            headers=headers,
+        )
+        self.assertEqual(missing.status_code, 403, missing.text)
+
+        unauthenticated = self.client.post(
+            "/api/v1/crm/followups/00000000-0000-4000-8000-000000000000/complete"
+        )
+        self.assertEqual(unauthenticated.status_code, 401, unauthenticated.text)
+
 
 if __name__ == "__main__":
     unittest.main()
