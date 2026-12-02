@@ -10,12 +10,14 @@ Base de la PR : `integration/pr54-pr56-2026-12-01` (`0acf5b41624c9df797661d30ca5
 
 **NEEDS_FIXES — ne pas fusionner en l'état.**
 
-La CI et les deux déploiements Vercel sont verts sur le SHA exact, et aucun défaut d'isolation multi-agence exploitable n'a été trouvé. Deux défauts réels subsistent néanmoins :
+La CI et les deux checks Vercel sont verts sur le SHA exact, et aucun défaut d'isolation multi-agence exploitable n'a été trouvé. Deux défauts de code réels subsistent néanmoins :
 
 1. un test de sécurité ajouté par la PR n'est pas collecté par `unittest discover`, et il échouerait s'il l'était ;
 2. le fallback mémoire renvoie 400 pour une tâche de suivi inconnue, alors que PostgreSQL renvoie 403.
 
-Ces deux points sont corrigés dans une PR séparée, en brouillon, ciblant la branche de la PR #64 :
+Un risque de configuration reste également ouvert : `apps-mai` déploie bien `monty-saas/frontend`, mais `apps-monagent` a un `rootDirectory` nul (racine du dépôt). Son check vert ne prouve donc pas qu'il sert la bonne application. Le détail et les limites sont en §2.1 et F8.
+
+Ces deux défauts de code sont corrigés dans une PR séparée, en brouillon, ciblant la branche de la PR #64 :
 https://github.com/alexandredmingues-cloud/Apps-MAI/pull/68
 SHA de la PR de correction : `4464688138a932aed2722ceadf3c61269a693d13`
 
@@ -38,10 +40,26 @@ Titre du commit : `docs(backend): CI verte vérifiée sur eab5c76`
 | Supabase Preview | ignoré | 12:55:44 | https://supabase.com/dashboard/project/bhqkwbkcshdwvhbhaect/branches |
 
 État GitHub de la PR : `mergeable = MERGEABLE`, `mergeStateStatus = CLEAN`, brouillon (`isDraft = true`).
-Le run backend de la PR a exécuté **416 tests, OK, 0 échec, 0 skip** en **113,134 s**.
+Le run backend de la PR a exécuté **416 tests, OK, 0 échec, 0 skip** en **116,010 s**.
 Le run frontend a exécuté `npm run lint`, `npm run typecheck` et `npm run build` avec succès.
 
-Les deux projets Vercel sont donc verts sur le SHA exact. L'ancien message « Deployment rate limited » ne concerne plus la tête `c3f2b1f` ; il réapparaît sur la PR de correction #68, ce qui est un quota de déploiement et non un échec de code.
+Preuves brutes dans les logs GitHub Actions : `Ran 416 tests in 116.010s` puis `OK` pour le backend ; `eslint . --max-warnings 0`, `tsc --noEmit`, `next build` avec `✓ Generating static pages (13/13)` pour le frontend.
+
+Les deux checks Vercel sont donc verts sur le SHA exact. L'ancien message « Deployment rate limited » ne concerne plus la tête `c3f2b1f` ; il réapparaît sur la PR de correction #68, ce qui est un quota de déploiement et non un échec de code.
+
+### 2.1 Configuration effective des projets Vercel
+
+La vérification ne repose pas sur le seul statut vert. Le commentaire du bot Vercel attaché à la PR #64 contient un payload encodé, décodé depuis `gh pr view 64 --json comments`, qui décrit les deux projets du HEAD exact :
+
+| Projet | `rootDirectory` effectif | Déploiement | URL de preview |
+|---|---|---|---|
+| `apps-mai` | `monty-saas/frontend` | `6i42cBnsjf6LeUPjbMpVTRARvXSU` | `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app` |
+| `apps-monagent` | `null` (racine du dépôt) | `8eDfLqGKqYp1kbdzMQvur1A2rqsB` | `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app` |
+
+- `apps-mai` est donc correctement pointé vers le frontend Next.js. L'ancienne anomalie `rootDirectory = monty-saas/backend` n'est plus présente dans les métadonnées du HEAD.
+- `apps-monagent` a `rootDirectory = null`. La racine du dépôt ne contient pas l'application Next.js : elle contient notamment le package Firebase de tests, Android/Gradle, `render.yaml` et `monty-saas/`. Un check vert sur ce projet ne prouve donc pas qu'il sert le site ; il peut s'agir d'un projet legacy ou mal configuré.
+- Les deux URLs de preview répondent `302` vers l'authentification Vercel (`vercel.com/sso-api`) : leur HTML et leur runtime ne sont pas accessibles sans session/token Vercel. Aucun réglage Vercel n'a été modifié.
+- Le payload du bot est une preuve de configuration liée au HEAD, pas un log de build complet. Le dashboard Vercel et les logs détaillés restent inaccessibles avec les droits disponibles ; cette limite est explicite.
 
 ## 3. Audit du diff
 
@@ -129,7 +147,7 @@ Ces vérifications ne remplacent pas un test navigateur Playwright/Cypress : auc
 
 | Commande | Résultat | Portée |
 |---|---|---|
-| CI `python -m unittest discover -s tests -v` sur `c3f2b1f` | **416 tests OK**, 113,134 s | Suite backend complète avec PostgreSQL 16 |
+| CI `python -m unittest discover -s tests -v` sur `c3f2b1f` | **416 tests OK**, 116,010 s | Suite backend complète avec PostgreSQL 16 |
 | CI frontend `lint`, `typecheck`, `build` sur `c3f2b1f` | succès | Build Next.js |
 | `python -m unittest tests.test_phase2_crm_marketplace -v` sur `c3f2b1f` | **15 tests OK** | CRM/RGPD en mémoire |
 | `python -m unittest tests.test_v2_security_persistence.V2AuthAndInvitesTests -v` sur `c3f2b1f` | **1 test OK** | Le test d'invitation n'est pas collecté (F1) |
@@ -142,12 +160,12 @@ Le test `test_register_login_and_team_invites` apparaît maintenant dans le log 
 
 ### 4.2 Tests non exécutés ou non probants
 
-- **Aucun test navigateur réel** (Playwright/Cypress). Les parcours sont couverts par des tests HTTP FastAPI, pas par un navigateur.
+- **Aucun test navigateur réel** (Playwright/Cypress). `monty-saas/frontend/package.json` n'a ni dépendance ni script Playwright/Cypress ; `@playwright/test` n'apparaît que comme peer optionnelle de `next` dans `package-lock.json` ; aucun `playwright.config.*`, dossier `e2e/` ou test de navigation n'existe. Les parcours sont couverts par des tests HTTP FastAPI, pas par un navigateur. C'est une mission frontend séparée, non implémentée ici.
 - **Aucun test Android, émulateur ou appareil physique** : hors périmètre web de cette PR.
-- **Aucun redémarrage réel API/worker ARQ** : les tests `test_redis_worker_tasks_real_execution` et `test_worker_jobs_are_idempotent_when_replayed` appellent directement les fonctions avec `CrmService` en mémoire. Ils ne démarrent ni Redis ni un worker ARQ et ne prouvent donc pas la reprise après crash.
+- **Aucun redémarrage réel API/worker ARQ** : `test_redis_worker_tasks_real_execution` (`tests/test_v2_security_persistence.py:270`) et `test_worker_jobs_are_idempotent_when_replayed` (`:312`) appellent directement `run_csv_excel_import_job` / `run_rgpd_retention_sweep` avec `{"crm_service": CrmService()}`. Ils ne démarrent ni Redis, ni un worker ARQ, ni un processus API, et ne couvrent pas la reprise après arrêt brutal. Le nom du premier test et le commentaire « ARQ rejoue un job après un crash » surévaluent la preuve.
 - **Aucun test contre Supabase distant** : la CI utilise PostgreSQL 16 local au runner.
 - **Aucun déploiement production** et aucune fusion.
-- **Vercel de la PR #68** : échec par quota (`Deployment rate limited — retry in 24 hours`), pas par code. Les Vercel de la PR #64, eux, sont verts.
+- **Vercel de la PR #68** : échec par quota (`Deployment rate limited — retry in 24 hours`), pas par code. Les Vercel de la PR #64, eux, sont verts, avec la réserve de configuration `apps-monagent` décrite en §2.1.
 
 ### 4.3 Tentative locale de suite complète
 
@@ -163,16 +181,18 @@ Une suite complète locale a été tentée sur `c3f2b1f`. PostgreSQL n'est pas i
 | F4 | **Info** | `list_private_notes` et l'export RGPD lisent les lignes liées par `contact_id` sans répéter `agency_id`, en s'appuyant sur la RLS. Le contact parent est bien scopé. | `app/db/postgres_repositories.py:835-847` et `:1128-1152`. | Ajouter `agency_id = :aid` en défense en profondeur si souhaité ; pas de vulnérabilité démontrée. |
 | F5 | **Info** | La PR #64 contient des commits de la mission #65/#66 (tests de sécurité V2, doc BACKEND) sans rapport direct avec le CRM web. | Commit `eab5c76` et fichiers `docs/agent-reports/BACKEND.md`, `tests/test_v2_security_persistence.py`. | Séparer lors d'une prochaine PR ; aucun impact fonctionnel constaté. |
 | F6 | **Info** | `git diff --check` signale des espaces de fin de ligne dans la documentation. | `docs/agent-reports/PR64_AUDIT_2026-12-02.md:3-7`. | Nettoyage cosmétique. |
-| F7 | **Info** | La description de la PR #64 contient encore des chiffres périmés (406 tests, ancien SHA, Vercel rouge) avant un addendum plus récent. | Corps de la PR #64. | Le relecteur doit se fier à ce rapport et à l'addendum, pas aux premiers tableaux. |
+| F7 | **Info** | La description de la PR #64 contient encore des informations périmées et contradictoires : ancien SHA, Vercel rouge, `rootDirectory = monty-saas/backend` alors que les métadonnées du HEAD indiquent `monty-saas/frontend`. | Corps de la PR #64 ; payload Vercel du HEAD (§2.1). | Mettre à jour la description avant la revue humaine ; ne pas s'y fier pour l'état courant. |
+| F8 | **Moyenne** | `apps-monagent` a `rootDirectory = null` (racine du dépôt), qui ne contient pas l'application Next.js. Le check est vert, mais ne prouve pas que le bon projet sert le site. | Payload Vercel du HEAD ; `package.json` racine = tests Firebase ; frontend réel dans `monty-saas/frontend`. | Faire confirmer par le propriétaire Vercel si ce projet est legacy ou s'il doit pointer vers le frontend ; ne modifier aucun réglage dans cette mission. |
+| F9 | **Info** | Aucun test Playwright/Cypress, aucun dossier `e2e/`, aucun script navigateur. | `monty-saas/frontend/package.json` ; `package-lock.json` (peer optionnelle seulement). | Ticket frontend séparé pour les parcours acquéreur/vendeur ; ne pas présenter les tests HTTP comme E2E. |
 
 ## 6. Décision argumentée
 
-La PR #64 est techniquement solide sur le périmètre web : le SHA exact est vert sur GitHub Actions et sur les deux projets Vercel, le build frontend est reproductible localement, les parcours HTTP répondent, et l'isolation multi-agence n'a pas montré de faille exploitable.
+La PR #64 est techniquement solide sur le périmètre web : le SHA exact est vert sur GitHub Actions, le build frontend est reproductible localement, les parcours HTTP répondent, et l'isolation multi-agence n'a pas montré de faille exploitable. `apps-mai` pointe bien vers `monty-saas/frontend`.
 
-Elle ne doit cependant pas être déclarée prête sur la seule base de la CI verte, car F1 montre qu'un test de sécurité ajouté par la PR n'était pas exécuté et aurait échoué, et F2 montre une divergence de contrat entre le fallback mémoire et PostgreSQL. Ces deux défauts sont corrigés dans la PR #68, séparée et en brouillon.
+Elle ne doit cependant pas être déclarée prête sur la seule base de la CI verte, car F1 montre qu'un test de sécurité ajouté par la PR n'était pas exécuté et aurait échoué, et F2 montre une divergence de contrat entre le fallback mémoire et PostgreSQL. Ces deux défauts sont corrigés dans la PR #68, séparée et en brouillon. F8 ajoute une réserve de déploiement : le check `apps-monagent` est vert, mais son `rootDirectory` nul ne démontre pas qu'il sert le site.
 
 **Décision : NEEDS_FIXES.**
-Après fusion de #68 dans la branche de #64 et nouvelle CI verte, la décision pourra devenir **READY_FOR_HUMAN_REVIEW**. En aucun cas cette revue n'autorise une fusion automatique ou un déploiement production.
+Après fusion de #68 dans la branche de #64, nouvelle CI verte et clarification du rôle de `apps-monagent`, la décision pourra devenir **READY_FOR_HUMAN_REVIEW**. En aucun cas cette revue n'autorise une fusion automatique ou un déploiement production.
 
 ## 7. Livrables
 
