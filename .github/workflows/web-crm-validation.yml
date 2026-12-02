@@ -6,6 +6,7 @@ on:
     branches:
       - "agent/**"
       - "fix/**"
+      - "test/**"
   pull_request:
     branches:
       - main
