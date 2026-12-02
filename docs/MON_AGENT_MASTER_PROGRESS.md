@@ -1,7 +1,7 @@
 # MON-AGENT — Registre de Pilotage Central
 
 **Date de création :** 2026-12-01  
-**Dernière mise à jour :** 2026-12-02 09:15 CET (audit autonome continu)  
+**Dernière mise à jour :** 2026-12-02 10:05 CET (audit autonome continu)  
 **Commit de référence (main) :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
 **Auditeur :** Agent autonome permanent (Grok / MON-AGENT)  
 **Branche de travail :** `docs/master-progress-continuous-grok-2026-12-02`
@@ -17,8 +17,9 @@ Plateforme immobilière multi-plateformes **MONTY IMMOBILIER / MON-AGENT** :
 
 **Branche main** : dernière CI (run ~46496759052) échec Android dû à rate-limit Maven 429 (transient, pas défaut code). Backend/Frontend/Firestore success.
 
-**PR ouvertes prioritaires (2026-12-02 09:15 CET)** :
-- #4 : Flutter multiplateforme (draft, à conserver ouverte). Confirmée draft.
+**PR ouvertes prioritaires (2026-12-02 10:05 CET)** :
+- #4 : Flutter multiplateforme (draft, à conserver ouverte). Confirmée draft, non fusionnée.
+- #64 : Compléter le CRM web : critères acquéreur/vendeur, persistance PostgreSQL et audit du site (draft, empilée sur integration/pr54-pr56-2026-12-01). Tests backend 405 OK, typecheck/lint/build OK, E2E HTTP réel.
 - #63 : [WIP] Sécurité web — isolation tenant des interconnexions, documents et KPIs (draft, empilée sur #58).
 - #58 : Candidat d’intégration #54 + #56 — garde-fous stockage/RLS + corrections tenant/lint (draft).
 - #56 : Durcissement P0/P1 PostgreSQL/Supabase fail-fast, garde Firebase et tests Android (draft).
@@ -33,11 +34,11 @@ Plateforme immobilière multi-plateformes **MONTY IMMOBILIER / MON-AGENT** :
 
 | Domaine | Fonctionnalité | Statut | Notes |
 |---------|------------------|--------|-------|
-| CRM | Contacts, acquéreurs, vendeurs, Kanban | Partiellement fonctionnelle | Code Android + backend présent, isolation tenant en hardening |
+| CRM | Contacts, acquéreurs, vendeurs, Kanban | Partiellement fonctionnelle | Code Android + backend présent ; #64 renforce persistance web PostgreSQL + critères + isolation |
 | Estimation | DVF, Price Index, DPE | Partiellement fonctionnelle | Services Android + backend, DVF géospatial en #58 |
 | IA | Monty AI Core multi-fournisseurs, chatbot | Partiellement fonctionnelle | Architecture présente, tests unitaires |
 | Auth | Firebase + JWT SaaS | Partiellement fonctionnelle | Échange présent, garde-fous en cours |
-| Multi-agences | RLS PostgreSQL, Firestore rules | En cours de durcissement | P0 prioritaires dans #56/#58/#60/#63 |
+| Multi-agences | RLS PostgreSQL, Firestore rules | En cours de durcissement | P0 prioritaires dans #56/#58/#60/#63/#64 |
 | Paiements | Stripe Checkout + Webhooks | Non vérifiée | Code présent, audit requis |
 | Documents | Vault vendeur/acquéreur | Partiellement fonctionnelle | Code présent |
 | Cartographie / Urbanisme | Map, cadastre, PLU | Partiellement fonctionnelle | Services Android |
@@ -71,7 +72,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 7. Tests
 
-- Backend : unittest (nombreux, ~380+ sur branches intégration avec Postgres réel).
+- Backend : unittest (nombreux, ~380+ sur branches intégration avec Postgres réel ; #64 revendique 405 OK).
 - Firestore : emulator tests.
 - Android : unit + instrumented (en durcissement).
 - Frontend : typecheck + lint + build.
@@ -79,7 +80,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 8. Bugs ouverts / priorités P0-P1
 
-1. Isolation multi-agences (Postgres + Firestore) — en cours (#58, #60, #63).
+1. Isolation multi-agences (Postgres + Firestore) — en cours (#58, #60, #63, #64).
 2. CI échecs Android (secrets Firebase mismatch ou rate-limits) — humain requis pour secrets.
 3. Migrations sur base vierge (corrigées en branches).
 4. Firebase config réelle vs stub, signing Android Release.
@@ -89,12 +90,13 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 9. Correctifs réalisés (dans branches/PR drafts)
 
-- Fail-fast stockage/DB production, isolation tenant, lint bloquant, suppression seeds, tests instrumented shell unique, signed RLS, DVF geospatial, isolation interconnexions (#63), etc. (#50, #54, #56, #58, #60, #63).
+- Fail-fast stockage/DB production, isolation tenant, lint bloquant, suppression seeds, tests instrumented shell unique, signed RLS, DVF geospatial, isolation interconnexions (#63), critères CRM web + persistance PostgreSQL (#64), etc. (#50, #54, #56, #58, #60, #63, #64).
 
 ## 10. Résultats CI récents
 
 - Main : Backend/Frontend/Firestore success ; Android failure (Maven 429 transient ou secrets).
 - #58 : Backend/Frontend/Firestore/Release guard success ; Android unit/instrumented failure (project_id mismatch).
+- #64 : tests locaux backend 405 OK + frontend OK (non encore confirmés CI sur cette PR).
 
 ## 11. Risques de sécurité
 
@@ -107,7 +109,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 ## 12. Prochaines priorités
 
 1. Préserver l’existant.
-2. Sécuriser isolation multi-agences (continuer hardening, valider #63).
+2. Sécuriser isolation multi-agences (continuer hardening, valider #63/#64).
 3. Stabiliser CI (corriger secrets Firebase humainement ; pas de neutralisation).
 4. Finaliser tests Android Release + instrumented avec secrets réels.
 5. Audit Stripe + webhooks.
@@ -117,6 +119,7 @@ Statuts possibles : Fonctionnelle et testée / Partiellement fonctionnelle / Sim
 
 ## 13. Historique des notes
 
+- **2026-12-02 10:05 CET (continu)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-02. Ajout PR #64 (CRM web critères + persistance PostgreSQL + E2E). Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-02 09:15 CET (continu)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-02. Ajout PR #63 (isolation tenant interconnexions). Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-01 21:06 CET (continu v3)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-01-v3. Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
 - **2026-12-01 16:09 UTC (continu)** : Mise à jour sur docs/master-progress-continuous-grok-2026-12-01. Confirmation PR #4 draft ouverte. Inventaire confirmé via tree, PRs, workflows. Aucune fusion, aucun déploiement, aucun secret exposé, PR #4 intacte.
