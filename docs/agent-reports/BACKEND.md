@@ -1283,7 +1283,8 @@ test_rgpd_purge_is_tenant_scoped ... ok
 - Tests : **406** (base) → **412** (ré-audit §15) → **416** avec 0 skip (cette mission). Les mentions
   « 406 tests » du corps de PR et des anciens rapports sont périmées ; la valeur de référence est 416.
 - CI : `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` passent
-  sur `c573dc3` (constat GitHub de Manus, 12:39 UTC).
+  sur `c573dc3` (constat GitHub de Manus, 12:39 UTC) **et sur `eab5c76`** (vérification directe des
+  check-runs, `conclusion: success` pour les deux workflows). `Supabase Preview` reste `skipped`.
 - Vercel : `apps-mai` a `rootDirectory = monty-saas/backend`, ce qui est une erreur de configuration
   du projet Vercel (le site à héberger est `monty-saas/frontend`). Ce n'est pas corrigeable depuis le
   dépôt : action requise dans Vercel → Project Settings → General → Root Directory. Je n'ai rien
