@@ -266,6 +266,13 @@ class NotariesRnicAndInterconnectionsTests(unittest.TestCase):
             country_code=CountryCode.FR,
             city="Lyon",
             budget_euro=450000,
+            search_criteria={
+                "sectors": ["Lyon"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 2,
+                "min_surface_m2": 65,
+                "max_budget_euro": 450000,
+            },
         )
         prop = portfolio.create_property(
             self.director,
@@ -275,6 +282,7 @@ class NotariesRnicAndInterconnectionsTests(unittest.TestCase):
             price=410000,
             surface=76,
             bedrooms=2,
+            rooms=3,
             dpe="B",
             mandate="EXCLUSIF",
         )

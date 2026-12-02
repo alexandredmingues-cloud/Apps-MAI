@@ -109,7 +109,7 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div
             role="group"
             aria-label="Language selector"
@@ -141,10 +141,11 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
           </Link>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-goldAntique text-emeraldDeep text-xs sm:text-sm font-bold hover:bg-goldChampagne transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-goldAntique text-emeraldDeep text-xs sm:text-sm font-bold hover:bg-goldChampagne transition whitespace-nowrap"
           >
-            <Briefcase className="w-4 h-4" />
-            {t.navProSaas}
+            <Briefcase className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{t.navProSaas}</span>
+            <span className="sm:hidden">Pro</span>
           </Link>
         </div>
       </div>

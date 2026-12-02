@@ -40,71 +40,11 @@ interface CrmCockpitPanelProps {
   initialTab?: "contacts" | "followups" | "web_leads" | "csv_rgpd";
 }
 
-const SEED_LOCAL_CONTACTS: CrmContact[] = [
-  {
-    id: "cnt-fr-1",
-    agency_id: "agency-france-reseau",
-    assigned_user_id: "usr-director",
-    country_code: "FR",
-    full_name: "Camille Laurent",
-    email: "camille.laurent@exemple.fr",
-    phone: "06 42 18 90 11",
-    role: "BUYER",
-    city: "Lyon",
-    budget_euro: 420000,
-    legal_basis: "MESURES_PRECONTRACTUELLES",
-    consent_granted: true,
-    retention_until: "2029-11-25",
-    created_at: "2026-10-25",
-    last_contact_at: "2026-11-20",
-    has_missing_docs: false,
-    pending_offer_days: 0,
-    last_visit_days_ago: 4,
-    is_anonymized: false,
-  },
-  {
-    id: "cnt-fr-2",
-    agency_id: "agency-france-reseau",
-    assigned_user_id: "usr-agent",
-    country_code: "FR",
-    full_name: "Thomas Mercier",
-    email: "thomas.mercier@exemple.fr",
-    phone: "06 77 31 04 55",
-    role: "SELLER",
-    city: "Bordeaux",
-    budget_euro: 540000,
-    legal_basis: "EXECUTION_MANDAT",
-    consent_granted: true,
-    retention_until: "2031-11-25",
-    created_at: "2026-10-10",
-    last_contact_at: "2026-11-15",
-    has_missing_docs: true,
-    pending_offer_days: 8,
-    last_visit_days_ago: null,
-    is_anonymized: false,
-  },
-  {
-    id: "cnt-pt-1",
-    agency_id: "agency-france-reseau",
-    assigned_user_id: "usr-director",
-    country_code: "PT",
-    full_name: "Inês Ferreira",
-    email: "ines.ferreira@exemplo.pt",
-    phone: "+351 912 345 678",
-    role: "BUYER",
-    city: "Lisboa",
-    budget_euro: 360000,
-    legal_basis: "CONSENTEMENT_EXPLICITE",
-    consent_granted: true,
-    retention_until: "2029-11-25",
-    created_at: "2026-11-04",
-    last_contact_at: "2026-11-22",
-    has_missing_docs: false,
-    pending_offer_days: 0,
-    last_visit_days_ago: null,
-    is_anonymized: false,
-  },
-];
+function optionalNumber(value: string): number | undefined {
+  if (!value.trim()) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
 
 function sanitizeSpreadsheetCell(value: string | number): string {
   const s = String(value);
@@ -119,13 +59,13 @@ export function CrmCockpitPanel({
   initialTab = "contacts",
 }: CrmCockpitPanelProps) {
   const [tab, setTab] = useState<"contacts" | "followups" | "web_leads" | "csv_rgpd">(initialTab);
-  const [contacts, setContacts] = useState<CrmContact[]>(SEED_LOCAL_CONTACTS);
+  const [contacts, setContacts] = useState<CrmContact[]>([]);
   const [webLeads, setWebLeads] = useState<PublicInboundLead[]>([]);
   const [leadKeywords, setLeadKeywords] = useState<LeadKeywordRule[]>([]);
   const [kwCategory, setKwCategory] = useState("VENDEURS");
   const [kwText, setKwText] = useState("");
   const [kwGeo, setKwGeo] = useState("France entière");
-  const [selectedContactId, setSelectedContactId] = useState<string>(SEED_LOCAL_CONTACTS[0].id);
+  const [selectedContactId, setSelectedContactId] = useState<string>("");
   const [roleFilter, setRoleFilter] = useState<ContactRole | "ALL">(initialRoleFilter);
   const [countryFilter, setCountryFilter] = useState<"ALL" | CountryCode>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -143,10 +83,15 @@ export function CrmCockpitPanel({
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
-  const [newCity, setNewCity] = useState("Lyon");
-  const [newBudget, setNewBudget] = useState(350000);
+  const [newCity, setNewCity] = useState("");
+  const [newBudget, setNewBudget] = useState(0);
   const [newRole, setNewRole] = useState<ContactRole>("BUYER");
   const [newCountry, setNewCountry] = useState<CountryCode>("FR");
+  const [buyerCriteria, setBuyerCriteria] = useState({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "", maxBudget: "" });
+  const [sellerCriteria, setSellerCriteria] = useState({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
+  const [editingCriteriaContactId, setEditingCriteriaContactId] = useState<string | null>(null);
+  const [criteriaSaveError, setCriteriaSaveError] = useState<string | null>(null);
+  const [isSavingCriteria, setIsSavingCriteria] = useState(false);
 
   // Relances automatiques & états UX
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
@@ -354,6 +299,26 @@ export function CrmCockpitPanel({
         country_code: newCountry,
         city: newCity,
         budget_euro: newBudget,
+        search_criteria: newRole === "BUYER"
+          ? {
+              sectors: buyerCriteria.sectors.split(",").map((value) => value.trim()).filter(Boolean),
+              property_types: buyerCriteria.propertyTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean),
+              min_rooms: optionalNumber(buyerCriteria.minRooms),
+              max_rooms: optionalNumber(buyerCriteria.maxRooms),
+              min_surface_m2: optionalNumber(buyerCriteria.minSurface),
+              max_surface_m2: optionalNumber(buyerCriteria.maxSurface),
+              max_budget_euro: newBudget > 0 ? newBudget : undefined,
+            }
+          : newRole === "SELLER"
+            ? {
+                sector: sellerCriteria.sector.trim(),
+                property_type: sellerCriteria.propertyType,
+                rooms: optionalNumber(sellerCriteria.rooms),
+                surface_m2: optionalNumber(sellerCriteria.surface),
+                asking_price_euro: optionalNumber(sellerCriteria.askingPrice),
+                property_address: sellerCriteria.address.trim(),
+              }
+            : {},
       });
       setContacts((prev) => [created, ...prev]);
       setSelectedContactId(created.id);
@@ -361,9 +326,74 @@ export function CrmCockpitPanel({
       setNewName("");
       setNewEmail("");
       setNewPhone("");
+      setNewCity("");
+      setNewBudget(0);
+      setNewRole("BUYER");
+      setNewCountry("FR");
+      setBuyerCriteria({ sectors: "", propertyTypes: "APPARTEMENT", minRooms: "", maxRooms: "", minSurface: "", maxSurface: "", maxBudget: "" });
+      setSellerCriteria({ sector: "", propertyType: "APPARTEMENT", rooms: "", surface: "", askingPrice: "", address: "" });
       setShowCreateForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Échec d'enregistrement du contact CRM.");
+    }
+  }
+
+  function beginEditContactCriteria(contact: CrmContact) {
+    const criteria = contact.search_criteria ?? {};
+    setCriteriaSaveError(null);
+    setEditingCriteriaContactId(contact.id);
+    if (contact.role === "BUYER") {
+      setBuyerCriteria({
+        sectors: (criteria.sectors ?? []).join(", "),
+        propertyTypes: (criteria.property_types ?? ["APPARTEMENT"]).join(", "),
+        minRooms: criteria.min_rooms?.toString() ?? "",
+        maxRooms: criteria.max_rooms?.toString() ?? "",
+        minSurface: criteria.min_surface_m2?.toString() ?? "",
+        maxSurface: criteria.max_surface_m2?.toString() ?? "",
+        maxBudget: (criteria.max_budget_euro ?? contact.budget_euro ?? 0).toString(),
+      });
+    } else if (contact.role === "SELLER") {
+      setSellerCriteria({
+        sector: criteria.sector ?? "",
+        propertyType: criteria.property_type ?? "APPARTEMENT",
+        rooms: criteria.rooms?.toString() ?? "",
+        surface: criteria.surface_m2?.toString() ?? "",
+        askingPrice: criteria.asking_price_euro?.toString() ?? "",
+        address: criteria.property_address ?? "",
+      });
+    }
+  }
+
+  async function handleSaveContactCriteria(contact: CrmContact) {
+    setCriteriaSaveError(null);
+    setIsSavingCriteria(true);
+    try {
+      const searchCriteria = contact.role === "BUYER"
+        ? {
+            sectors: buyerCriteria.sectors.split(",").map((value) => value.trim()).filter(Boolean),
+            property_types: buyerCriteria.propertyTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean),
+            min_rooms: optionalNumber(buyerCriteria.minRooms),
+            max_rooms: optionalNumber(buyerCriteria.maxRooms),
+            min_surface_m2: optionalNumber(buyerCriteria.minSurface),
+            max_surface_m2: optionalNumber(buyerCriteria.maxSurface),
+            max_budget_euro: optionalNumber(buyerCriteria.maxBudget),
+          }
+        : {
+            sector: sellerCriteria.sector.trim(),
+            property_type: sellerCriteria.propertyType,
+            rooms: optionalNumber(sellerCriteria.rooms),
+            surface_m2: optionalNumber(sellerCriteria.surface),
+            asking_price_euro: optionalNumber(sellerCriteria.askingPrice),
+            property_address: sellerCriteria.address.trim(),
+          };
+      const updated = await montyApi.updateCrmContactSearchCriteria(contact.id, searchCriteria);
+      setContacts((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+      setEditingCriteriaContactId(null);
+      setStatusMessage("Critères immobiliers mis à jour et enregistrés.");
+    } catch (err) {
+      setCriteriaSaveError(err instanceof Error ? err.message : "Impossible d'enregistrer les critères.");
+    } finally {
+      setIsSavingCriteria(false);
     }
   }
 
@@ -485,6 +515,7 @@ export function CrmCockpitPanel({
           role: contact.role,
           city: contact.city,
           budget_euro: contact.budget_euro,
+          search_criteria: contact.search_criteria,
           legal_basis: contact.legal_basis,
           retention_until: contact.retention_until,
         },
@@ -686,6 +717,35 @@ export function CrmCockpitPanel({
                     className="rounded-lg border border-borderSubtle bg-white px-2.5 py-1.5"
                   />
                 </div>
+                {newRole === "BUYER" && (
+                  <div className="rounded-lg border border-emeraldMid/30 bg-white p-3 space-y-2">
+                    <p className="font-bold text-emeraldDeep">Critères de recherche acquéreur</p>
+                    <input type="text" value={buyerCriteria.sectors} onChange={(e) => setBuyerCriteria((v) => ({ ...v, sectors: e.target.value }))} placeholder="Secteurs recherchés (séparés par des virgules)" className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <input type="text" value={buyerCriteria.propertyTypes} onChange={(e) => setBuyerCriteria((v) => ({ ...v, propertyTypes: e.target.value }))} placeholder="Types : APPARTEMENT, MAISON, TERRAIN..." className="w-full rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="number" min="0" max="30" value={buyerCriteria.minRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minRooms: e.target.value }))} placeholder="Pièces min." className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" max="30" value={buyerCriteria.maxRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxRooms: e.target.value }))} placeholder="Pièces max." className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" value={buyerCriteria.minSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minSurface: e.target.value }))} placeholder="Surface min. m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" value={buyerCriteria.maxSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxSurface: e.target.value }))} placeholder="Surface max. m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    </div>
+                    <p className="text-[10px] text-slateMuted">Le budget maximum est repris du champ « Budget € » ci-dessus.</p>
+                  </div>
+                )}
+                {newRole === "SELLER" && (
+                  <div className="rounded-lg border border-emeraldMid/30 bg-white p-3 space-y-2">
+                    <p className="font-bold text-emeraldDeep">Caractéristiques du bien vendeur</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" value={sellerCriteria.sector} onChange={(e) => setSellerCriteria((v) => ({ ...v, sector: e.target.value }))} placeholder="Secteur / quartier" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <select value={sellerCriteria.propertyType} onChange={(e) => setSellerCriteria((v) => ({ ...v, propertyType: e.target.value }))} className="rounded-lg border border-borderSubtle px-2 py-1.5">
+                        <option value="APPARTEMENT">Appartement</option><option value="MAISON">Maison</option><option value="TERRAIN">Terrain</option><option value="IMMEUBLE">Immeuble</option><option value="AUTRE">Autre</option>
+                      </select>
+                      <input type="number" min="0" max="30" value={sellerCriteria.rooms} onChange={(e) => setSellerCriteria((v) => ({ ...v, rooms: e.target.value }))} placeholder="Nombre de pièces" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" step="0.1" value={sellerCriteria.surface} onChange={(e) => setSellerCriteria((v) => ({ ...v, surface: e.target.value }))} placeholder="Surface m²" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="number" min="0" value={sellerCriteria.askingPrice} onChange={(e) => setSellerCriteria((v) => ({ ...v, askingPrice: e.target.value }))} placeholder="Prix souhaité €" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                      <input type="text" value={sellerCriteria.address} onChange={(e) => setSellerCriteria((v) => ({ ...v, address: e.target.value }))} placeholder="Adresse du bien" className="rounded-lg border border-borderSubtle px-2.5 py-1.5" />
+                    </div>
+                  </div>
+                )}
                 <button type="submit" className="w-full py-2 rounded-lg bg-emeraldDeep text-goldChampagne font-bold">
                   Enregistrer le contact
                 </button>
@@ -693,6 +753,12 @@ export function CrmCockpitPanel({
             )}
 
             <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+              {filteredContacts.length === 0 && (
+                <div className="rounded-xl border border-dashed border-borderSubtle bg-ivoryWarm p-4 text-xs text-slateMuted">
+                  Aucun contact enregistré pour cette agence. Créez un contact ou importez un fichier CSV pour
+                  commencer — aucun contact de démonstration n&apos;est affiché.
+                </div>
+              )}
               {filteredContacts.map((c) => (
                 <button
                   key={c.id}
@@ -758,6 +824,54 @@ export function CrmCockpitPanel({
                       Conservation max : <strong>{selectedContact.retention_until}</strong>
                     </span>
                   </div>
+                  {["BUYER", "SELLER"].includes(selectedContact.role) && (
+                    <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-emerald-900">Critères immobiliers</p>
+                        {editingCriteriaContactId !== selectedContact.id ? (
+                          <button type="button" onClick={() => beginEditContactCriteria(selectedContact)} className="rounded-lg border border-emerald-700 px-3 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-50">
+                            Modifier les critères
+                          </button>
+                        ) : (
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => setEditingCriteriaContactId(null)} className="rounded-lg border border-slate-300 px-3 py-1.5">Annuler</button>
+                            <button type="button" disabled={isSavingCriteria} onClick={() => handleSaveContactCriteria(selectedContact)} className="rounded-lg bg-emerald-800 px-3 py-1.5 font-semibold text-white disabled:opacity-50">
+                              {isSavingCriteria ? "Enregistrement…" : "Enregistrer"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {criteriaSaveError && <p role="alert" className="text-red-700">{criteriaSaveError}</p>}
+                      {editingCriteriaContactId === selectedContact.id ? (
+                        selectedContact.role === "BUYER" ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label>Secteurs (séparés par virgule)<input value={buyerCriteria.sectors} onChange={(e) => setBuyerCriteria((v) => ({ ...v, sectors: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Types de biens<input value={buyerCriteria.propertyTypes} onChange={(e) => setBuyerCriteria((v) => ({ ...v, propertyTypes: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Pièces minimum<input type="number" min="0" step="1" value={buyerCriteria.minRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minRooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Pièces maximum<input type="number" min="0" step="1" value={buyerCriteria.maxRooms} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxRooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface minimum (m²)<input type="number" min="0" step="0.5" value={buyerCriteria.minSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, minSurface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface maximum (m²)<input type="number" min="0" step="0.5" value={buyerCriteria.maxSurface} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxSurface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Budget maximum (€)<input type="number" min="0" step="1000" value={buyerCriteria.maxBudget} onChange={(e) => setBuyerCriteria((v) => ({ ...v, maxBudget: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label>Secteur<input value={sellerCriteria.sector} onChange={(e) => setSellerCriteria((v) => ({ ...v, sector: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Type de bien<input value={sellerCriteria.propertyType} onChange={(e) => setSellerCriteria((v) => ({ ...v, propertyType: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Nombre de pièces<input type="number" min="0" step="1" value={sellerCriteria.rooms} onChange={(e) => setSellerCriteria((v) => ({ ...v, rooms: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Surface (m²)<input type="number" min="0" step="0.5" value={sellerCriteria.surface} onChange={(e) => setSellerCriteria((v) => ({ ...v, surface: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Prix souhaité (€)<input type="number" min="0" step="1000" value={sellerCriteria.askingPrice} onChange={(e) => setSellerCriteria((v) => ({ ...v, askingPrice: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                            <label>Adresse du bien<input value={sellerCriteria.address} onChange={(e) => setSellerCriteria((v) => ({ ...v, address: e.target.value }))} className="mt-1 w-full rounded-lg border p-2" /></label>
+                          </div>
+                        )
+                      ) : (
+                        <p className="text-emerald-950">
+                          {selectedContact.role === "BUYER"
+                            ? `Secteurs : ${(selectedContact.search_criteria?.sectors ?? []).join(", ") || "Non précisés"} · Types : ${(selectedContact.search_criteria?.property_types ?? []).join(", ") || "Non précisés"} · Pièces : ${selectedContact.search_criteria?.min_rooms ?? "—"} à ${selectedContact.search_criteria?.max_rooms ?? "—"} · Surface : ${selectedContact.search_criteria?.min_surface_m2 ?? "—"} à ${selectedContact.search_criteria?.max_surface_m2 ?? "—"} m² · Budget max. : ${(selectedContact.search_criteria?.max_budget_euro ?? selectedContact.budget_euro).toLocaleString("fr-FR")} €`
+                            : `Bien : ${selectedContact.search_criteria?.property_type || "Non précisé"} · Secteur : ${selectedContact.search_criteria?.sector || "Non précisé"} · ${selectedContact.search_criteria?.rooms ?? "—"} pièces · ${selectedContact.search_criteria?.surface_m2 ?? "—"} m² · Prix souhaité : ${selectedContact.search_criteria?.asking_price_euro?.toLocaleString("fr-FR") ?? "—"} € · Adresse : ${selectedContact.search_criteria?.property_address || "Non précisée"}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Notes privées conseiller (strictement cloisonnées) */}

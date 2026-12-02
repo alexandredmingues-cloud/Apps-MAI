@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 from datetime import date, datetime, timezone
 from typing import Any, Callable
 import uuid
@@ -9,6 +10,7 @@ from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import redact_direct_pii_for_ai
 from app.core.security import InputSanitizer
 from app.domain.country_packs import CountryCode
+from app.domain.real_estate_engines import BuyerMatchInput, PropertyMatchInput, compute_compatibility
 from app.domain.portfolio_and_leads_service import (
     LeadKind,
     LeadStatus,
@@ -89,6 +91,7 @@ class PostgresPortfolioLeadsRepository:
             price=int(row["price_euro"]),
             surface=int(row["surface_m2"]),
             bedrooms=int(row["bedrooms"] or 0),
+            rooms=max(1, int(row.get("rooms") or 1)),
             dpe=str(row["dpe"] or "C"),
             mandate=mandate,
             docs_ratio=float(row["docs_ratio"] if row.get("docs_ratio") is not None else 0.70),
@@ -170,12 +173,14 @@ class PostgresPortfolioLeadsRepository:
                     self._text(
                         """
                         SELECT id, agency_id, title, sector, property_type, price_euro,
-                               surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                               surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         FROM properties
+                        WHERE agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_property(r) for r in rows]
@@ -190,7 +195,8 @@ class PostgresPortfolioLeadsRepository:
         price: int,
         surface: int,
         bedrooms: int = 2,
-        dpe: str = "C",
+        rooms: int = 3,
+        dpe: str = "NC",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
     ) -> PortfolioProperty:
@@ -208,15 +214,15 @@ class PostgresPortfolioLeadsRepository:
                         """
                         INSERT INTO properties (
                           agency_id, assigned_agent_id, title, sector, property_type,
-                          price_euro, surface_m2, bedrooms, dpe, mandate_type, docs_ratio,
+                          price_euro, surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio,
                           publisher_type, publication_status
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), :title, :sector, :kind,
-                          :price, :surface, :bedrooms, :dpe, :mandate, :docs_ratio,
+                          :price, :surface, :rooms, :bedrooms, :dpe, :mandate, :docs_ratio,
                           'AGENCE', 'BROUILLON'
                         )
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
-                                  surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                                  surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         """
                     ),
                     {
@@ -228,7 +234,8 @@ class PostgresPortfolioLeadsRepository:
                         "price": price,
                         "surface": surface,
                         "bedrooms": max(0, min(30, bedrooms)),
-                        "dpe": (dpe.strip().upper()[:2] or "C"),
+                        "rooms": max(1, min(30, rooms)),
+                        "dpe": (dpe.strip().upper()[:2] or "NC"),
                         "mandate": mandate_norm,
                         "docs_ratio": ratio_clamped,
                     },
@@ -239,23 +246,56 @@ class PostgresPortfolioLeadsRepository:
                 await session.execute(
                     self._text(
                         """
-                        SELECT full_name, sector, budget_max
+                        SELECT full_name, sector, budget_max, search_criteria
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             matched_labels: list[str] = []
             for br in buyer_rows:
-                b_budget = int(br.get("budget_max") or 0)
-                b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
-                    matched_labels.append(str(br["full_name"]))
+                raw_criteria = br.get("search_criteria") or {}
+                if isinstance(raw_criteria, str):
+                    try:
+                        raw_criteria = json.loads(raw_criteria)
+                    except (TypeError, ValueError):
+                        raw_criteria = {}
+                criteria = raw_criteria if isinstance(raw_criteria, dict) else {}
+                if not criteria:
+                    continue
+                budget_max = int(criteria.get("max_budget_euro") or br.get("budget_max") or 0)
+                if budget_max <= 0:
+                    continue
+                buyer_result = compute_compatibility(
+                    PropertyMatchInput(
+                        price=prop.price,
+                        estimated_works=0,
+                        sector=prop.sector,
+                        property_type=prop.property_type,
+                        surface=prop.surface,
+                        bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
+                        dpe=prop.dpe,
+                    ),
+                    BuyerMatchInput(
+                        budget_max=budget_max,
+                        sectors=criteria.get("sectors") or ([str(br.get("sector") or "")] if br.get("sector") else []),
+                        property_type=(criteria.get("property_types") or [""])[0],
+                        min_surface=float(criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(criteria.get("min_rooms") or 0),
+                        essential_criteria=[],
+                        max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
+                        max_rooms=criteria.get("max_rooms"),
+                        property_types=criteria.get("property_types"),
+                    ),
+                )
+                if buyer_result.score >= 65:
+                    matched_labels.append(f"{br['full_name']} ({buyer_result.score}%)")
             await session.execute(
                 self._text(
                     """
@@ -293,6 +333,7 @@ class PostgresPortfolioLeadsRepository:
         price: int | None = None,
         surface: int | None = None,
         bedrooms: int | None = None,
+        rooms: int | None = None,
         dpe: str | None = None,
         mandate: str | None = None,
         docs_ratio: float | None = None,
@@ -310,6 +351,7 @@ class PostgresPortfolioLeadsRepository:
             raise ValueError("Surface minimale 5 m².")
         clean_type = InputSanitizer.sanitize_text(property_type, 60) if property_type is not None else None
         clean_bedrooms = max(0, min(30, bedrooms)) if bedrooms is not None else None
+        clean_rooms = max(1, min(30, rooms)) if rooms is not None else None
         clean_dpe = (dpe.strip().upper()[:2] or None) if dpe is not None else None
         clean_mandate = (
             ("EXCLUSIF" if mandate.strip().upper().startswith("EXCLU") else "SIMPLE")
@@ -330,23 +372,27 @@ class PostgresPortfolioLeadsRepository:
                             price_euro = COALESCE(:price, price_euro),
                             surface_m2 = COALESCE(:surface, surface_m2),
                             bedrooms = COALESCE(:bedrooms, bedrooms),
+                            rooms = COALESCE(:rooms, rooms),
                             dpe = COALESCE(:dpe, dpe),
                             mandate_type = COALESCE(:mandate, mandate_type),
                             docs_ratio = COALESCE(:docs_ratio, docs_ratio),
                             updated_at = now()
                         WHERE id = CAST(:pid AS uuid)
+                          AND agency_id = CAST(:agency_id AS uuid)
                         RETURNING id, agency_id, title, sector, property_type, price_euro,
-                                  surface_m2, bedrooms, dpe, mandate_type, docs_ratio, created_at
+                                  surface_m2, rooms, bedrooms, dpe, mandate_type, docs_ratio, created_at
                         """
                     ),
                     {
                         "pid": property_id,
+                        "agency_id": ctx.agency_id,
                         "title": clean_title,
                         "sector": clean_sector,
                         "kind": clean_type,
                         "price": price,
                         "surface": surface,
                         "bedrooms": clean_bedrooms,
+                        "rooms": clean_rooms,
                         "dpe": clean_dpe,
                         "mandate": clean_mandate,
                         "docs_ratio": clean_ratio,
@@ -364,20 +410,50 @@ class PostgresPortfolioLeadsRepository:
                         SELECT full_name, sector, budget_max
                         FROM crm_contacts
                         WHERE archived = false AND is_anonymized = false AND contact_type IN ('BUYER', 'Acquéreur')
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             matched_labels: list[str] = []
             for br in buyer_rows:
-                b_budget = int(br.get("budget_max") or 0)
-                b_sector = str(br.get("sector") or "").lower()
-                if b_budget >= int(prop.price * 0.90) and (
-                    not b_sector or b_sector in prop.sector.lower() or prop.sector.lower() in b_sector
-                ):
-                    matched_labels.append(str(br["full_name"]))
+                raw_criteria = br.get("search_criteria") or {}
+                if isinstance(raw_criteria, str):
+                    try:
+                        raw_criteria = json.loads(raw_criteria)
+                    except (TypeError, ValueError):
+                        raw_criteria = {}
+                criteria = raw_criteria if isinstance(raw_criteria, dict) else {}
+                if not criteria:
+                    continue
+                budget_max = int(criteria.get("max_budget_euro") or br.get("budget_max") or 0)
+                if budget_max <= 0:
+                    continue
+                buyer_result = compute_compatibility(
+                    PropertyMatchInput(
+                        price=prop.price,
+                        estimated_works=0,
+                        sector=prop.sector,
+                        property_type=prop.property_type,
+                        surface=prop.surface,
+                        bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
+                        dpe=prop.dpe,
+                    ),
+                    BuyerMatchInput(
+                        budget_max=budget_max,
+                        sectors=criteria.get("sectors") or ([str(br.get("sector") or "")] if br.get("sector") else []),
+                        property_type=(criteria.get("property_types") or [""])[0],
+                        min_surface=int(criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(criteria.get("min_rooms") or 0),
+                        essential_criteria=[],
+                    ),
+                )
+                if buyer_result.score >= 65:
+                    matched_labels.append(f"{br['full_name']} ({buyer_result.score}%)")
             await session.execute(
                 self._text(
                     """
@@ -417,11 +493,13 @@ class PostgresPortfolioLeadsRepository:
                                v.buyer_name, v.date_label, v.visit_date, v.time_slot,
                                v.status, v.client_impressions, v.created_at
                         FROM visits v
-                        LEFT JOIN properties p ON p.id = v.property_id
+                        LEFT JOIN properties p ON p.id = v.property_id AND p.agency_id = v.agency_id
+                        WHERE v.agency_id = CAST(:aid AS uuid)
                         ORDER BY v.created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_visit(r) for r in rows]
@@ -445,8 +523,8 @@ class PostgresPortfolioLeadsRepository:
         async with self._open_tenant_session(ctx) as session:
             prop = (
                 await session.execute(
-                    self._text("SELECT id, title FROM properties WHERE id = CAST(:pid AS uuid)"),
-                    {"pid": property_id},
+                    self._text("SELECT id, title FROM properties WHERE id = CAST(:pid AS uuid) AND agency_id = CAST(:aid AS uuid)"),
+                    {"pid": property_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if prop is None:
@@ -501,11 +579,12 @@ class PostgresPortfolioLeadsRepository:
                             client_impressions = COALESCE(:fb, client_impressions),
                             updated_at = now()
                         WHERE id = CAST(:vid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, property_id, property_title, buyer_name,
                                   date_label, visit_date, time_slot, status, client_impressions, created_at
                         """
                     ),
-                    {"vid": visit_id, "st": status.value, "fb": clean_fb},
+                    {"vid": visit_id, "aid": ctx.agency_id, "st": status.value, "fb": clean_fb},
                 )
             ).mappings().first()
             if row is None:
@@ -524,11 +603,13 @@ class PostgresPortfolioLeadsRepository:
                                COALESCE(NULLIF(o.property_title, ''), p.title, '') AS property_title,
                                o.buyer_name, o.offered_price, o.stage, o.notary_target_date, o.created_at
                         FROM offers o
-                        LEFT JOIN properties p ON p.id = o.property_id
+                        LEFT JOIN properties p ON p.id = o.property_id AND p.agency_id = o.agency_id
+                        WHERE o.agency_id = CAST(:aid AS uuid)
                         ORDER BY o.created_at DESC
                         LIMIT 200
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_transaction(r) for r in rows]
@@ -552,8 +633,8 @@ class PostgresPortfolioLeadsRepository:
         async with self._open_tenant_session(ctx) as session:
             prop = (
                 await session.execute(
-                    self._text("SELECT id, title, price_euro FROM properties WHERE id = CAST(:pid AS uuid)"),
-                    {"pid": property_id},
+                    self._text("SELECT id, title, price_euro FROM properties WHERE id = CAST(:pid AS uuid) AND agency_id = CAST(:aid AS uuid)"),
+                    {"pid": property_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if prop is None:
@@ -608,11 +689,12 @@ class PostgresPortfolioLeadsRepository:
                             status = :status_lbl,
                             updated_at = now()
                         WHERE id = CAST(:tid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, property_id, property_title, buyer_name,
                                   offered_price, stage, notary_target_date, created_at
                         """
                     ),
-                    {"tid": tx_id, "st": stage.value, "status_lbl": f"Étape {stage.value}"},
+                    {"tid": tx_id, "aid": ctx.agency_id, "st": stage.value, "status_lbl": f"Étape {stage.value}"},
                 )
             ).mappings().first()
             if row is None:
@@ -797,12 +879,12 @@ class PostgresPortfolioLeadsRepository:
                                    horizon, property_title, notes, rgpd_consent_granted,
                                    rgpd_consent_at, status, created_at
                             FROM public_inbound_leads
-                            WHERE status = :st
+                            WHERE agency_id = CAST(:aid AS uuid) AND status = :st
                             ORDER BY created_at DESC
                             LIMIT 200
                             """
                         ),
-                        {"st": status.value},
+                        {"aid": ctx.agency_id, "st": status.value},
                     )
                 ).mappings().all()
             else:
@@ -816,10 +898,12 @@ class PostgresPortfolioLeadsRepository:
                                    horizon, property_title, notes, rgpd_consent_granted,
                                    rgpd_consent_at, status, created_at
                             FROM public_inbound_leads
+                            WHERE agency_id = CAST(:aid AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 200
                             """
-                        )
+                        ),
+                        {"aid": ctx.agency_id},
                     )
                 ).mappings().all()
             return [self._row_to_lead(r) for r in rows]
@@ -840,6 +924,7 @@ class PostgresPortfolioLeadsRepository:
                         UPDATE public_inbound_leads
                         SET status = :st, updated_at = now()
                         WHERE id = CAST(:lid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, crm_contact_id, lead_kind, country_code,
                                   full_name, email::text AS email, phone, city, budget_euro,
                                   min_rooms, search_transport_mode, max_travel_minutes,
@@ -847,7 +932,7 @@ class PostgresPortfolioLeadsRepository:
                                   rgpd_consent_at, status, created_at
                         """
                     ),
-                    {"lid": lead_id, "st": status.value},
+                    {"lid": lead_id, "aid": ctx.agency_id, "st": status.value},
                 )
             ).mappings().first()
             if row is None:

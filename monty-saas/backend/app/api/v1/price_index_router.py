@@ -6,10 +6,16 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, require_permission
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_optional_tenant,
+    require_permission,
+    use_postgres_tenant_store,
+)
 from app.core.rbac import MontyRole, Permission, TenantContext
 from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.ademe_dpe_service import ademe_dpe_service
 from app.domain.country_packs import CountryCode
 from app.domain.geocoding_service import geocode_french_address
@@ -20,7 +26,7 @@ price_index_router = APIRouter(tags=["Phase 29 — Monty Price Index"])
 
 
 def _use_pg_agency(sf: Any, agency_id: str) -> bool:
-    return sf is not None and is_valid_uuid(agency_id)
+    return use_postgres_tenant_store(sf, agency_id)
 
 
 class ComparableIn(BaseModel):
@@ -34,7 +40,11 @@ class ComparableIn(BaseModel):
 
 
 class PriceIndexEvaluateRequest(BaseModel):
-    agency_id: str = Field(default="agency-france-reseau", max_length=128)
+    agency_id: str = Field(
+        default="",
+        max_length=128,
+        description="Déprécié et ignoré : l'agence est déduite du jeton Bearer.",
+    )
     target_ref: str = Field(default="", max_length=120)
     title: str = Field(default="Bien analysé", max_length=200)
     country_code: CountryCode = CountryCode.FR
@@ -76,6 +86,7 @@ async def lookup_ademe_dpe_diagnostics(
 async def evaluate_monty_price_index(
     body: PriceIndexEvaluateRequest,
     sf=Depends(get_db_session_factory),
+    tenant: TenantContext | None = Depends(get_optional_tenant),
 ) -> dict[str, Any]:
     comps = [
         DvfComparable(
@@ -90,10 +101,13 @@ async def evaluate_monty_price_index(
         )
         for c in body.comparables
     ]
+    # L'agence est toujours dérivée du jeton authentifié : `body.agency_id` n'est jamais
+    # utilisé pour choisir le tenant (empêche la lecture/écriture cross-agence anonyme).
+    agency_id = tenant.agency_id if tenant is not None else ""
     cfg_override = None
     pg_ctx: TenantContext | None = None
-    if _use_pg_agency(sf, body.agency_id):
-        pg_ctx = TenantContext(user_id="price-index-eval", agency_id=body.agency_id, role=MontyRole.BUYER)
+    if tenant is not None and _use_pg_agency(sf, agency_id):
+        pg_ctx = TenantContext(user_id=tenant.user_id, agency_id=agency_id, role=tenant.role)
         cfg_override = await PostgresV3OrchestratorRepository(sf).get_price_index_config(pg_ctx)
 
     effective_cfg = cfg_override or monty_price_engine.get_config(body.agency_id)
@@ -146,7 +160,7 @@ async def evaluate_monty_price_index(
     allow_synthetic = not live_requested or (sf is None and not explicit_pool)
     try:
         res = monty_price_engine.evaluate_property(
-            agency_id=body.agency_id,
+            agency_id=agency_id,
             target_ref=body.target_ref,
             title=body.title,
             country_code=body.country_code,
@@ -162,7 +176,7 @@ async def evaluate_monty_price_index(
             has_parking=body.has_parking,
             estimated_works_euro=body.estimated_works_euro,
             explicit_comparables=explicit_pool,
-            record_history=True,
+            record_history=tenant is not None,
             config_override=cfg_override,
             allow_synthetic_fallback=allow_synthetic,
             source_label_override=source_label if live_comps else "",
@@ -177,7 +191,7 @@ async def evaluate_monty_price_index(
             pg_ctx,
             PriceIndexHistoryRecord(
                 id=str(res["history_record_id"]),
-                agency_id=body.agency_id,
+                agency_id=agency_id,
                 target_ref=body.target_ref,
                 title=body.title,
                 country_code=body.country_code.value,

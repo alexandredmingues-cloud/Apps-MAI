@@ -15,6 +15,7 @@ import { NotariesAndRnicPanel } from "@/components/legal/NotariesAndRnicPanel";
 import { MontyPriceGauge } from "@/components/price-index/MontyPriceGauge";
 import { hasInMemoryAccessToken, montyApi } from "@/lib/api-client";
 import type {
+  CrmContact,
   DvfComparableInput,
   DvfValuationResult,
   MatchingCalculationResult,
@@ -30,58 +31,8 @@ import type {
 
 type PipelineTab = "properties" | "matching" | "visits" | "transactions";
 
-const SAMPLE_PROPERTIES: PortfolioProperty[] = [
-  {
-    id: "prop-lyon-t3",
-    title: "T3 Lumineux Terrasse Part-Dieu",
-    sector: "Lyon 3e Part-Dieu",
-    property_type: "Appartement",
-    price: 418000,
-    surface: 78,
-    bedrooms: 2,
-    dpe: "B",
-    mandate: "EXCLUSIF",
-    docs_ratio: 0.85,
-  },
-  {
-    id: "prop-montpellier-maison",
-    title: "Maison Contemporaine Jardin Beaux-Arts",
-    sector: "Montpellier Beaux-Arts",
-    property_type: "Maison",
-    price: 595000,
-    surface: 132,
-    bedrooms: 4,
-    dpe: "C",
-    mandate: "EXCLUSIF",
-    docs_ratio: 0.72,
-  },
-];
-
-const SAMPLE_VISITS: PortfolioVisit[] = [
-  {
-    id: "vis-1",
-    property_id: "prop-lyon-t3",
-    property_title: "T3 Lumineux Terrasse Part-Dieu",
-    buyer_name: "Camille Laurent",
-    date_label: "Jeudi 17h30",
-    status: "PLANIFIEE",
-    feedback: "Financement HCSF vérifié à 31,4 %.",
-  },
-];
-
-const SAMPLE_TRANSACTIONS: PortfolioTransaction[] = [
-  {
-    id: "tx-1",
-    property_id: "prop-montpellier-maison",
-    property_title: "Maison Contemporaine Jardin Beaux-Arts",
-    buyer_name: "Marc & Claire V.",
-    offer_euro: 582000,
-    stage: "COMPROMIS",
-    notary_target_date: "2026-12-20",
-  },
-];
-
-const SAMPLE_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
+// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques) : jamais présenté comme une donnée DVF réelle.
+const DEMO_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
   mutation_id: `dvf-2025-${idx + 1}`,
   date_mutation: `2025-0${(idx % 9) + 1}-14`,
   year: 2025,
@@ -98,18 +49,20 @@ export function PortfolioMatchingPipelinePanel({
 }) {
   const [tab, setTab] = useState<PipelineTab>(initialTab);
   const [storageMode, setStorageMode] = useState<"api" | "local">("local");
-  const [properties, setProperties] = useState<PortfolioProperty[]>(SAMPLE_PROPERTIES);
-  const [selectedPropId, setSelectedPropId] = useState<string>(SAMPLE_PROPERTIES[0].id);
+  const [persistence, setPersistence] = useState<"postgresql" | "memory" | "unknown">("unknown");
+  const [properties, setProperties] = useState<PortfolioProperty[]>([]);
+  const [selectedPropId, setSelectedPropId] = useState<string>("");
 
   // Création nouveau bien
   const [showAddProperty, setShowAddProperty] = useState(false);
   const [newPropTitle, setNewPropTitle] = useState("");
-  const [newPropSector, setNewPropSector] = useState("Lyon 6e");
+  const [newPropSector, setNewPropSector] = useState("");
   const [newPropKind, setNewPropKind] = useState("Appartement");
-  const [newPropPrice, setNewPropPrice] = useState(395000);
-  const [newPropSurface, setNewPropSurface] = useState(74);
-  const [newPropBedrooms, setNewPropBedrooms] = useState(2);
-  const [newPropDpe, setNewPropDpe] = useState("C");
+  const [newPropPrice, setNewPropPrice] = useState(0);
+  const [newPropSurface, setNewPropSurface] = useState(0);
+  const [newPropBedrooms, setNewPropBedrooms] = useState(0);
+  const [newPropRooms, setNewPropRooms] = useState(3);
+  const [newPropDpe, setNewPropDpe] = useState("NC");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
 
   // DVF V2, Monty Price Index & Délai de vente
@@ -118,17 +71,16 @@ export function PortfolioMatchingPipelinePanel({
   const [timelineResult, setTimelineResult] = useState<(SaleTimelineEstimate & { warnings?: string[] }) | null>(null);
 
   // Matching Acquéreur ↔ Bien
-  const [buyerBudget, setBuyerBudget] = useState(440000);
-  const [buyerMinSurface, setBuyerMinSurface] = useState(65);
-  const [buyerMinRooms, setBuyerMinRooms] = useState(2);
+  const [buyerContacts, setBuyerContacts] = useState<CrmContact[]>([]);
+  const [selectedBuyerId, setSelectedBuyerId] = useState("");
   const [matchResult, setMatchResult] = useState<MatchingCalculationResult | null>(null);
 
   // Visites & Transactions
-  const [visits, setVisits] = useState<PortfolioVisit[]>(SAMPLE_VISITS);
+  const [visits, setVisits] = useState<PortfolioVisit[]>([]);
   const [newVisitBuyer, setNewVisitBuyer] = useState("");
   const [newVisitDate, setNewVisitDate] = useState("");
 
-  const [transactions, setTransactions] = useState<PortfolioTransaction[]>(SAMPLE_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<PortfolioTransaction[]>([]);
   const [showAddTx, setShowAddTx] = useState(false);
   const [newTxBuyer, setNewTxBuyer] = useState("");
   const [newTxOffer, setNewTxOffer] = useState(390000);
@@ -150,13 +102,16 @@ export function PortfolioMatchingPipelinePanel({
       return;
     }
     try {
-      const [pRes, vRes, tRes, agRes] = await Promise.all([
+      const [pRes, vRes, tRes, agRes, buyerRes] = await Promise.all([
         montyApi.listPortfolioProperties(),
         montyApi.listPortfolioVisits(),
         montyApi.listPortfolioTransactions(),
         montyApi.getUnifiedAgenda().catch(() => ({ count: 0, items: [] as UnifiedAgendaItem[] })),
+        montyApi.listCrmContacts({ role: "BUYER" }).catch(() => ({ count: 0, contacts: [] as CrmContact[] })),
       ]);
       setProperties(pRes.properties);
+      setBuyerContacts(buyerRes.contacts);
+      if (buyerRes.contacts.length > 0 && !buyerRes.contacts.some((buyer) => buyer.id === selectedBuyerId)) setSelectedBuyerId(buyerRes.contacts[0].id);
       if (pRes.properties.length > 0 && !pRes.properties.some((p) => p.id === selectedPropId)) {
         setSelectedPropId(pRes.properties[0].id);
       }
@@ -164,6 +119,14 @@ export function PortfolioMatchingPipelinePanel({
       setTransactions(tRes.transactions);
       setAgendaItems(agRes.items);
       setStorageMode("api");
+      const health = await montyApi.health().catch(() => null);
+      setPersistence(
+        health?.storage_mode === "postgresql_rls"
+          ? "postgresql"
+          : health?.storage_mode === "in_memory_fallback"
+            ? "memory"
+            : "unknown",
+      );
     } catch {
       setStorageMode("local");
     }
@@ -175,6 +138,7 @@ export function PortfolioMatchingPipelinePanel({
   }, []);
 
   const selectedProp = properties.find((p) => p.id === selectedPropId) ?? properties[0] ?? null;
+  const selectedBuyer = buyerContacts.find((buyer) => buyer.id === selectedBuyerId) ?? null;
 
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
@@ -187,7 +151,7 @@ export function PortfolioMatchingPipelinePanel({
     setLoading(true);
     try {
       if (!hasInMemoryAccessToken()) {
-        setErrorMsg("Session Pro requise : connectez-vous depuis le Dashboard pour enregistrer ce mandat en base PostgreSQL RLS.");
+        setErrorMsg("Session Pro requise : connectez-vous depuis le Dashboard pour enregistrer ce mandat via l'API.");
         return;
       }
       const created = await montyApi.createPortfolioProperty({
@@ -197,6 +161,7 @@ export function PortfolioMatchingPipelinePanel({
         price: newPropPrice,
         surface: newPropSurface,
         bedrooms: newPropBedrooms,
+        rooms: newPropRooms,
         dpe: newPropDpe,
         mandate: newPropMandate,
         docs_ratio: 0.75,
@@ -224,7 +189,7 @@ export function PortfolioMatchingPipelinePanel({
     setLoading(true);
     try {
       const dvf = await montyApi.calculateDvf({
-        comparables: SAMPLE_DVF_COMPARABLES,
+        comparables: DEMO_DVF_COMPARABLES,
         property_kind: selectedProp.property_type,
         surface_m2: selectedProp.surface,
         dpe: selectedProp.dpe,
@@ -256,7 +221,7 @@ export function PortfolioMatchingPipelinePanel({
         surface_m2: selectedProp.surface,
         dpe: selectedProp.dpe,
         condition_label: "Bon état",
-        comparables: SAMPLE_DVF_COMPARABLES,
+        comparables: DEMO_DVF_COMPARABLES,
       });
       setPriceIndexResult(pi);
     } catch (err) {
@@ -271,19 +236,33 @@ export function PortfolioMatchingPipelinePanel({
     setErrorMsg(null);
     setLoading(true);
     try {
+      if (!selectedBuyer) {
+        setErrorMsg("Sélectionnez un acquéreur enregistré dans le CRM pour lancer le matching.");
+        return;
+      }
+      const criteria = selectedBuyer.search_criteria ?? {};
+      const budgetMax = criteria.max_budget_euro ?? selectedBuyer.budget_euro;
+      if (budgetMax < 10_000) {
+        setErrorMsg("Renseignez un budget maximum dans la fiche CRM de cet acquéreur avant le matching.");
+        return;
+      }
       const res = await montyApi.calculateMatching({
         price: selectedProp.price,
         sector: selectedProp.sector,
         property_type: selectedProp.property_type,
         surface: selectedProp.surface,
         bedrooms: selectedProp.bedrooms,
+        rooms: selectedProp.rooms,
         dpe: selectedProp.dpe,
-        buyer_budget_max: buyerBudget,
-        buyer_sectors: [selectedProp.sector],
-        buyer_property_type: selectedProp.property_type,
-        buyer_min_surface: buyerMinSurface,
-        buyer_min_rooms: buyerMinRooms,
-        buyer_essential_criteria: ["DPE <= C"],
+        buyer_budget_max: budgetMax,
+        buyer_sectors: criteria.sectors?.length ? criteria.sectors : [],
+        buyer_property_type: criteria.property_types?.[0] ?? "",
+        buyer_property_types: criteria.property_types ?? [],
+        buyer_min_surface: criteria.min_surface_m2 ?? 0,
+        buyer_max_surface: criteria.max_surface_m2,
+        buyer_min_rooms: criteria.min_rooms ?? 0,
+        buyer_max_rooms: criteria.max_rooms,
+        buyer_essential_criteria: [],
       });
       setMatchResult(res);
     } catch (err) {
@@ -387,7 +366,13 @@ export function PortfolioMatchingPipelinePanel({
         <div>
           <p className="text-xs uppercase tracking-widest text-goldChampagne font-semibold">
             Portefeuille Biens • Score Monty DVF V2 • Matching • Visites • Transactions (
-            {storageMode === "api" ? "Persistance PostgreSQL RLS" : "Mode local démo"})
+            {storageMode !== "api"
+              ? "Non connecté — aucune donnée affichée"
+              : persistence === "postgresql"
+                ? "Persistance PostgreSQL RLS"
+                : persistence === "memory"
+                  ? "API connectée — stockage mémoire non persistant"
+                  : "API connectée — persistance non vérifiée"})
           </p>
           <h2 className="font-display text-2xl font-bold mt-1">
             Pilotage Commercial &amp; Pipeline Mandats
@@ -475,23 +460,32 @@ export function PortfolioMatchingPipelinePanel({
             </select>
             <input
               type="number"
-              value={newPropPrice}
+              value={newPropPrice || ""}
               onChange={(e) => setNewPropPrice(Number(e.target.value) || 0)}
               placeholder="Prix (€)"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
             />
             <input
               type="number"
-              value={newPropSurface}
+              value={newPropSurface || ""}
               onChange={(e) => setNewPropSurface(Number(e.target.value) || 0)}
               placeholder="Surface (m²)"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
             />
             <input
               type="number"
+              min={1}
+              max={30}
+              value={newPropRooms}
+              onChange={(e) => setNewPropRooms(Number(e.target.value) || 1)}
+              placeholder="Pièces totales"
+              className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
+            />
+            <input
+              type="number"
               min={0}
               max={20}
-              value={newPropBedrooms}
+              value={newPropBedrooms || ""}
               onChange={(e) => setNewPropBedrooms(Number(e.target.value) || 0)}
               placeholder="Chambres"
               className="rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
@@ -502,6 +496,7 @@ export function PortfolioMatchingPipelinePanel({
                 onChange={(e) => setNewPropDpe(e.target.value)}
                 className="w-20 rounded-xl border border-borderSubtle bg-ivoryWarm px-2 py-2"
               >
+                <option value="NC">DPE non communiqué</option>
                 {["A", "B", "C", "D", "E", "F", "G"].map((d) => (
                   <option key={d} value={d}>
                     DPE {d}
@@ -586,6 +581,11 @@ export function PortfolioMatchingPipelinePanel({
             </button>
           </div>
 
+          <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
+            Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
+            flux DVF réel. Résultat non contractuel.
+          </p>
+
           {dvfResult && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -635,34 +635,28 @@ export function PortfolioMatchingPipelinePanel({
             <GitCompareArrows className="w-4 h-4 text-goldAntique" />
             Moteur Matching Acquéreur ↔ {selectedProp.title}
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <label className="block">
-              <span className="font-semibold text-slateMuted">Budget max acquéreur (€)</span>
-              <input
-                type="number"
-                value={buyerBudget}
-                onChange={(e) => setBuyerBudget(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
+              <span className="font-semibold text-slateMuted">Acquéreur CRM</span>
+              <select value={selectedBuyerId} onChange={(e) => setSelectedBuyerId(e.target.value)} className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2">
+                <option value="">Sélectionner un acquéreur</option>
+                {buyerContacts.map((buyer) => <option key={buyer.id} value={buyer.id}>{buyer.full_name} — {(buyer.search_criteria?.max_budget_euro ?? buyer.budget_euro).toLocaleString("fr-FR")} €</option>)}
+              </select>
             </label>
-            <label className="block">
-              <span className="font-semibold text-slateMuted">Surface min (m²)</span>
-              <input
-                type="number"
-                value={buyerMinSurface}
-                onChange={(e) => setBuyerMinSurface(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
-            </label>
-            <label className="block">
-              <span className="font-semibold text-slateMuted">Chambres min</span>
-              <input
-                type="number"
-                value={buyerMinRooms}
-                onChange={(e) => setBuyerMinRooms(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
-              />
-            </label>
+            <div className="rounded-xl border border-borderSubtle bg-ivoryWarm p-3">
+              {selectedBuyer ? (
+                <>
+                  <p className="font-bold text-emeraldDeep">{selectedBuyer.full_name}</p>
+                  <p>Secteurs : {selectedBuyer.search_criteria?.sectors?.join(", ") || "Non précisés"}</p>
+                  <p>Types : {selectedBuyer.search_criteria?.property_types?.join(", ") || "Non précisés"}</p>
+                  <p>Surface min. : {selectedBuyer.search_criteria?.min_surface_m2 ?? "—"} m²</p>
+                  <p>Budget max. : {(selectedBuyer.search_criteria?.max_budget_euro ?? selectedBuyer.budget_euro).toLocaleString("fr-FR")} €</p>
+                  {selectedBuyer.search_criteria?.min_rooms ? <p className="mt-1 text-amber-800">Critère pièces ({selectedBuyer.search_criteria.min_rooms}) non comparé : le portefeuille ne stocke pas encore le nombre total de pièces.</p> : null}
+                </>
+              ) : (
+                <p className="text-slateMuted">Aucun acquéreur sélectionné. Créez ou sélectionnez un acquéreur dans le CRM.</p>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -717,6 +711,11 @@ export function PortfolioMatchingPipelinePanel({
             </form>
           )}
           <div className="space-y-2 text-xs">
+            {visits.length === 0 && (
+              <p className="text-xs text-slateMuted rounded-xl border border-dashed border-borderSubtle bg-ivoryWarm p-4">
+                Aucune visite enregistrée pour cette agence.
+              </p>
+            )}
             {visits.map((v) => (
               <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-ivoryWarm border border-borderSubtle">
                 <div>
@@ -812,6 +811,11 @@ export function PortfolioMatchingPipelinePanel({
               </form>
             )}
             <div className="space-y-2.5 text-xs">
+              {transactions.length === 0 && (
+                <p className="text-xs text-slateMuted rounded-xl border border-dashed border-borderSubtle bg-ivoryWarm p-4">
+                  Aucune offre ni transaction enregistrée pour cette agence.
+                </p>
+              )}
               {transactions.map((t) => (
                 <div key={t.id} className="p-3.5 rounded-xl bg-ivoryWarm border border-borderSubtle flex flex-wrap items-center justify-between gap-3">
                   <div>

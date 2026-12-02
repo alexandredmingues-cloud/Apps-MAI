@@ -62,7 +62,8 @@ def _claims(**extra) -> dict:
         "name": "Staff Monty",
         "aud": PROJECT_ID,
         "iss": f"https://securetoken.google.com/{PROJECT_ID}",
-        "exp": str(int(time.time()) + 3600),
+        "iat": str(int(time.time()) - 60),
+        "exp": str(int(time.time()) + 3540),
     }
     base.update(extra)
     return base
@@ -160,8 +161,33 @@ class FirebaseTokenVerificationTests(unittest.TestCase):
             self._verify(claims)
 
     def test_expired_token_is_rejected(self) -> None:
+        now = int(time.time())
         with self.assertRaises(ValueError):
-            self._verify(_claims(exp=str(int(time.time()) - 60)))
+            self._verify(_claims(iat=str(now - 3600), exp=str(now - 60)))
+
+    def test_missing_exp_is_rejected(self) -> None:
+        claims = _claims()
+        claims.pop("exp")
+        with self.assertRaises(ValueError):
+            self._verify(claims)
+
+    def test_missing_iat_is_rejected(self) -> None:
+        claims = _claims()
+        claims.pop("iat")
+        with self.assertRaises(ValueError):
+            self._verify(claims)
+
+    def test_future_iat_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self._verify(_claims(iat=str(int(time.time()) + 120)))
+
+    def test_excessive_token_lifetime_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self._verify(_claims(iat=str(int(time.time()) - 5000)))
+
+    def test_non_numeric_time_claim_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self._verify(_claims(exp="not-a-timestamp"))
 
 
 class FirebaseExchangeEndpointTests(unittest.TestCase):
