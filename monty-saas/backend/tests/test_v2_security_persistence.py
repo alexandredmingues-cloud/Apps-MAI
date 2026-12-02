@@ -103,7 +103,7 @@ class V2AuthAndInvitesTests(unittest.TestCase):
         )
         self.assertEqual(invite.role, MontyRole.AGENT)
 
-def test_register_login_and_team_invites(self) -> None:
+    def test_register_login_and_team_invites(self) -> None:
         auth = AuthService()
         settings = load_settings()
         reg = auth.register_agency_director(
@@ -148,13 +148,19 @@ def test_register_login_and_team_invites(self) -> None:
         claimed = auth.claim_invite(
             invite_code=invite.invite_code,
             password="AgentPassword2026!",
+            email=invite.target_email,
             settings=settings,
         )
         self.assertEqual(claimed.role, MontyRole.AGENT)
         self.assertEqual(claimed.agency_id, "agency-france-reseau")
         # Réutilisation impossible
         with self.assertRaises(ValueError):
-            auth.claim_invite(invite_code=invite.invite_code, password="AgentPassword2026!", settings=settings)
+            auth.claim_invite(
+                invite_code=invite.invite_code,
+                password="AgentPassword2026!",
+                email=invite.target_email,
+                settings=settings,
+            )
 
 
 class V2MarketplaceModerationTests(unittest.TestCase):

@@ -488,7 +488,7 @@ class CrmService:
         ctx.require_permission(Permission.CRM_WRITE)
         task = self._tasks.get(task_id)
         if task is None:
-            raise ValueError("Tâche introuvable.")
+            raise PermissionError("Tâche introuvable ou hors périmètre agence.")
         ctx.assert_same_agency(task.agency_id)
         updated = replace(task, completed=True)
         self._tasks[task_id] = updated

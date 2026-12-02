@@ -273,6 +273,10 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         self.assertNotIn("monter de 10", serialized)
         self.assertEqual(len(rgpd_dump["exchanges"]), 1)
 
+    def test_unknown_followup_task_is_not_found_or_forbidden(self) -> None:
+        with self.assertRaises(PermissionError):
+            self.crm.complete_task(self.director, "tsk-inconnue")
+
     def test_automatic_followups_and_rgpd_purge(self) -> None:
         expired_contact = self.crm.create_contact(
             self.director,
