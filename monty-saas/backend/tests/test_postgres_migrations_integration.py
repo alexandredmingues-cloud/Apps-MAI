@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0036_global_no_runtime_delete"
+HEAD_REVISION = "0037_certification_security"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1805,8 +1805,124 @@ class ServiceRoleIsolationTests(RlsHarness):
         self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
 
 
+class RuntimeFunctionPrivilegeTests(RlsHarness):
+    """[P0] Aucune fonction privée ni aucun droit excessif hérité par monty_app."""
+
+    def test_private_context_and_service_functions_are_not_executable(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT has_function_privilege('monty_app', 'public.monty_set_rls_context_secret(text)', 'EXECUTE'),
+                   has_function_privilege('monty_app', 'public.monty_verified_rls_payload()', 'EXECUTE'),
+                   has_function_privilege(
+                     'monty_app',
+                     'public.monty_service_link_firebase_identity(varchar, citext, uuid)',
+                     'EXECUTE'
+                   )
+            """
+        )
+        self.assertEqual(rows, [(False, False, False)])
+
+    def test_runtime_role_has_no_excess_table_privileges(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT c.oid::regclass::text
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public'
+              AND c.relkind IN ('r', 'p')
+              AND (
+                has_table_privilege('monty_app', c.oid, 'TRUNCATE')
+                OR has_table_privilege('monty_app', c.oid, 'REFERENCES')
+                OR has_table_privilege('monty_app', c.oid, 'TRIGGER')
+              )
+            ORDER BY 1
+            """
+        )
+        self.assertEqual(rows, [])
+
+    def test_schema_create_is_denied_to_runtime(self) -> None:
+        rows = self._fetchall(
+            "SELECT has_schema_privilege('monty_app', 'public', 'CREATE')"
+        )
+        self.assertEqual(rows, [(False,)])
+
+
+class ClientDocumentNotifySecurityTests(RlsHarness):
+    """[P0] La notification documentaire ne fait pas confiance aux IDs du client."""
+
+    DOC_A = "d0000000-0000-4000-8000-00000000000a"
+    DOC_B = "d0000000-0000-4000-8000-00000000000b"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._execute(
+            """
+            INSERT INTO client_documents (id, agency_id, owner_user_id, title, file_name)
+            VALUES (%(doc_a)s, %(a)s, %(ua)s, 'Document A', 'a.pdf'),
+                   (%(doc_b)s, %(b)s, %(ub)s, 'Document B', 'b.pdf')
+            """,
+            {"doc_a": self.DOC_A, "doc_b": self.DOC_B, "a": AGENCY_A, "b": AGENCY_B, "ua": USER_A, "ub": USER_B},
+            as_super_admin=True,
+        )
+
+    def _notify(self, agency: str, user: str, document: str, *, signed_agency: str, signed_user: str):
+        return self._run_as(
+            APP_ROLE,
+            "SELECT public.monty_client_document_notify(%(a)s, %(u)s, %(d)s, 'Titre', 'f.pdf')",
+            {"a": agency, "u": user, "d": document},
+            agency=signed_agency,
+            user=signed_user,
+            role="BUYER",
+            commit=True,
+        )
+
+    def test_valid_signed_context_creates_one_notification(self) -> None:
+        self._notify(AGENCY_A, USER_A, self.DOC_A, signed_agency=AGENCY_A, signed_user=USER_A)
+        rows = self._fetchall(
+            "SELECT agency_id::text, target_id FROM agency_notifications WHERE event_type = 'CLIENT_DOCUMENT_UPLOADED'"
+        )
+        self.assertEqual(rows, [(AGENCY_A, self.DOC_A)])
+
+    def test_spoofed_user_or_agency_is_rejected(self) -> None:
+        for agency, user, document in (
+            (AGENCY_A, USER_B, self.DOC_A),
+            (AGENCY_B, USER_A, self.DOC_A),
+            (AGENCY_A, USER_A, self.DOC_B),
+        ):
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                self._notify(
+                    agency,
+                    user,
+                    document,
+                    signed_agency=AGENCY_A,
+                    signed_user=USER_A,
+                )
+
+    def test_missing_signed_context_is_rejected(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                "SELECT public.monty_client_document_notify(%(a)s, %(u)s, %(d)s, 'T', 'f.pdf')",
+                {"a": AGENCY_A, "u": USER_A, "d": self.DOC_A},
+                commit=True,
+            )
+
+
 class FirebaseClientIdentityTests(RlsHarness):
     """[P0] Un client Firebase reçoit un UUID interne utilisable par la RLS."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._execute(
+            """
+            INSERT INTO agencies (id, name, slug, city, country_code, plan_code, subscription_status, seat_limit)
+            VALUES (
+              '99999999-9999-9999-9999-999999999999',
+              'Monty Réseau France', 'monty-reseau-france', 'Lyon', 'FR', 'NETWORK', 'ACTIVE', 50
+            )
+            """,
+            as_super_admin=True,
+        )
 
     def test_new_client_gets_real_user_and_agency_ids(self) -> None:
         rows, _ = self._run_as(
@@ -1818,7 +1934,7 @@ class FirebaseClientIdentityTests(RlsHarness):
         self.assertEqual(len(rows), 1)
         user_id, agency_id, agency_name, role = rows[0]
         self.assertEqual(role, "BUYER")
-        self.assertEqual(agency_name, "Agence A")
+        self.assertEqual(agency_name, "Monty Réseau France")
         uuid.UUID(str(user_id))
         uuid.UUID(str(agency_id))
         stored = self._fetchall(
@@ -1835,6 +1951,20 @@ class FirebaseClientIdentityTests(RlsHarness):
         self.assertEqual(rows, [])
         stored = self._fetchall("SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": USER_A})
         self.assertEqual(stored, [(None,)])
+
+    def test_new_client_is_refused_without_the_public_agency(self) -> None:
+        self._execute(
+            "DELETE FROM agencies WHERE slug = 'monty-reseau-france'",
+            as_super_admin=True,
+        )
+        with self.assertRaises(psycopg.errors.RaiseException) as raised:
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'Sans publique', 'BUYER', 'FR')",
+                {"uid": "firebase-no-public", "email": "no.public@test.fr"},
+                commit=True,
+            )
+        self.assertIn("PUBLIC_AGENCY_NOT_CONFIGURED", str(raised.exception))
 
     def test_pro_role_is_refused_by_the_client_rpc(self) -> None:
         with self.assertRaises(psycopg.errors.InvalidParameterValue):
@@ -2431,6 +2561,16 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         super().setUp()
         self._alembic("upgrade", "head")
         self._seed_two_agencies()
+        self._execute(
+            """
+            INSERT INTO agencies (id, name, slug, city, country_code, plan_code, subscription_status, seat_limit)
+            VALUES (
+              '99999999-9999-9999-9999-999999999999',
+              'Monty Réseau France', 'monty-reseau-france', 'Lyon', 'FR', 'NETWORK', 'ACTIVE', 50
+            )
+            """,
+            as_super_admin=True,
+        )
         from app.api.v1 import router as router_module
         from app.api.v1.deps import get_db_session_factory, get_settings
         from app.core.config import Settings

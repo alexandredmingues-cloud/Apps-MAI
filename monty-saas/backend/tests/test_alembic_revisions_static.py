@@ -651,6 +651,43 @@ class FirebaseClientIdentityMigrationTests(unittest.TestCase):
         self.assertIn("forward-only", str(raised.exception))
 
 
+class CertificationSecurityMigrationTests(unittest.TestCase):
+    """0037 : contexte signé pour les documents et agence publique Firebase unique."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0037_certification_security_fixes.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0037_certification_security_fixes.py")
+
+    def test_revision_chains_after_0036(self) -> None:
+        self.assertEqual(self.module.revision, "0037_certification_security")
+        self.assertEqual(self.module.down_revision, "0036_global_no_runtime_delete")
+
+    def test_document_notification_compares_signed_context(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_client_document_notify(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_client_document_notify")]
+        self.assertIn("public.monty_current_user_id()", body)
+        self.assertIn("public.monty_current_agency_id()", body)
+        self.assertIn("p_user_id IS DISTINCT FROM v_user_id", body)
+        self.assertIn("p_agency_id IS DISTINCT FROM v_agency_id", body)
+        self.assertIn("FROM public.client_documents AS d", body)
+        self.assertIn("d.owner_user_id = v_user_id", body)
+
+    def test_firebase_never_falls_back_to_an_arbitrary_agency(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_resolve_client(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_resolve_client")]
+        self.assertIn("a.slug = 'monty-reseau-france'", body)
+        self.assertIn("a.plan_code = 'NETWORK'", body)
+        self.assertIn("a.subscription_status = 'ACTIVE'", body)
+        self.assertNotIn("ORDER BY a.created_at ASC", body)
+        self.assertNotIn("INSERT INTO public.agencies", body)
+        self.assertIn("PUBLIC_AGENCY_NOT_CONFIGURED", body)
+
+    def test_downgrade_refuses_to_restore_caller_controlled_identity(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
+
+
 class GlobalTableDeleteMigrationTests(unittest.TestCase):
     """0036 : le rôle runtime ne supprime pas les tables globales."""
 

@@ -12,6 +12,7 @@ import urllib.request
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.api.v1.billing_router import billing_router
 from app.api.v1.crm_router import crm_router
@@ -766,13 +767,21 @@ async def exchange_firebase_session(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Aucune appartenance active : agence demandée refusée.",
             )
-        created = await repo.resolve_firebase_client(
-            firebase_uid=uid,
-            email=email,
-            display_name=display_name,
-            role=eff_role,
-            country_code=CountryCode.FR,
-        )
+        try:
+            created = await repo.resolve_firebase_client(
+                firebase_uid=uid,
+                email=email,
+                display_name=display_name,
+                role=eff_role,
+                country_code=CountryCode.FR,
+            )
+        except DBAPIError as exc:
+            if "PUBLIC_AGENCY_NOT_CONFIGURED" in str(exc):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Aucune agence publique n'est configurée pour les comptes Firebase.",
+                ) from exc
+            raise
         if created is None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

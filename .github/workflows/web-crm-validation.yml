@@ -84,6 +84,18 @@ jobs:
         run: |
           python -m compileall -q app tests
           alembic heads
+      - name: Certify migration path from 0031 to head
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
+          DROP SCHEMA IF EXISTS public CASCADE;
+          CREATE SCHEMA public;
+          REVOKE ALL ON SCHEMA public FROM PUBLIC;
+          SQL
+          alembic upgrade 0031_signed_rls_policy_residuals
+          alembic upgrade head
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 -f scripts/verify_certification_schema.sql
       - name: Reset database and provision least-privilege app role
         env:
           PGPASSWORD: postgres
@@ -91,7 +103,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
           DROP SCHEMA IF EXISTS public CASCADE;
           CREATE SCHEMA public;
-          GRANT ALL ON SCHEMA public TO PUBLIC;
+          REVOKE ALL ON SCHEMA public FROM PUBLIC;
           SQL
           alembic upgrade head
           psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
@@ -103,11 +115,9 @@ jobs:
           END
           $$;
           ALTER ROLE monty_app WITH PASSWORD 'monty_app_test';
-          GRANT USAGE ON SCHEMA public TO monty_app;
-          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app;
-          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO monty_app;
-          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO monty_app;
           SQL
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 -f scripts/verify_runtime_privileges.sql
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 -f scripts/verify_certification_schema.sql
       - name: Run backend tests against real PostgreSQL
         run: python -m unittest discover -s tests -v
       - name: Upload ARQ restart artifacts
@@ -192,7 +202,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
           DROP SCHEMA IF EXISTS public CASCADE;
           CREATE SCHEMA public;
-          GRANT ALL ON SCHEMA public TO PUBLIC;
+          REVOKE ALL ON SCHEMA public FROM PUBLIC;
           SQL
           python -m alembic upgrade head
           psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 <<'SQL'
@@ -204,12 +214,10 @@ jobs:
           END
           $$;
           ALTER ROLE monty_app WITH PASSWORD 'monty_app_test';
-          GRANT USAGE ON SCHEMA public TO monty_app;
-          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app;
-          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO monty_app;
-          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO monty_app;
           SELECT monty_set_rls_context_secret('monty-e2e-rls-secret-0123456789abcdef');
           SQL
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 -f scripts/verify_runtime_privileges.sql
+          psql -h 127.0.0.1 -U postgres -d monty_test -v ON_ERROR_STOP=1 -f scripts/verify_certification_schema.sql
       - name: Install frontend dependencies
         working-directory: monty-saas/frontend
         run: npm ci
