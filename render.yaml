@@ -36,6 +36,9 @@ services:
       # au démarrage ; en production l'API refuse de démarrer sans lui.
       - key: RLS_CONTEXT_SECRET
         sync: false
+      # Projet Firebase attendu par /auth/firebase-exchange (fail-closed si absent).
+      - key: FIREBASE_PROJECT_ID
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: STRIPE_SECRET_KEY
