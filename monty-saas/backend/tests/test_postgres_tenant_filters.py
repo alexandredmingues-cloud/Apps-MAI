@@ -7,6 +7,7 @@ vérifient que le filtre applicatif reste présent, indépendamment de la base.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
@@ -48,11 +49,12 @@ class _CapturingResult:
 class _CapturingSession:
     def __init__(self) -> None:
         self.statements: list[tuple[str, dict]] = []
+        self.results: list[_CapturingResult] = []
 
     async def execute(self, statement, params=None) -> _CapturingResult:
         sql = str(getattr(statement, "text", statement))
         self.statements.append((sql, dict(params or {})))
-        return _CapturingResult()
+        return self.results.pop(0) if self.results else _CapturingResult()
 
 
 class _FakeFactory:
@@ -89,6 +91,53 @@ class PostgresTenantFilterTest(unittest.IsolatedAsyncioTestCase):
         sql, params = self.session.statements[-1]
         self.assertIn("agency_id = CAST(:tenant_agency_id AS uuid)", sql)
         self.assertEqual(params["tenant_agency_id"], AGENCY_A)
+
+    async def test_update_buyer_search_criteria_binds_max_budget(self) -> None:
+        now = datetime.now(timezone.utc)
+        criteria = {
+            "sectors": ["Mas Drevon", "Croix d'Argent"],
+            "property_types": ["APPARTEMENT"],
+            "min_rooms": 4,
+            "max_budget_euro": 375000,
+        }
+        row = {
+            "id": "22222222-2222-2222-2222-222222222222",
+            "agency_id": AGENCY_A,
+            "assigned_to_user_id": "usr-1",
+            "country_code": "FR",
+            "full_name": "Acquéreur test",
+            "email": None,
+            "phone": None,
+            "contact_type": "Acquéreur",
+            "sector": "Montpellier",
+            "budget_max": 375000,
+            "rgpd_legal_basis": "CONSENTEMENT",
+            "rgpd_consent_granted": True,
+            "rgpd_retention_until": None,
+            "created_at": now,
+            "last_contacted_at": now,
+            "has_missing_docs": False,
+            "pending_offer_days": 0,
+            "last_visit_days_ago": None,
+            "is_anonymized": False,
+            "search_criteria": criteria,
+        }
+        self.session.results = [
+            _CapturingResult([{"contact_type": "Acquéreur"}]),
+            _CapturingResult([row]),
+        ]
+
+        contact = await self.repo.update_contact_search_criteria(
+            self.ctx,
+            contact_id=row["id"],
+            search_criteria=criteria,
+        )
+
+        update_sql, params = self.session.statements[1]
+        self.assertIn("budget_max = COALESCE(:budget_max, budget_max)", update_sql)
+        self.assertEqual(params["budget_max"], 375000)
+        self.assertEqual(params["tenant_agency_id"], AGENCY_A)
+        self.assertEqual(contact.budget_euro, 375000)
 
     def test_portfolio_property_update_is_explicitly_tenant_scoped(self) -> None:
         source = (BACKEND_DIR / "app" / "db" / "postgres_portfolio_leads_repository.py").read_text(encoding="utf-8")
