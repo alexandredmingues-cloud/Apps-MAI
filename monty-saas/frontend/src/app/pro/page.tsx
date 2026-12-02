@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, Calculator, CalendarDays, CheckCircle2, Database, Download, Globe2, Newspaper, Server, Shield, TrendingUp } from "lucide-react";
+import { Bell, Calculator, CalendarDays, CheckCircle2, Database, Download, Globe2, Server, Shield, TrendingUp, UserCircle } from "lucide-react";
 import { LogOut } from "lucide-react";
 import { AdminSaasConsole } from "@/components/admin/AdminSaasConsole";
 import { AgentsAndScoutPanel } from "@/components/ai/AgentsAndScoutPanel";
@@ -286,10 +286,10 @@ export default function MontySaasCockpitPage() {
               Site Web Public
             </Link>
             <Link
-              href="/actualites"
+              href="/mon-compte"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-borderSubtle bg-ivoryWarm text-emeraldDeep font-semibold hover:border-emeraldMid"
             >
-              <Newspaper className="w-3.5 h-3.5" />
+              <UserCircle className="w-3.5 h-3.5" />
               Espace Particulier
             </Link>
             <Link
