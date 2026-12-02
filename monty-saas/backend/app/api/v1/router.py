@@ -676,19 +676,64 @@ async def exchange_firebase_session(
             detail="Adresse e-mail Firebase vérifiée obligatoire.",
         )
 
+    if not uid:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Identifiant Firebase absent.")
+
     eff_role = _resolve_firebase_role(claims, body.preferred_role)
     if sf is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Base de données indisponible : vérification d'appartenance impossible.",
         )
-    memberships = await PostgresAuthRepository(sf).list_active_memberships_for_email(email)
-    try:
-        safe_agency = _resolve_firebase_agency(eff_role, body.agency_id, memberships)
-    except PermissionError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    repo = PostgresAuthRepository(sf)
+    memberships = await repo.list_active_memberships_for_email(email)
+    agency_name = "Monty Connect Mobile"
+    if memberships:
+        try:
+            safe_agency = _resolve_firebase_agency(eff_role, body.agency_id, memberships)
+        except PermissionError as exc:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        selected = next(
+            (m for m in memberships if str(m.get("agency_id")) == safe_agency),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active pour cette agence.",
+            )
+        internal_user_id = str(selected["user_id"])
+    else:
+        if eff_role not in (MontyRole.BUYER, MontyRole.SELLER):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active : rôle professionnel refusé.",
+            )
+        requested = (body.agency_id or "").strip()
+        if requested and requested != _DEFAULT_PUBLIC_AGENCY_ID:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active : agence demandée refusée.",
+            )
+        created = await repo.resolve_firebase_client(
+            firebase_uid=uid,
+            email=email,
+            display_name=display_name,
+            role=eff_role,
+            country_code=CountryCode.FR,
+        )
+        if created is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Un compte existe déjà pour cet e-mail : connectez-vous avec votre mot de passe.",
+            )
+        internal_user_id = str(created["user_id"])
+        safe_agency = str(created["agency_id"])
+        agency_name = str(created.get("agency_name") or agency_name)
+        eff_role = MontyRole(str(created.get("role") or eff_role.value))
+
     token = create_access_token(
-        subject_user_id=f"fb:{uid}",
+        subject_user_id=internal_user_id,
         agency_id=safe_agency,
         role=eff_role.value,
         secret=settings.effective_jwt_secret,
@@ -698,9 +743,9 @@ async def exchange_firebase_session(
     perms = sorted(p.value for p in ROLE_PERMISSIONS[eff_role])
     return SessionResponse(
         access_token=token,
-        user_id=f"fb:{uid}",
+        user_id=internal_user_id,
         agency_id=safe_agency,
-        agency_name="Monty Connect Mobile",
+        agency_name=agency_name,
         display_name=display_name,
         email=email,
         role=eff_role,

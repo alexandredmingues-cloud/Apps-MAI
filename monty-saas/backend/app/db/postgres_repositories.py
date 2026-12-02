@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role, role_rank
 from app.core.rgpd import (
     LEGAL_BASIS_CONSENT,
     build_rgpd_portability_export,
@@ -58,6 +58,23 @@ from app.domain.real_estate_engines import (
 
 _SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
 _PUBLIC_AGENCY_ID = "agency-france-reseau"
+
+_CLIENT_ROLES = frozenset({MontyRole.BUYER.value, MontyRole.SELLER.value})
+
+
+def _token_role_is_covered_by_membership(status: str, membership_role: str, token_role: str) -> bool:
+    """Un jeton peut demander un rôle inférieur, jamais supérieur, à son appartenance.
+
+    BUYER et SELLER ont le même rang : ils ne sont pas interchangeables.
+    """
+    if status != "ACTIVE":
+        return False
+    if token_role in _CLIENT_ROLES or membership_role in _CLIENT_ROLES:
+        return token_role == membership_role
+    try:
+        return role_rank(membership_role) >= role_rank(token_role)
+    except ValueError:
+        return False
 
 
 def _slugify(value: str) -> str:
@@ -128,7 +145,7 @@ class PostgresAuthRepository:
                 await session.execute(
                     text(
                         """
-                        SELECT m.agency_id::text AS agency_id, m.role AS role
+                        SELECT u.id::text AS user_id, m.agency_id::text AS agency_id, m.role AS role
                         FROM agency_memberships m
                         JOIN users u ON u.id = m.user_id
                         WHERE u.email = :email
@@ -140,7 +157,7 @@ class PostgresAuthRepository:
                     {"email": clean_email},
                 )
             ).mappings().all()
-        return [{"agency_id": row["agency_id"], "role": row["role"]} for row in rows]
+        return [{"user_id": row["user_id"], "agency_id": row["agency_id"], "role": row["role"]} for row in rows]
 
     async def validate_session(
         self,
@@ -168,7 +185,45 @@ class PostgresAuthRepository:
             return False
         if row["is_super_admin"]:
             return True
-        return row["membership_status"] == "ACTIVE" and row["membership_role"] == role
+        return _token_role_is_covered_by_membership(row["membership_status"], row["membership_role"], role)
+
+    async def resolve_firebase_client(
+        self,
+        *,
+        firebase_uid: str,
+        email: str,
+        display_name: str,
+        role: MontyRole,
+        country_code: CountryCode = CountryCode.FR,
+    ) -> dict[str, str] | None:
+        """Crée un compte client Firebase (BUYER/SELLER) sans rattacher un e-mail existant."""
+        clean_uid = InputSanitizer.sanitize_text(firebase_uid, 128)
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        clean_name = InputSanitizer.sanitize_text(display_name, 120) or clean_email.split("@")[0]
+        if not clean_uid or "@" not in clean_email or role not in (MontyRole.BUYER, MontyRole.SELLER):
+            return None
+        async with self._sf() as session:
+            async with session.begin():
+                row = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT user_id::text, agency_id::text, agency_name, role
+                            FROM monty_auth_firebase_resolve_client(
+                              :uid, :email, :name, :role, :country
+                            )
+                            """
+                        ),
+                        {
+                            "uid": clean_uid,
+                            "email": clean_email,
+                            "name": clean_name,
+                            "role": role.value,
+                            "country": country_code.value,
+                        },
+                    )
+                ).mappings().first()
+        return dict(row) if row else None
 
     async def validate_firebase_session(self, *, email: str, agency_id: str, role: str) -> bool:
         """Revalide une session Firebase : appartenance active et rôle inchangés."""
@@ -179,7 +234,8 @@ class PostgresAuthRepository:
             return True
         memberships = await self.list_active_memberships_for_email(clean_email)
         return any(
-            str(item.get("agency_id")) == agency_id and str(item.get("role")) == role
+            str(item.get("agency_id")) == agency_id
+            and _token_role_is_covered_by_membership("ACTIVE", str(item.get("role") or ""), role)
             for item in memberships
         )
 

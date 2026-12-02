@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0034_firebase_rpc_trust"
+HEAD_REVISION = "0035_firebase_client_identity"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -466,7 +466,7 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
         self.assertEqual(len(rows), 1)
 
     def test_public_lead_requires_explicit_consent(self) -> None:
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
             self._execute(
                 "SELECT lead_id FROM monty_submit_public_lead("
                 "NULL, 'BUYER_CONCIERGE', 'FR', 'Sans Consentement', 'no@test.fr', '', 'Lyon',"
@@ -942,7 +942,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
             commit=True,
         )
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -959,7 +959,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"a": AGENCY_A, "h": _code_hash("INV-EXPIRE"), "ua": USER_A},
             as_super_admin=True,
         )
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -967,7 +967,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             )
 
     def test_claim_rejects_the_hash_as_a_code(self) -> None:
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -1595,8 +1595,11 @@ class SessionRevalidationTests(RlsHarness):
         )
         self.assertFalse(self._validate())
 
-    def test_changed_role_session_is_rejected(self) -> None:
-        self.assertFalse(self._validate(role="AGENT"))
+    def test_escalated_role_session_is_rejected(self) -> None:
+        self.assertFalse(self._validate(role="SUPER_ADMIN"))
+
+    def test_downgraded_role_session_is_accepted(self) -> None:
+        self.assertTrue(self._validate(role="AGENT"))
 
     def test_removed_membership_session_is_rejected(self) -> None:
         self._execute(
@@ -1627,8 +1630,11 @@ class SessionRevalidationTests(RlsHarness):
     def test_active_firebase_membership_is_valid(self) -> None:
         self.assertTrue(self._validate_firebase())
 
-    def test_firebase_changed_role_is_rejected(self) -> None:
-        self.assertFalse(self._validate_firebase(role="AGENT"))
+    def test_firebase_escalated_role_is_rejected(self) -> None:
+        self.assertFalse(self._validate_firebase(role="SUPER_ADMIN"))
+
+    def test_firebase_downgraded_role_is_accepted(self) -> None:
+        self.assertTrue(self._validate_firebase(role="AGENT"))
 
     def test_firebase_deactivated_account_is_rejected(self) -> None:
         self._execute(
@@ -1797,6 +1803,64 @@ class ServiceRoleIsolationTests(RlsHarness):
             "WHERE p.proname LIKE 'monty_auth%%'"
         )
         self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
+
+
+class FirebaseClientIdentityTests(RlsHarness):
+    """[P0] Un client Firebase reçoit un UUID interne utilisable par la RLS."""
+
+    def test_new_client_gets_real_user_and_agency_ids(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, %(name)s, 'BUYER', 'FR')",
+            {"uid": "firebase-new-client", "email": "nouveau.firebase@test.fr", "name": "Nouveau"},
+            commit=True,
+        )
+        self.assertEqual(len(rows), 1)
+        user_id, agency_id, agency_name, role = rows[0]
+        self.assertEqual(role, "BUYER")
+        self.assertEqual(agency_name, "Agence A")
+        uuid.UUID(str(user_id))
+        uuid.UUID(str(agency_id))
+        stored = self._fetchall(
+            "SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": str(user_id)}
+        )
+        self.assertEqual(stored, [("firebase-new-client",)])
+
+    def test_existing_email_is_never_linked_to_a_new_firebase_uid(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'X', 'BUYER', 'FR')",
+            {"uid": "attacker-firebase", "email": "directeur.a@test.fr"},
+        )
+        self.assertEqual(rows, [])
+        stored = self._fetchall("SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": USER_A})
+        self.assertEqual(stored, [(None,)])
+
+    def test_pro_role_is_refused_by_the_client_rpc(self) -> None:
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'X', 'DIRECTOR', 'FR')",
+                {"uid": "firebase-pro", "email": "pro.firebase@test.fr"},
+            )
+
+    def test_created_identity_can_open_a_signed_rls_context(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'Client', 'SELLER', 'FR')",
+            {"uid": "firebase-rls", "email": "rls.firebase@test.fr"},
+            commit=True,
+        )
+        user_id, agency_id = str(rows[0][0]), str(rows[0][1])
+        context, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_current_agency_id()",
+            agency=agency_id,
+            user=user_id,
+            role="SELLER",
+        )
+        self.assertEqual(str(context[0][0]), user_id)
+        self.assertEqual(str(context[0][1]), agency_id)
 
 
 class FirebaseRpcTrustTests(RlsHarness):
@@ -2448,10 +2512,19 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", AGENCY_A)
         self.assertEqual(response.status_code, 403, response.text)
 
-    def test_client_without_membership_is_confined_to_public_agency(self) -> None:
+    def test_client_without_membership_gets_a_real_uuid_identity(self) -> None:
         response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", "agency-france-reseau")
         self.assertEqual(response.status_code, 200, response.text)
-        self._assert_token_matches(response, role="BUYER", agency="agency-france-reseau")
+        body = response.json()
+        self.assertEqual(body["role"], "BUYER")
+        self.assertNotEqual(body["agency_id"], "agency-france-reseau")
+        uuid.UUID(body["agency_id"])
+        uuid.UUID(body["user_id"])
+        from app.core.security import decode_access_token
+
+        claims = decode_access_token(body["access_token"], self.JWT_SECRET)
+        self.assertEqual(claims["sub"], body["user_id"])
+        self.assertEqual(claims["aid"], body["agency_id"])
 
     def test_client_member_cannot_request_foreign_agency(self) -> None:
         response = self._exchange(self._claims("agent.b@test.fr"), "BUYER", AGENCY_A)

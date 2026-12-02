@@ -621,3 +621,31 @@ class FirebaseRpcTrustMigrationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.module.downgrade()
         self.assertIn("forward-only", str(raised.exception))
+
+
+class FirebaseClientIdentityMigrationTests(unittest.TestCase):
+    """0035 : les clients Firebase reçoivent des UUID réels et ne rattachent aucun e-mail."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0035_firebase_client_identity.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0035_firebase_client_identity.py")
+
+    def test_revision_chains_after_0034(self) -> None:
+        self.assertEqual(self.module.revision, "0035_firebase_client_identity")
+        self.assertEqual(self.module.down_revision, "0034_firebase_rpc_trust")
+
+    def test_existing_email_is_refused_not_linked(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_resolve_client(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_resolve_client")]
+        self.assertIn("IF EXISTS (SELECT 1 FROM public.users WHERE email = p_email) THEN", body)
+        self.assertIn("RETURN;", body)
+        self.assertIn("m.role IN ('BUYER', 'SELLER')", body)
+
+    def test_only_buyer_and_seller_can_be_created(self) -> None:
+        self.assertIn("IF v_role NOT IN ('BUYER', 'SELLER') THEN", self.sql)
+        self.assertIn("INSERT INTO public.agency_memberships", self.sql)
+
+    def test_downgrade_refuses_to_restore_non_uuid_identity(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
