@@ -177,9 +177,11 @@ Après fusion de #68 dans la branche de #64 et nouvelle CI verte, la décision p
 ## 7. Livrables
 
 - Branche de revue : `docs/pr64-final-review-2026-12-02`
-- PR de rapport : à créer en brouillon
+- PR de rapport : #69, brouillon, cible `integration/pr54-pr56-2026-12-01`
 - PR de correction : #68, brouillon, cible `fix/site-completion-2026-12-02`
 - SHA de correction : `4464688138a932aed2722ceadf3c61269a693d13`
+- Fichier modifié par la PR de rapport :
+  - `docs/agent-reports/PR64_FINAL_REVIEW_2026-12-02.md`
 - Fichiers modifiés par la PR de correction :
   - `monty-saas/backend/app/domain/crm_service.py`
   - `monty-saas/backend/tests/test_phase2_crm_marketplace.py`
