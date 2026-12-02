@@ -29,6 +29,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import load_settings  # noqa: E402
+from app.core.security import create_access_token  # noqa: E402
 from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository  # noqa: E402
 from app.workers.redis_tasks import _discover_agency_ids, _first_active_actor  # noqa: E402
 
@@ -41,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0030_crm_contact_search_criteria"
+HEAD_REVISION = "0031_signed_rls_policy_residuals"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -266,6 +267,53 @@ class DvfGeospatialRepositoryTests(PostgresIntegrationBase):
         self.assertGreater(near[0].distance_meters, 0)
         self.assertEqual({c.mutation_id for c in sector}, {"near-1", "near-2", "far-1"})
         self.assertTrue(all(c.source == "dvf_cache_geo" for c in sector))
+
+
+class SignedRlsResidualPolicyTests(PostgresIntegrationBase):
+    """Les policies historiques ne doivent plus accepter un GUC agence falsifié."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._seed_two_agencies()
+        self._execute(
+            """
+            INSERT INTO monty_price_index_configs (agency_id)
+            VALUES (%(a)s), (%(b)s)
+            """,
+            {"a": AGENCY_A, "b": AGENCY_B},
+            as_super_admin=True,
+        )
+
+    def test_raw_agency_guc_cannot_switch_signed_tenant(self) -> None:
+        token = create_access_token(
+            subject_user_id=USER_A,
+            agency_id=AGENCY_A,
+            role="DIRECTOR",
+            secret=TEST_RLS_SECRET,
+            ttl_seconds=300,
+        )
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SET ROLE monty_app")
+                cur.execute(
+                    "SELECT set_config('app.rls_context_token', %s, true)",
+                    (token,),
+                )
+                # Tentative de falsification vers l'agence B : la policy doit ignorer ce GUC.
+                cur.execute(
+                    "SELECT set_config('app.current_agency_id', %s, true)",
+                    (AGENCY_B,),
+                )
+                cur.execute(
+                    "SELECT agency_id::text FROM monty_price_index_configs ORDER BY agency_id"
+                )
+                self.assertEqual(cur.fetchall(), [(AGENCY_A,)])
+
+                # Sans jeton HMAC, le GUC brut seul doit échouer en mode fermé.
+                cur.execute("SELECT set_config('app.rls_context_token', '', true)")
+                cur.execute("SELECT agency_id::text FROM monty_price_index_configs")
+                self.assertEqual(cur.fetchall(), [])
 
 
 class AlembicUpgradePathTests(PostgresIntegrationBase):
