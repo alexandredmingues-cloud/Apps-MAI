@@ -211,7 +211,7 @@ Les assertions sont exécutées par `scripts/verify_runtime_privileges.sql` avec
 - `p_agency_id` usurpé : refus `42501`.
 - document d'un autre tenant : refus `42501`.
 - absence de contexte signé : refus `42501`.
-- Firebase sans agence publique : `PUBLIC_AGENCY_NOT_CONFIGURED`, API 503.
+- Firebase sans agence publique : `PUBLIC_AGENCY_NOT_CONFIGURED`, API 503, testé par `FirebaseExchangeMembershipTests.test_missing_public_agency_is_refused_with_503`.
 - e-mail Firebase existant : aucun rattachement.
 - rôle professionnel Firebase sans appartenance : refus 403.
 - `monty_app` ne peut pas exécuter les fonctions privées.

@@ -2693,6 +2693,15 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         response = self._exchange(self._claims("agent.b@test.fr"), "BUYER", AGENCY_A)
         self.assertEqual(response.status_code, 403, response.text)
 
+    def test_missing_public_agency_is_refused_with_503(self) -> None:
+        self._execute(
+            "DELETE FROM agencies WHERE slug = 'monty-reseau-france'",
+            as_super_admin=True,
+        )
+        response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", "agency-france-reseau")
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertIn("agence publique", response.text)
+
 
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
