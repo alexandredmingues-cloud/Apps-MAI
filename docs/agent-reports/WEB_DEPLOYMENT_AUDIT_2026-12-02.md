@@ -11,8 +11,8 @@ Aucun déploiement en production n'a été déclenché. Aucune donnée distante 
 
 | Élément | Statut | Preuve / limite |
 | --- | --- | --- |
-| Frontend Vercel `apps-mai` | **Vérifié (build)** | Déploiement GitHub `Vercel – apps-mai` = `success`, preview `Ready` sur `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app`. Le bot Vercel confirme `rootDirectory = monty-saas/frontend`. La preview est protégée par SSO (302) et son origine n'est pas autorisée par le CORS Render : runtime non testé. |
-| Frontend Vercel `apps-monagent` | **Vérifié (build)** | Déploiement `success`, preview `Ready` sur `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app`. `rootDirectory = null` (racine du dépôt). Preview protégée par SSO (302) et origine absente du CORS Render : runtime non testé. |
+| Frontend Vercel `apps-mai` | **Vérifié (build, `dd92ac8`)** | Déploiement GitHub `Vercel – apps-mai` = `success`, preview `Ready` sur `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app`. Le bot Vercel confirme `rootDirectory = monty-saas/frontend`. Le push suivant (`3e4e413`, docs) est de nouveau `rate limited` : quota free épuisé. Preview protégée par SSO et origine absente du CORS Render : runtime non testé. |
+| Frontend Vercel `apps-monagent` | **Vérifié (build, `dd92ac8`)** | Déploiement `success`, preview `Ready` sur `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app`. `rootDirectory = null` (racine du dépôt). Le push `3e4e413` est aussi `rate limited`. Preview protégée par SSO et origine absente du CORS Render : runtime non testé. |
 | Backend Render | **Échec** | `GET https://monty-saas-api.onrender.com/api/v1/health` = 200, mais `database_configured=false`, `storage_mode=in_memory_fallback`, `redis_configured=false`, `stripe_configured=false`, `openai_configured=false`. Le dernier déploiement GitHub du service est `failure` (2026-11-30 19:36 UTC) ; le dernier succès est du 2026-11-27 09:55 UTC. |
 | PostgreSQL distant | **Échec** | Le backend Render n'a aucune connexion configurée (`database_configured=false`). `supabase_list_projects` renvoie `{"projects":[]}` et `supabase_list_organizations` échoue faute de permission `organizations_read`. Aucun `DATABASE_URL` distant n'est disponible localement. La base n'a donc pas pu être auditée. |
 | Redis | **Échec** | `redis_configured=false` sur le backend Render. Le blueprint ne crée aucun Redis ; `REDIS_URL` est `sync: false` et n'est pas renseigné. |
@@ -89,8 +89,13 @@ exact (ou un domaine de production stable) avant tout test navigateur.
 ## 3. Vercel : rôle de `apps-mai` et `apps-monagent`
 
 Le quota Vercel a bloqué les builds pendant l'audit, puis les deux projets ont
-redéployé le commit `dd92ac8` avec succès. Les métadonnées du bot Vercel sur la
-PR #64 donnent :
+redéployé le commit `dd92ac8` avec succès. Le push suivant (`3e4e413`, docs) a de
+nouveau échoué avec `Deployment rate limited — retry in 24 hours` : le quota
+free est épuisé. `ignoreCommand` a été ajouté à `vercel.json` pour éviter de
+consommer un build quand le diff ne touche pas le frontend ; il ne pourra être
+vérifié qu'après réinitialisation du quota.
+
+Les métadonnées du bot Vercel sur la PR #64 donnent :
 
 | Projet | Root Directory | Preview | État |
 | --- | --- | --- | --- |
@@ -194,6 +199,15 @@ Checks du head `dd92ac8` :
 - `Supabase Preview` : skipped ;
 - `Vercel – apps-mai` / `apps-monagent` : success, previews `Ready`.
 
+Checks du head `3e4e413` (documentation) :
+
+- backend, frontend et Playwright : success ;
+- `Supabase Preview` : skipped ;
+- `Vercel – apps-mai` / `apps-monagent` : failure, quota free épuisé.
+
+Les runs sont dupliqués quand un push de branche et l'événement `pull_request`
+correspondent. Une règle `concurrency` annule désormais le run obsolète.
+
 Le workflow ne contient aucun job de déploiement. Les déploiements Render et
 Vercel sont pilotés par leurs intégrations Git. Si `autoDeploy` est actif sur
 Render, une fusion vers `main` peut déployer le backend : à vérifier avant toute
@@ -237,10 +251,11 @@ doublons.
 
 Sans ces actions, le site ne peut pas être certifié « déployé et fonctionnel » :
 
-1. **Vercel** — le build et les previews sont verts. Il reste à fournir un
-   accès dashboard/SSO ou un domaine de production public, confirmer
-   `NEXT_PUBLIC_API_BASE_URL` en Production et Preview, et décider du rôle
-   canonique de `apps-mai` vs `apps-monagent`.
+1. **Vercel** — les builds ont été verts sur `dd92ac8`, mais le quota free est
+   de nouveau épuisé sur `3e4e413`. Il reste à fournir un accès dashboard/SSO ou
+   un domaine de production public, confirmer `NEXT_PUBLIC_API_BASE_URL` en
+   Production et Preview, et décider du rôle canonique de `apps-mai` vs
+   `apps-monagent`.
 2. **Render** — renseigner `DATABASE_URL`, `DATABASE_URL_SYNC`,
    `SERVICE_DATABASE_URL`, `RLS_CONTEXT_SECRET`, `REDIS_URL` et le stockage
    (Supabase/S3 ou volume local désormais déclaré). Redéployer le backend et
@@ -262,7 +277,10 @@ Sans ces actions, le site ne peut pas être certifié « déployé et fonctionne
 - `render.yaml` : `npm ci` pour le frontend, health check `/`, ajout de
   `https://monty-saas-web.onrender.com` aux origines, ajout de
   `STORAGE_LOCAL_ROOT` + `STORAGE_LOCAL_ROOT_PERSISTENT=true`.
-- `monty-saas/frontend/vercel.json` : `npm ci` + `npm run build`.
+- `monty-saas/frontend/vercel.json` : `npm ci`, `npm run build`, et
+  `ignoreCommand` pour éviter les builds sans changement frontend.
+- `.github/workflows/web-crm-validation.yml` : `concurrency` pour annuler les
+  runs dupliqués push/PR.
 - `monty-saas/docs/DEPLOYMENT.md` : documentation alignée sur l'état réel
   (pas de PostgreSQL/Redis provisionnés par le blueprint, tête `0031`,
   variables obligatoires, CORS, checklist).

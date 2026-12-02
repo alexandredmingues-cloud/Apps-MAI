@@ -58,7 +58,9 @@ origine exacte à `ALLOWED_ORIGINS`.
 Le frontend vit dans `monty-saas/frontend` (Next.js 15.5, React 19).
 
 - Vercel : projet dont le **Root Directory** doit être `monty-saas/frontend`.
-  Le fichier `monty-saas/frontend/vercel.json` fixe `npm ci` et `npm run build`.
+  Le fichier `monty-saas/frontend/vercel.json` fixe `npm ci`, `npm run build`
+  et ignore les builds dont le diff ne touche pas le frontend
+  (`ignoreCommand`), pour préserver le quota Vercel.
 - Render : service `monty-site`, `rootDir: monty-saas/frontend`,
   `buildCommand: npm ci && npm run build`, health check `/`.
 - Variable requise :
@@ -77,7 +79,8 @@ déployé ne peut pas joindre l'API.
 3. Playwright : CRM acquéreur/vendeur, isolation inter-agences, site public.
 
 Le workflow ne déploie rien. Les déploiements Render et Vercel restent pilotés
-par leurs intégrations Git respectives.
+par leurs intégrations Git respectives. Une règle `concurrency` annule les runs
+obsolètes lorsqu'un push et une PR déclenchent le même commit.
 
 ## 4. Checklist de go-live
 
