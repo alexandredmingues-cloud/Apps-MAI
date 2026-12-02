@@ -64,9 +64,8 @@ Navigateur Acquéreur|navigateur.acquereur@monty-test.fr|0|350000|0|Montpellier|
 
 - **Playwright automatisé** : non ajouté au dépôt. Le projet n'a pas de dépendance Playwright ni de navigateur provisionné dans la CI frontend. Un smoke navigateur Chromium réel a toutefois été exécuté manuellement (voir section 3), et le parcours métier est couvert au niveau HTTP réel par `test_web_crm_e2e_api`.
 - **i18n** : la navigation et le pied de page sont traduits FR/PT/EN ; le contenu détaillé des pages vitrine reste en français. Aucun contenu n'est présenté comme traduit s'il ne l'est pas.
-- **Firebase réel** : non exécuté dans cette branche ; dépend de `google-services.json` et des secrets GitHub Actions, hors périmètre web.
+- **Supabase distant** : non exécuté dans cette branche. La cible est Supabase. Le projet Supabase documenté dans `docs/POSTGRES_SUPABASE.md` n'est pas aligné avec le head Alembic du dépôt et sa chaîne de connexion n'est pas disponible. Les tests PostgreSQL utilisent une base locale réelle, pas le projet Supabase de production.
 - **Android / émulateur** : non exécuté dans cette branche ; hors périmètre web.
-- **Supabase de production** : non testé ; les tests PostgreSQL utilisent une base locale réelle, pas le projet Supabase de production.
 - **Signature release** : non modifiée ; aucune clé de production n'a été remplacée.
 
 ## 5. Persistance et isolation
