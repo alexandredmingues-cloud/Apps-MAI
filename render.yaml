@@ -23,6 +23,12 @@ services:
       # Ajouter l'URL de production Vercel dans le dashboard Render avant le go-live.
       - key: ALLOWED_ORIGINS
         value: https://apps-mai-1.onrender.com,https://monty-site.onrender.com,https://monty-saas-web.onrender.com
+      # Render termine TLS et fournit X-Forwarded-For/Proto : nécessaire pour que la
+      # limitation d'authentification et HSTS utilisent l'IP et le schéma réels.
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: AUTH_RATE_LIMIT_ENABLED
+        value: "true"
       # Runtime : DSN du rôle monty_app (NOSUPERUSER NOBYPASSRLS) — jamais le rôle de migration.
       - key: DATABASE_URL
         sync: false
