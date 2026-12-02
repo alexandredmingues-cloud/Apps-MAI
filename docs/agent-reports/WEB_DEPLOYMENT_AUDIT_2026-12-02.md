@@ -11,8 +11,8 @@ Aucun déploiement en production n'a été déclenché. Aucune donnée distante 
 
 | Élément | Statut | Preuve / limite |
 | --- | --- | --- |
-| Frontend Vercel `apps-mai` | **Échec** | Statut GitHub `Vercel – apps-mai` = `failure`, `Deployment rate limited — retry in 24 hours` avec `upgradeToPro=build-rate-limit`. `https://apps-mai.vercel.app` et l'alias projet répondent 404. Aucun `VERCEL_TOKEN` disponible pour corriger le projet ou relancer. |
-| Frontend Vercel `apps-monagent` | **Non vérifié** | Le domaine `apps-monagent-alexandredmingues-1744s-projects.vercel.app` répond 302 vers `vercel.com/sso-api` : déploiement protégé par SSO. Statut GitHub actuel = `failure` (même quota Vercel). Impossible de tester sans jeton ou protection contournée. |
+| Frontend Vercel `apps-mai` | **Vérifié (build)** | Déploiement GitHub `Vercel – apps-mai` = `success`, preview `Ready` sur `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app`. Le bot Vercel confirme `rootDirectory = monty-saas/frontend`. La preview est protégée par SSO (302) et son origine n'est pas autorisée par le CORS Render : runtime non testé. |
+| Frontend Vercel `apps-monagent` | **Vérifié (build)** | Déploiement `success`, preview `Ready` sur `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app`. `rootDirectory = null` (racine du dépôt). Preview protégée par SSO (302) et origine absente du CORS Render : runtime non testé. |
 | Backend Render | **Échec** | `GET https://monty-saas-api.onrender.com/api/v1/health` = 200, mais `database_configured=false`, `storage_mode=in_memory_fallback`, `redis_configured=false`, `stripe_configured=false`, `openai_configured=false`. Le dernier déploiement GitHub du service est `failure` (2026-11-30 19:36 UTC) ; le dernier succès est du 2026-11-27 09:55 UTC. |
 | PostgreSQL distant | **Échec** | Le backend Render n'a aucune connexion configurée (`database_configured=false`). `supabase_list_projects` renvoie `{"projects":[]}` et `supabase_list_organizations` échoue faute de permission `organizations_read`. Aucun `DATABASE_URL` distant n'est disponible localement. La base n'a donc pas pu être auditée. |
 | Redis | **Échec** | `redis_configured=false` sur le backend Render. Le blueprint ne crée aucun Redis ; `REDIS_URL` est `sync: false` et n'est pas renseigné. |
@@ -22,7 +22,7 @@ Aucun déploiement en production n'a été déclenché. Aucune donnée distante 
 | Isolation inter-agences | **Vérifié (local/CI)** | `test_web_crm_e2e_api.py` et `crm-tenant-isolation.spec.ts` couvrent lecture/écriture/notes/export RGPD inter-agences, avec réponses 403 sans révéler l'existence. |
 | Build production frontend | **Vérifié** | `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build` : succès, 0 vulnérabilité npm. CI `Frontend lint, typecheck and production build` verte. |
 | CI/CD | **Vérifié** | `.github/workflows/web-crm-validation.yml` : backend PostgreSQL 16, frontend, Playwright. Checks GitHub du head `2b301f5` : backend, frontend et Playwright `success`. `Supabase Preview` = `skipped`. Aucun job de déploiement. |
-| Domaines web | **Partiel** | `monty-site.onrender.com` : 9 routes publiques testées, toutes 200. `monty-saas-web.onrender.com` et `apps-mai-1.onrender.com` répondent aussi 200 avec le même titre : services frontend redondants. Domaines Vercel non validés (404/SSO). |
+| Domaines web | **Partiel** | `monty-site.onrender.com` : 9 routes publiques testées, toutes 200. `monty-saas-web.onrender.com` et `apps-mai-1.onrender.com` répondent aussi 200 avec le même titre : services frontend redondants. Les deux previews Vercel existent mais sont protégées par SSO ; aucun alias de production Vercel (`apps-mai.vercel.app` → 404). |
 
 ## 2. Preuves backend Render
 
@@ -74,38 +74,44 @@ Origines testées sur `GET /api/v1/marketplace/listings?country_code=FR` :
 | `https://apps-mai-1.onrender.com` | présent |
 | `https://monty-saas-web.onrender.com` | **absent** |
 | `https://apps-mai.vercel.app` | **absent** |
+| `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app` | **absent** |
+| `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app` | **absent** |
 
 Préflight `OPTIONS` vers `/api/v1/auth/register` :
 
 - origine `monty-site.onrender.com` → 200 avec ACAO ;
-- origine `apps-mai.vercel.app` → **400 sans ACAO**.
+- origines preview Vercel `apps-mai` et `apps-monagent` → **400 sans ACAO**.
 
-Un frontend Vercel ne peut donc pas appeler l'API depuis le navigateur, même
+Les previews Vercel ne peuvent donc pas appeler l'API depuis le navigateur, même
 quand `curl` renvoie 200. `ALLOWED_ORIGINS` doit recevoir le domaine Vercel
-exact avant tout test navigateur.
+exact (ou un domaine de production stable) avant tout test navigateur.
 
 ## 3. Vercel : rôle de `apps-mai` et `apps-monagent`
 
-Les deux projets Vercel sont connectés au même dépôt et produisent un statut sur
-le même SHA. Au moment de l'audit :
+Le quota Vercel a bloqué les builds pendant l'audit, puis les deux projets ont
+redéployé le commit `dd92ac8` avec succès. Les métadonnées du bot Vercel sur la
+PR #64 donnent :
 
-- `Vercel – apps-mai` : `failure`, quota `build-rate-limit` ;
-- `Vercel – apps-monagent` : `failure`, même quota.
+| Projet | Root Directory | Preview | État |
+| --- | --- | --- | --- |
+| `apps-mai` | `monty-saas/frontend` | `https://apps-mai-git-fix-site-c-b0bb28-alexandredmingues-1744s-projects.vercel.app` | `Ready` |
+| `apps-monagent` | `null` (racine du dépôt) | `https://apps-monagent-git-fix-s-a5f7d5-alexandredmingues-1744s-projects.vercel.app` | `Ready` |
 
-Constats publics :
+Les deux previews répondent 302 vers `vercel.com/sso-api` : la protection SSO
+Vercel est active. Elles n'ont donc pas pu être ouvertes dans un navigateur ni
+testées fonctionnellement. Les origines exactes de ces previews sont aussi
+absentes de `ALLOWED_ORIGINS` côté Render, ce qui bloquerait leurs appels API
+même après levée du SSO.
 
-- `https://apps-mai.vercel.app` → 404 ;
-- `https://apps-mai-alexandredmingues-1744s-projects.vercel.app` → 404 ;
-- `https://apps-monagent-alexandredmingues-1744s-projects.vercel.app` → 302 SSO.
+`https://apps-mai.vercel.app` et l'alias projet répondent 404
+(`DEPLOYMENT_NOT_FOUND`) : aucun alias de production public n'est configuré.
 
-Conclusion : `apps-monagent` est le seul projet dont un déploiement est
-accessible, mais il est protégé. `apps-mai` n'a pas d'alias de production
-joignable. Le rôle exact des deux projets (canonique vs obsolète) ne peut pas
-être tranché sans le dashboard Vercel. **Ne pas supprimer ni renommer un projet
-avant confirmation.**
+Conclusion : `apps-mai` est le projet dont le Root Directory correspond au
+frontend. `apps-monagent` construit depuis la racine du dépôt et produit aussi
+une preview. Le rôle canonique (site web de production) doit être confirmé dans
+le dashboard. **Ne pas supprimer ni renommer un projet avant confirmation.**
 
-Le quota Vercel est un quota de builds du plan courant, pas une erreur de code.
-Aucun contournement n'a été tenté.
+Aucun contournement du quota ou du SSO n'a été tenté.
 
 ## 4. PostgreSQL / Supabase
 
@@ -150,12 +156,15 @@ ces deux variables, le code actuel refuse de démarrer en production même avec
 ### Vercel — non vérifiées
 
 - `NEXT_PUBLIC_API_BASE_URL=https://monty-saas-api.onrender.com` doit être
-  défini pour l'environnement Production **et** Preview.
-- Le **Root Directory** doit être `monty-saas/frontend`. Un `rootDirectory`
-  erroné vers `monty-saas/backend` a été signalé dans un rapport antérieur ;
-  il n'a pas pu être confirmé sans dashboard.
+  défini pour l'environnement Production **et** Preview. Le build Vercel est
+  vert, mais la valeur effective n'a pas pu être inspectée sans dashboard.
+- Le **Root Directory** de `apps-mai` est confirmé à `monty-saas/frontend` par
+  les métadonnées du bot Vercel. `apps-monagent` a `rootDirectory = null`.
 - `monty-saas/frontend/vercel.json` fixe désormais `npm ci` et
   `npm run build`.
+- Aucun alias de production public (`apps-mai.vercel.app` → 404). Il faut
+  attribuer un domaine de production ou utiliser les previews avec un accès
+  SSO.
 
 ## 6. Domaines et services redondants
 
@@ -177,13 +186,13 @@ Workflow unique `.github/workflows/web-crm-validation.yml` :
 - frontend `npm ci`, lint, typecheck, build ;
 - Playwright CRM + site public.
 
-Checks du head `2b301f5` :
+Checks du head `dd92ac8` :
 
 - `Backend tests with PostgreSQL 16` : success ;
 - `Frontend lint, typecheck and production build` : success ;
 - `Playwright E2E (CRM acquéreur/vendeur)` : success ;
 - `Supabase Preview` : skipped ;
-- `Vercel – apps-mai` / `apps-monagent` : failure (quota).
+- `Vercel – apps-mai` / `apps-monagent` : success, previews `Ready`.
 
 Le workflow ne contient aucun job de déploiement. Les déploiements Render et
 Vercel sont pilotés par leurs intégrations Git. Si `autoDeploy` est actif sur
@@ -191,6 +200,11 @@ Render, une fusion vers `main` peut déployer le backend : à vérifier avant to
 fusion.
 
 ## 8. Vérifications locales exécutées sur le head
+
+Les tests backend et Playwright locaux ont été exécutés sur le code de
+`2b301f5`. Le commit `dd92ac8` n'ajoute que de la configuration et de la
+documentation ; la CI a rejoué backend, frontend et Playwright sur `dd92ac8`
+et les trois jobs sont verts.
 
 - PostgreSQL 17.12, base dédiée `*_test`, rôle `monty_app`
   `NOSUPERUSER NOBYPASSRLS`.
@@ -203,12 +217,14 @@ fusion.
 - Smoke Playwright sur `https://monty-site.onrender.com` :
   - `/site`, `/annonces`, `/simulateurs`, `/actualites`, `/mon-compte` → 200 ;
   - `/annonces` en `networkidle` : 0 requête échouée, contenu rendu.
+- Previews Vercel `apps-mai` et `apps-monagent` : build `Ready`, mais 302 SSO ;
+  aucun test navigateur possible sans accès.
 
 ## 9. PR ouvertes et dépendances
 
 | PR | Base | Head | État | Conclusion |
 | --- | --- | --- | --- | --- |
-| #64 | `integration/pr54-pr56-2026-12-01` | `2b301f5` | draft, `mergeable=true`, `unstable` | PR principale. Checks web verts ; Vercel rouge pour quota. |
+| #64 | `integration/pr54-pr56-2026-12-01` | `dd92ac8` | draft, `mergeable=true` | PR principale. Checks web verts ; Vercel `success` (previews `Ready`, SSO). Backend Render toujours non connecté. |
 | #71 | `fix/site-completion-2026-12-02` (`44646881`) | `a3832982` | `mergeable=true`, `unstable` | Ajoute un test 403 sur `followups/{id}/complete`. PR #64 couvre déjà ce contrat dans `test_web_crm_e2e_api.py` (`test_unknown_followup_completion_returns_403`). **Superseded** ; fermer ou conserver comme documentation. |
 | #72 | `fix/site-completion-2026-12-02` (`44646881`) | `634434a8` | `mergeable=true`, `unstable` | Ajoute un vrai test de redémarrage API + worker ARQ avec Redis et PostgreSQL. Non couvert par #64 (qui teste la reprise/idempotence en mémoire). **À rebaser après #64** si l'on veut cette preuve supplémentaire. |
 | #73 | `fix/site-completion-2026-12-02` (`44646881`) | `3615198d` | `mergeable=false`, `dirty` | Ajoute `crm.spec.ts`, `playwright.config.ts` et modifie le workflow. #64 contient déjà `crm-buyer-seller.spec.ts`, `crm-tenant-isolation.spec.ts` et `playwright.config.ts`. **Conflit / superseded** ; ne pas fusionner en l'état. |
@@ -221,11 +237,10 @@ doublons.
 
 Sans ces actions, le site ne peut pas être certifié « déployé et fonctionnel » :
 
-1. **Vercel** — fournir un `VERCEL_TOKEN` ou accès dashboard. Vérifier le
-   Root Directory de `apps-mai` (`monty-saas/frontend`), définir
-   `NEXT_PUBLIC_API_BASE_URL` en Production et Preview, puis relancer après
-   expiration du quota ou passer au plan supérieur. Décider du rôle de
-   `apps-monagent` avant toute suppression.
+1. **Vercel** — le build et les previews sont verts. Il reste à fournir un
+   accès dashboard/SSO ou un domaine de production public, confirmer
+   `NEXT_PUBLIC_API_BASE_URL` en Production et Preview, et décider du rôle
+   canonique de `apps-mai` vs `apps-monagent`.
 2. **Render** — renseigner `DATABASE_URL`, `DATABASE_URL_SYNC`,
    `SERVICE_DATABASE_URL`, `RLS_CONTEXT_SECRET`, `REDIS_URL` et le stockage
    (Supabase/S3 ou volume local désormais déclaré). Redéployer le backend et
@@ -234,13 +249,13 @@ Sans ces actions, le site ne peut pas être certifié « déployé et fonctionne
 3. **Supabase/PostgreSQL** — fournir un accès projet ou les DSN. Appliquer
    `alembic upgrade head` (0031) et provisionner les rôles `monty_app` /
    `monty_service` avec les bonnes options RLS.
-4. **CORS** — ajouter le domaine Vercel exact à `ALLOWED_ORIGINS` sur Render,
-   puis refaire le préflight.
-5. **Tests déployés** — après 1–4, rejouer le smoke Playwright et le parcours
-   CRM complet sur l'URL Vercel, avec création, rechargement, déconnexion et
-   reconnexion.
-6. **PR** — merger #64 après résolution Vercel, puis rebaser #72 si sa preuve
-   Redis est retenue ; fermer #71 et #73 comme superseded.
+4. **CORS** — ajouter les origines Vercel exactes (ou un domaine de production
+   stable) à `ALLOWED_ORIGINS` sur Render, puis refaire le préflight.
+5. **Tests déployés** — après 1–4 et avec un accès SSO/bypass, rejouer le smoke
+   Playwright et le parcours CRM complet sur la preview, avec création,
+   rechargement, déconnexion et reconnexion.
+6. **PR** — merger #64 après résolution backend/CORS, puis rebaser #72 si sa
+   preuve Redis est retenue ; fermer #71 et #73 comme superseded.
 
 ## 11. Modifications apportées par ce commit
 

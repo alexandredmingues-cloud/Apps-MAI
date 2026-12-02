@@ -49,6 +49,10 @@ navigateur, notamment :
 Une origine absente reçoit une réponse sans `Access-Control-Allow-Origin` et le
 navigateur bloque l'appel, même si `curl` renvoie HTTP 200.
 
+Les previews Vercel sont protégées par SSO. Pour les tester dans un navigateur,
+il faut soit un accès SSO, soit un domaine de production public, et ajouter son
+origine exacte à `ALLOWED_ORIGINS`.
+
 ## 2. Frontend Next.js
 
 Le frontend vit dans `monty-saas/frontend` (Next.js 15.5, React 19).
