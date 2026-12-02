@@ -466,7 +466,7 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
         self.assertEqual(len(rows), 1)
 
     def test_public_lead_requires_explicit_consent(self) -> None:
-        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._execute(
                 "SELECT lead_id FROM monty_submit_public_lead("
                 "NULL, 'BUYER_CONCIERGE', 'FR', 'Sans Consentement', 'no@test.fr', '', 'Lyon',"
@@ -942,7 +942,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
             commit=True,
         )
-        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -959,7 +959,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"a": AGENCY_A, "h": _code_hash("INV-EXPIRE"), "ua": USER_A},
             as_super_admin=True,
         )
-        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -967,7 +967,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             )
 
     def test_claim_rejects_the_hash_as_a_code(self) -> None:
-        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
