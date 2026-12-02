@@ -555,3 +555,8 @@ class MigrationConcurrencyTests(unittest.TestCase):
         self.assertIn("pg_advisory_lock", env)
         self.assertIn("pg_advisory_unlock", env)
         self.assertIn("_MIGRATION_LOCK_KEY", env)
+
+    def test_env_accepts_standard_postgresql_dsn_with_psycopg3(self) -> None:
+        env = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
+        self.assertIn('database_url.startswith("postgresql://")', env)
+        self.assertIn('"postgresql://", "postgresql+psycopg://"', env)
