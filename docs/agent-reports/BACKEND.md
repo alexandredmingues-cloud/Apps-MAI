@@ -930,3 +930,219 @@ Baseline §13 : 272. Nouveaux : `RoleRankSpoofingTests` (+3), `AuthenticatedClai
   d'infrastructure hors production (avertissement).
 - `claim-authenticated` renvoie une session pour l'agence de l'invitation : le client doit
   remplacer son jeton courant (comportement identique au claim public).
+
+---
+
+# 15. Ré-audit indépendant de la PR #64 — CRM acquéreur/vendeur (2026-12-02)
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02` (branche de la PR #64, worktree `/workspace/worktrees/pr64`)
+- Base : `integration/pr54-pr56-2026-12-01` (`0acf5b4`)
+- Date : 2026-12-02
+- Commit(s) : `12c84d6` (code + tests), puis le commit de ce rapport
+- Verdict : **code applicatif validé**, un P1 corrigé, aucun P0 reproductible.
+
+## 15.1 État initial constaté
+
+- HEAD réel de la PR : `fd7454d` (`docs: record final PR 64 CI and Vercel status`), pas le SHA
+  `17ec098` annoncé dans la mission (premier commit de la branche).
+- `git status` : arbre propre, branche alignée sur `origin`.
+- Le rapport `docs/agent-reports/PR64_AUDIT_2026-12-02.md` revendique 406 tests backend OK et
+  la correction de plusieurs anomalies (budget_min, filtres tenant, 400→403 sur notes/échanges/
+  relances).
+- Environnement de test construit pour ce ré-audit : PostgreSQL 16 local, base `monty_pr64_test`,
+  rôle applicatif `monty_app` (`NOSUPERUSER`, `NOBYPASSRLS`), migrations jusqu'à
+  `0031_signed_rls_policy_residuals`, outillage `apksigner`/`openssl` installé pour que les tests
+  APK ne soient pas ignorés. Aucune connexion à Supabase, aucun accès à `main`.
+
+## 15.2 Baseline des tests
+
+| Commande | Résultat | Détail |
+|---|---|---|
+| `python -m compileall -q app tests` | OK | — |
+| `python -m unittest discover -s tests -v` | **406 tests, OK**, 112,532 s | `/tmp/baseline_pr64.log`, aucun échec, aucun skip |
+
+Variables utilisées (identiques à la CI `web-crm-validation.yml`, sans `DATABASE_URL` globale) :
+`ENVIRONMENT=development`, `ENABLE_DEV_AUTH=true`, `DATABASE_URL_SYNC`,
+`MONTY_TEST_DATABASE_URL_SYNC`, `TEST_DATABASE_URL`, `TEST_DATABASE_URL_SYNC`.
+
+## 15.3 Modifications
+
+```
+monty-saas/backend/app/api/v1/crm_router.py                       | 114 +++++++--------
+monty-saas/backend/app/db/postgres_repositories.py                | 111 +++++++--------
+monty-saas/backend/app/domain/crm_service.py                      |   3 +-
+monty-saas/backend/app/domain/real_estate_engines.py              |  65 +++++++
+monty-saas/backend/tests/test_phase2_crm_marketplace.py           |  82 ++++++-
+monty-saas/backend/tests/test_postgres_persistence_integration.py | 143 ++++++++++++---
+monty-saas/backend/tests/test_web_crm_e2e_api.py                  |  76 ++++++-
+```
+
+- Fichiers propriétaires touchés : `app/api/**`, `app/db/**`, `app/domain/**`, `tests/**` — dans
+  le périmètre de la charte backend.
+- Fichiers hors périmètre évités : `monty-saas/frontend/**` (propriété frontend, voir §15.8),
+  `main`, PR #4, aucun déploiement, aucune migration ajoutée.
+
+### P1-1 — Contrat HTTP incohérent sur `PATCH /crm/contacts/{id}/search-criteria`
+
+L'audit précédent avait aligné notes privées, échanges, relances et export RGPD sur 403, mais
+laissé cette route en **400** pour un contact inconnu *ou* appartenant à une autre agence
+(`ValueError("Contact introuvable, archivé ou anonymisé.")`).
+
+Correction : `PermissionError("Contact introuvable ou hors périmètre agence.")` dans
+`PostgresCrmRepository.update_contact_search_criteria` et dans `CrmService._get_scoped_contact`
+(service mémoire). Message identique pour « inconnu » et « autre agence » : aucune fuite
+d'existence.
+
+Contrat final des routes CRM à identifiant de ressource :
+
+| Situation | Code |
+|---|---|
+| Payload ou règles métier invalides (bornes min/max, rôle, statut de mandat) | 400 |
+| Contact inconnu **ou** hors périmètre agence (notes, échanges, relances, export RGPD, critères) | 403 |
+| Lead entrant absent du périmètre (route `/crm/public-leads/{id}`) | 404 |
+
+Le 404 des leads est conservé volontairement (sémantique REST d'une ressource absente) et
+désormais **verrouillé par un test** ; il est signalé en §15.8 si Manus veut un code unique.
+
+### P1-2 — Matching acquéreur dupliqué avec deux sémantiques divergentes
+
+Le matching `critères -> biens compatibles -> BUYER_MATCH_FOUND` existait en deux exemplaires :
+
+- `PostgresCrmRepository.create_contact` : exigeait `search_criteria` non vide **et**
+  `budget_max > 0`, avec repli sur la ville ;
+- `crm_router.create_crm_contact` (mode mémoire) : exigeait seulement `budget_euro > 0`.
+
+Deux implémentations, deux comportements, aucune garantie qu'elles restent alignées.
+
+Correction : helpers de domaine uniques dans `app/domain/real_estate_engines.py`
+(`buyer_match_input_from_criteria`, `matched_property_labels`, `buyer_match_notification_message`)
+utilisés par les deux chemins. Sémantique retenue : un acquéreur avec budget est matché, ses
+critères affinent le matching, la ville sert de secteur par défaut.
+
+### Constat sur le P0 annoncé « matching PostgreSQL absent »
+
+Le P0 de la mission (« la création du contact émet `BUYER_MATCH_FOUND` uniquement dans la branche
+mémoire ») **n'est pas reproductible** sur cette branche. Preuve :
+
+```
+$ git show 0acf5b4:monty-saas/backend/app/db/postgres_repositories.py | grep -c BUYER_MATCH_FOUND
+1
+$ git show HEAD:monty-saas/backend/app/db/postgres_repositories.py | grep -c BUYER_MATCH_FOUND
+1
+```
+
+L'émission existait déjà dans la base de la PR et dans la tête. Le défaut réel était
+l'**absence de test** garantissant ce comportement et la **duplication** ci-dessus. Les deux sont
+corrigés ; le comportement est désormais prouvé par trois tests (unitaire, PostgreSQL réel, HTTP
+réel). Aucune correction de code n'a été inventée pour un défaut inexistant.
+
+### Vérifications sans modification nécessaire
+
+- **Migrations** : `0030_crm_contact_search_criteria` et `0031_signed_rls_policy_residuals`
+  existent en `.sql` + `.py`, le `.py` exécute le `.sql` (aucune divergence possible). Une seule
+  tête Alembic (`0031`). `0031` est forward-only et refuse son downgrade explicitement.
+- **RLS après `upgrade head`** (requêtes `pg_policies` / `pg_class`) :
+  `0` politique utilisant encore `current_setting('app.current_agency_id')` ;
+  `0` table avec RLS active sans politique ; `0` table avec RLS sans `FORCE ROW LEVEL SECURITY`.
+- **Filtres tenant** de l'audit précédent (3.3) présents : purge RGPD, `last_contacted_at`,
+  déduplication `follow_up_tasks`, clôture de relance portent tous
+  `AND agency_id = CAST(:aid AS uuid)`.
+- **Purge RGPD** : `search_criteria` est bien remis à `'{}'::jsonb` (les critères peuvent contenir
+  des données personnelles).
+
+## 15.4 Commandes exécutées et preuves
+
+Échec reproductible **avant** correctif (code applicatif remisé, tests neufs conservés) :
+
+```
+$ git stash push -- app/
+$ python -m unittest tests.test_web_crm_e2e_api
+FAIL: test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation
+  File "tests/test_web_crm_e2e_api.py", line 244, in ...
+    self.assertEqual(forbidden.status_code, 403, forbidden.text)
+AssertionError: 400 != 403 : {"detail":"Contact introuvable, archivé ou anonymisé."}
+$ git stash pop
+```
+
+Après correctif :
+
+```
+$ python -m unittest tests.test_postgres_persistence_integration -v
+Ran 4 tests ... OK     (dont test_buyer_creation_emits_match_notification_in_postgres)
+
+$ python -m unittest tests.test_web_crm_e2e_api -v
+Ran 1 test ... OK      (403 inter-agences, 403 contact inconnu, 400 critères invalides,
+                        404 lead absent, BUYER_MATCH_FOUND persistée)
+
+$ python -m unittest tests.test_phase2_crm_marketplace -v
+Ran 15 tests ... OK    (dont 4 tests unitaires des helpers de matching)
+```
+
+Preuve de persistance de la notification (test PostgreSQL réel) : propriété « T3 Port Marianne
+compatible » (320 000 €) + acquéreur compatible (budget 350 000 €, 3 pièces, 2 chambres) → exactement
+**1** notification `BUYER_MATCH_FOUND`, `target_id` = contact, `link_section = "matching"`, détail
+contenant le titre du bien ; un acquéreur hors budget (90 000 €) n'en reçoit **aucune** ; l'agence B
+ne voit rien.
+
+Note de méthode : deux exécutions intermédiaires ont échoué à cause de variables exportées dans mon
+shell (`RLS_CONTEXT_SECRET`, `DATABASE_URL`) qui écrasaient celles provisionnées par les tests. Après
+`unset` (environnement identique à la CI), la suite est verte. Ce n'était pas un défaut du code.
+
+## 15.5 Tests finaux
+
+| Commande | Résultat | Nombre OK/KO |
+|---|---|---|
+| `python -m compileall -q app tests` | OK | — |
+| `python -m unittest discover -s tests -v` | **OK**, 110,309 s | **412 OK / 0 KO / 0 skip** |
+
+Baseline 406 → 412 : `+4` tests unitaires de helpers, `+1` test d'intégration PostgreSQL,
+`+1` scénario HTTP étendu (même test, assertions supplémentaires).
+
+## 15.6 Sécurité
+
+- [x] Aucun secret, jeton, clé ou donnée personnelle ajouté (le secret RLS de test est généré et
+      provisionné localement, jamais commité)
+- [x] Aucune règle RLS affaiblie : aucune migration modifiée, `0` politique `USING (true)`
+- [x] Aucune révision Alembic en collision : une seule tête, `0031`
+- [x] Aucun déploiement, aucune fusion, `main` et PR #4 intactes
+- Points résiduels : voir §15.7 et §15.8 (quasi-identifiants conservés après anonymisation RGPD,
+  précédence du champ « Budget € » dans le formulaire frontend).
+
+## 15.7 Risques et limites
+
+1. **Sémantique du matching élargie côté PostgreSQL** : un acquéreur avec budget mais sans critères
+   reçoit désormais des suggestions basées sur sa ville. C'est la parité avec le mode mémoire, mais
+   cela peut produire des notifications moins pertinentes. Limité à la création de contact, top 3
+   biens, score ≥ 65.
+2. **Anonymisation RGPD partielle (P2, non corrigé)** : la purge efface nom, prénom, email,
+   téléphone, adresse et `search_criteria`, mais conserve `city`, `sector`, `budget_min`/
+   `budget_max`, `contact_type` et `rgpd_legal_basis`. Ces champs ne sont pas directement identifiants
+   mais forment des quasi-identifiants. Les modifier change le contrat de la purge : décision produit
+   à valider par Manus avant correction.
+3. **Deux codes pour « ressource absente »** : 403 pour les contacts (masque l'existence), 404 pour
+   les leads entrants. Documenté et testé ; à harmoniser seulement si le produit le demande.
+4. **Frontend non audité en profondeur** (hors périmètre backend) : le formulaire de création envoie
+   `max_budget_euro = newBudget > 0 ? newBudget : budgetMaxField`, donc le champ « Budget € »
+   l'emporte sur « Budget max. » alors que l'aide affichée dit l'inverse. À arbitrer par l'agent
+   frontend.
+5. **Supabase distant non testé** : toutes les preuves PostgreSQL viennent d'une base locale réelle
+   avec le rôle applicatif non-superuser ; le projet Supabase de production n'a pas été touché.
+
+## 15.8 BLOCAGES POUR MANUS
+
+- [x] Aucun blocage technique.
+- Points de décision (non bloquants pour la PR) :
+  - `Vercel – apps-mai` reste en échec/quota : hors de mon périmètre, aucune correction inventée.
+  - Arbitrage attendu : harmoniser 404 (leads) et 403 (contacts) sur un seul code ?
+  - Arbitrage attendu : étendre la purge RGPD aux quasi-identifiants (`city`, `sector`, budgets) ?
+  - Signalement frontend ci-dessus (§15.7-4) à transmettre à l'agent propriétaire.
+
+## 15.9 PR candidate
+
+- Titre : `fix(crm): un contrat 403 uniforme et un matching acquéreur unique`
+- Base : `fix/site-completion-2026-12-02` (branche de la PR #64)
+- Dépend de : rien
+- Doit passer avant / après : avant la revue finale de la PR #64
+- Corps prêt dans : ce rapport, §15.3 à §15.5
+
