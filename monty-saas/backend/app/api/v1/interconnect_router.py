@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.crm_router import _crm, _leads_service
@@ -26,6 +26,7 @@ from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRep
 from app.domain.interconnections_service import interconnections_service
 
 PUBLIC_AGENCY_ID = "agency-france-reseau"
+MAX_PORTAL_DOCUMENT_BYTES = 25 * 1024 * 1024
 
 interconnect_router = APIRouter(tags=["Interconnexions, Portail Particulier & Gouvernance"])
 
@@ -284,6 +285,70 @@ async def add_portal_document(
     out["storage_backend"] = info.backend
     out["upload_signed_url"] = info.signed_url
     return out
+
+
+@interconnect_router.post("/portal/documents/{document_id}/content")
+async def upload_portal_document_content(
+    document_id: str,
+    file: UploadFile = File(...),
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> dict[str, Any]:
+    _require_portal_or_pro(ctx)
+    if sf is not None:
+        doc = await PostgresInterconnectionsRepository(sf).get_client_document(ctx, document_id)
+    else:
+        doc = interconnections_service.get_client_document(ctx, document_id)
+    if doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable.")
+    raw = await file.read(MAX_PORTAL_DOCUMENT_BYTES + 1)
+    if not raw:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fichier vide.")
+    if len(raw) > MAX_PORTAL_DOCUMENT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Fichier trop volumineux (max {MAX_PORTAL_DOCUMENT_BYTES // (1024 * 1024)} Mo).",
+        )
+    storage = ObjectStorageAdapter(settings)
+    info = storage.put_bytes(
+        object_key=f"portal/{ctx.agency_id}/{doc.id}-{doc.file_name}",
+        raw_bytes=raw,
+        content_type=doc.mime_type,
+    )
+    return {
+        "document_id": doc.id,
+        "stored": True,
+        "size_bytes": len(raw),
+        "storage_backend": info.backend,
+    }
+
+
+@interconnect_router.delete("/portal/documents/{document_id}")
+async def delete_portal_document(
+    document_id: str,
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> dict[str, Any]:
+    _require_portal_or_pro(ctx)
+    if sf is not None:
+        repo = PostgresInterconnectionsRepository(sf)
+        doc = await repo.get_client_document(ctx, document_id)
+        deleted = await repo.delete_client_document(ctx, document_id) if doc is not None else False
+    else:
+        doc = interconnections_service.get_client_document(ctx, document_id)
+        deleted = (
+            interconnections_service.delete_client_document(ctx, document_id)
+            if doc is not None
+            else False
+        )
+    if not deleted or doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable.")
+    ObjectStorageAdapter(settings).delete_object(
+        object_key=f"portal/{ctx.agency_id}/{doc.id}-{doc.file_name}"
+    )
+    return {"document_id": document_id, "deleted": True}
 
 
 @interconnect_router.get("/portal/seller-listings")

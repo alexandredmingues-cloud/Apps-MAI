@@ -372,6 +372,61 @@ class PostgresInterconnectionsRepository:
                 for r in rows
             ]
 
+    async def get_client_document(self, ctx: TenantContext, document_id: str) -> ClientDocumentRecord | None:
+        self._require_portal_or_pro(ctx)
+        async with self._open_tenant_session(ctx) as session:
+            params = {"did": document_id}
+            owner_clause = ""
+            if not ctx.has_permission(Permission.PROPERTY_READ):
+                owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
+                params["uid"] = ctx.user_id
+            row = (
+                await session.execute(
+                    self._text(
+                        f"""
+                        SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
+                               mime_type, file_size_bytes, notes, status, created_at
+                        FROM client_documents
+                        WHERE id = CAST(:did AS uuid) {owner_clause}
+                        """
+                    ),
+                    params,
+                )
+            ).mappings().first()
+        if row is None:
+            return None
+        return ClientDocumentRecord(
+            id=str(row["id"]),
+            agency_id=str(row["agency_id"]),
+            owner_user_id=str(row["owner_user_id"]),
+            title=str(row["title"]),
+            doc_category=str(row["doc_category"]),
+            file_name=str(row["file_name"]),
+            mime_type=str(row["mime_type"]),
+            file_size_bytes=int(row["file_size_bytes"]),
+            notes=str(row.get("notes") or ""),
+            status=str(row["status"]),
+            created_at=row["created_at"].isoformat() if hasattr(row["created_at"], "isoformat") else str(row["created_at"]),
+        )
+
+    async def delete_client_document(self, ctx: TenantContext, document_id: str) -> bool:
+        self._require_portal_or_pro(ctx)
+        async with self._open_tenant_session(ctx) as session:
+            params = {"did": document_id}
+            owner_clause = ""
+            if not ctx.has_permission(Permission.PROPERTY_READ):
+                owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
+                params["uid"] = ctx.user_id
+            row = (
+                await session.execute(
+                    self._text(
+                        f"DELETE FROM client_documents WHERE id = CAST(:did AS uuid) {owner_clause} RETURNING id"
+                    ),
+                    params,
+                )
+            ).first()
+        return row is not None
+
     async def add_client_document(
         self,
         ctx: TenantContext,
@@ -419,17 +474,16 @@ class PostgresInterconnectionsRepository:
             await session.execute(
                 self._text(
                     """
-                    INSERT INTO agency_notifications (
-                      agency_id, event_type, severity, title, detail, link_section, target_id
-                    ) VALUES (
-                      CAST(:aid AS uuid), 'CLIENT_DOCUMENT_UPLOADED', 'INFO', :title, :detail, 'documents', :tid
+                    SELECT public.monty_client_document_notify(
+                      CAST(:aid AS uuid), CAST(:uid AS uuid), :tid, :title, :fname
                     )
                     """
                 ),
                 {
                     "aid": ctx.agency_id,
-                    "title": f"Nouvelle pièce client déposée : {clean_title}"[:200],
-                    "detail": f"Catégorie {clean_cat} — {clean_file}"[:280],
+                    "uid": ctx.user_id,
+                    "title": clean_title,
+                    "fname": clean_file,
                     "tid": str(row["id"]),
                 },
             )

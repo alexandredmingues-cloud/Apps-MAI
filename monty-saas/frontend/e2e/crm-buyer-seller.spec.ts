@@ -125,6 +125,16 @@ test.describe("CRM acquéreur et vendeur", () => {
     await selectContact(page, sellerName);
     await expect(page.getByText(/Prix souhaité : 420.*€/)).toBeVisible();
     await expect(page.getByText(/Mandat : EXCLUSIF/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Modifier les critères" }).click();
+    await page.getByLabel("Prix souhaité (€)").fill("395000");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByText(/Prix souhaité : 395.*€/)).toBeVisible();
+
+    await page.reload();
+    await openCrm(page);
+    await selectContact(page, sellerName);
+    await expect(page.getByText(/Prix souhaité : 395.*€/)).toBeVisible();
   });
 
   test("validation UI et contrôle d'accès du module CRM", async ({ page }) => {
@@ -143,5 +153,46 @@ test.describe("CRM acquéreur et vendeur", () => {
 
     await expect(page.getByText("Le budget minimum ne peut pas dépasser le budget maximum.")).toBeVisible();
     await expect(page.getByText(/Contact « Acquéreur Budget Incohérent » enregistré/)).toHaveCount(0);
+  });
+
+  test("erreur API 503 et jeton invalide : pas de faux succès, session nettoyée", async ({ page }) => {
+    const suffix = uniqueSuffix();
+    const contactName = `Contact Erreur ${suffix}`;
+    await registerAgency(page, "Errors");
+    await openCrm(page);
+
+    await page.getByRole("button", { name: /Nouveau/ }).click();
+    const form = contactForm(page);
+    await form.getByPlaceholder("Nom complet").fill(contactName);
+    await form.getByPlaceholder("Email").fill(`erreur.${suffix}@monty-test.fr`);
+    await form.getByPlaceholder("Ville").fill("Lyon");
+    await form.getByRole("button", { name: "Enregistrer le contact" }).click();
+    await expect(page.getByText(new RegExp(`Contact « ${contactName} » enregistré`))).toBeVisible();
+
+    const contactsPattern = "**/api/v1/crm/contacts*";
+    await page.route(contactsPattern, async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Maintenance CRM simulée" }),
+      });
+    });
+    await page.reload();
+    await openCrm(page);
+    await expect(page.getByText(/Session JWT non connectée ou API indisponible/)).toBeVisible();
+    await expect(page.getByText(contactName, { exact: true })).toHaveCount(0);
+    await page.unroute(contactsPattern);
+
+    await page.evaluate(() => {
+      const key = "monty_saas_session_v2";
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) throw new Error("Session absente");
+      const session = JSON.parse(raw) as { access_token?: string };
+      session.access_token = "jeton-invalide-e2e";
+      window.sessionStorage.setItem(key, JSON.stringify(session));
+    });
+    await page.reload();
+    await expect(page.getByText("Déconnecté")).toBeVisible();
+    await expect(page.getByText("Session JWT active")).toHaveCount(0);
   });
 });

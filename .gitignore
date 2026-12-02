@@ -41,3 +41,10 @@ __pycache__/
 .venv/
 venv/
 
+
+# Uploads locaux de développement (jamais versionnés)
+monty-saas/backend/storage/uploads/
+*.rdb
+
+# Cache TypeScript incrémental
+monty-saas/frontend/tsconfig.tsbuildinfo

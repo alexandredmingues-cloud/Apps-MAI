@@ -310,6 +310,19 @@ class InterconnectionsService:
             d for d in self._client_documents if d.agency_id == ctx.agency_id and d.owner_user_id == ctx.user_id
         ]
 
+    def get_client_document(self, ctx: TenantContext, document_id: str) -> ClientDocumentRecord | None:
+        for doc in self.list_client_documents(ctx):
+            if doc.id == document_id:
+                return doc
+        return None
+
+    def delete_client_document(self, ctx: TenantContext, document_id: str) -> bool:
+        doc = self.get_client_document(ctx, document_id)
+        if doc is None:
+            return False
+        self._client_documents.remove(doc)
+        return True
+
     def add_client_document(
         self,
         ctx: TenantContext,

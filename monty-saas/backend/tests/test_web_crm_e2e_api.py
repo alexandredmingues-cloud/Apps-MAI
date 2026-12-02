@@ -116,6 +116,114 @@ class WebCrmApiE2ETests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_jwt_is_revoked_after_account_deactivation(self) -> None:
+        payload = self._register("Revoke")
+        headers = self._headers(payload["access_token"])
+        self.assertEqual(self.client.get("/api/v1/auth/me", headers=headers).status_code, 200)
+
+        with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE users SET is_active = false WHERE id = %s",
+                    (payload["user_id"],),
+                )
+            conn.commit()
+
+        me = self.client.get("/api/v1/auth/me", headers=headers)
+        self.assertEqual(me.status_code, 401, me.text)
+        contacts = self.client.get("/api/v1/crm/contacts", headers=headers)
+        self.assertEqual(contacts.status_code, 401, contacts.text)
+
+    def test_portal_document_upload_stores_real_bytes(self) -> None:
+        suffix = uuid.uuid4().hex[:10]
+        reg = self.client.post(
+            "/api/v1/auth/register-client",
+            json={
+                "email": f"portal.upload.{suffix}@monty-test.fr",
+                "password": "MontySecurePassword2026!",
+                "display_name": "Client Upload",
+                "role": "BUYER",
+            },
+        )
+        self.assertEqual(reg.status_code, 201, reg.text)
+        headers = self._headers(reg.json()["access_token"])
+        created = self.client.post(
+            "/api/v1/portal/documents",
+            json={
+                "title": "Accord de principe",
+                "doc_category": "FINANCEMENT",
+                "file_name": "accord.pdf",
+                "mime_type": "application/pdf",
+                "file_size_bytes": 24,
+                "notes": "Test de transfert réel",
+            },
+            headers=headers,
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        doc = created.json()
+
+        upload = self.client.post(
+            f"/api/v1/portal/documents/{doc['id']}/content",
+            files={"file": ("accord.pdf", b"%PDF-1.4\n% monty upload\n", "application/pdf")},
+            headers=headers,
+        )
+        self.assertEqual(upload.status_code, 200, upload.text)
+        self.assertTrue(upload.json()["stored"])
+        self.assertEqual(upload.json()["size_bytes"], 24)
+
+        from app.core.config import load_settings
+        from app.core.storage import ObjectStorageAdapter
+
+        adapter = ObjectStorageAdapter(load_settings())
+        stored = adapter.issue_signed_url(
+            object_key=f"portal/{doc['agency_id']}/{doc['id']}-accord.pdf"
+        )
+        self.assertTrue(Path(stored.local_path).read_bytes().startswith(b"%PDF-1.4"))
+
+        deleted = self.client.delete(f"/api/v1/portal/documents/{doc['id']}", headers=headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertFalse(Path(stored.local_path).exists())
+        listed = self.client.get("/api/v1/portal/documents", headers=headers)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertNotIn(doc["id"], [item["id"] for item in listed.json()["documents"]])
+
+    def test_portal_document_upload_rejects_other_agency_document(self) -> None:
+        suffix = uuid.uuid4().hex[:10]
+        owner = self.client.post(
+            "/api/v1/auth/register-client",
+            json={
+                "email": f"portal.owner.{suffix}@monty-test.fr",
+                "password": "MontySecurePassword2026!",
+                "display_name": "Client Owner",
+                "role": "BUYER",
+            },
+        )
+        other = self.client.post(
+            "/api/v1/auth/register-client",
+            json={
+                "email": f"portal.other.{suffix}@monty-test.fr",
+                "password": "MontySecurePassword2026!",
+                "display_name": "Client Other",
+                "role": "BUYER",
+            },
+        )
+        self.assertEqual(owner.status_code, 201, owner.text)
+        self.assertEqual(other.status_code, 201, other.text)
+        owner_headers = self._headers(owner.json()["access_token"])
+        other_headers = self._headers(other.json()["access_token"])
+        created = self.client.post(
+            "/api/v1/portal/documents",
+            json={"title": "Pièce privée", "file_name": "prive.pdf", "mime_type": "application/pdf"},
+            headers=owner_headers,
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        denied = self.client.post(
+            f"/api/v1/portal/documents/{created.json()['id']}/content",
+            files={"file": ("prive.pdf", b"%PDF-1.4 private", "application/pdf")},
+            headers=other_headers,
+        )
+        self.assertEqual(denied.status_code, 404, denied.text)
+
     def test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation(self) -> None:
         agency_a = self._register("Alpha")
         agency_b = self._register("Beta")

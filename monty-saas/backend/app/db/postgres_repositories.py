@@ -38,8 +38,6 @@ from app.domain.crm_service import (
     FollowUpTask,
     normalize_contact_search_criteria,
 )
-_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
-
 from app.domain.marketplace_service import (
     ListingModerationStatus,
     MarketplaceListing,
@@ -57,6 +55,9 @@ from app.domain.real_estate_engines import (
     matched_property_labels,
     evaluate_property_access,
 )
+
+_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
+_PUBLIC_AGENCY_ID = "agency-france-reseau"
 
 
 def _slugify(value: str) -> str:
@@ -140,6 +141,47 @@ class PostgresAuthRepository:
                 )
             ).mappings().all()
         return [{"agency_id": row["agency_id"], "role": row["role"]} for row in rows]
+
+    async def validate_session(
+        self,
+        *,
+        user_id: str,
+        agency_id: str,
+        role: str,
+    ) -> bool:
+        """Revalide le compte et l'appartenance avant d'accepter un JWT existant."""
+        async with self._sf() as session:
+            row = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT is_active, is_super_admin, membership_role, membership_status
+                        FROM monty_auth_validate_session(
+                          CAST(:user_id AS uuid), CAST(:agency_id AS uuid), :role
+                        )
+                        """
+                    ),
+                    {"user_id": user_id, "agency_id": agency_id, "role": role},
+                )
+            ).mappings().first()
+        if row is None or not row["is_active"]:
+            return False
+        if row["is_super_admin"]:
+            return True
+        return row["membership_status"] == "ACTIVE" and row["membership_role"] == role
+
+    async def validate_firebase_session(self, *, email: str, agency_id: str, role: str) -> bool:
+        """Revalide une session Firebase : appartenance active et rôle inchangés."""
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        if not clean_email:
+            return False
+        if agency_id == _PUBLIC_AGENCY_ID and role in (MontyRole.BUYER.value, MontyRole.SELLER.value):
+            return True
+        memberships = await self.list_active_memberships_for_email(clean_email)
+        return any(
+            str(item.get("agency_id")) == agency_id and str(item.get("role")) == role
+            for item in memberships
+        )
 
     async def register_agency_director(
         self,

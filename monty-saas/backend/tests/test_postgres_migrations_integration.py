@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0031_signed_rls_policy_residuals"
+HEAD_REVISION = "0032_client_doc_notify_rpc"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1569,6 +1569,89 @@ class AuthenticatedClaimTests(RlsHarness):
 
         paths = {getattr(route, "path", "") for route in router.routes}
         self.assertIn("/api/v1/team/invites/claim-authenticated", paths)
+
+
+class SessionRevalidationTests(RlsHarness):
+    """Un JWT encore signé ne doit pas survivre à une désactivation ou un changement de rôle."""
+
+    def _validate(self, *, role: str = "DIRECTOR") -> bool:
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        async def scenario() -> bool:
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.validate_session(user_id=USER_A, agency_id=AGENCY_A, role=role)
+
+        return _run_async(scenario())
+
+    def test_active_director_session_is_valid(self) -> None:
+        self.assertTrue(self._validate())
+
+    def test_deactivated_account_session_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE users SET is_active = false WHERE id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate())
+
+    def test_changed_role_session_is_rejected(self) -> None:
+        self.assertFalse(self._validate(role="AGENT"))
+
+    def test_removed_membership_session_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate())
+
+    def _validate_firebase(
+        self,
+        *,
+        role: str = "DIRECTOR",
+        email: str = "directeur.a@test.fr",
+        agency_id: str = AGENCY_A,
+    ) -> bool:
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        async def scenario() -> bool:
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.validate_firebase_session(
+                email=email, agency_id=agency_id, role=role
+            )
+
+        return _run_async(scenario())
+
+    def test_active_firebase_membership_is_valid(self) -> None:
+        self.assertTrue(self._validate_firebase())
+
+    def test_firebase_changed_role_is_rejected(self) -> None:
+        self.assertFalse(self._validate_firebase(role="AGENT"))
+
+    def test_firebase_deactivated_account_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE users SET is_active = false WHERE id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate_firebase())
+
+    def test_firebase_removed_membership_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate_firebase())
+
+    def test_firebase_public_buyer_without_membership_is_valid(self) -> None:
+        self.assertTrue(
+            self._validate_firebase(
+                role="BUYER", email="public@test.fr", agency_id="agency-france-reseau"
+            )
+        )
 
 
 class ClaimEmailRequiredTests(RlsHarness):

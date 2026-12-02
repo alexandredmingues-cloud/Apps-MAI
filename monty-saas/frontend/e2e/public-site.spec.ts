@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { DEFAULT_PASSWORD, uniqueSuffix } from "./helpers";
 
 test.describe("Site public", () => {
   test("les pages publiques principales sont accessibles et navigables", async ({ page }) => {
@@ -27,5 +28,29 @@ test.describe("Site public", () => {
     await expect(page.getByText("Annonces de démonstration affichées")).toBeVisible();
     await expect(page.getByRole("button", { name: "Visiter" }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Comparer" }).first()).toBeVisible();
+  });
+
+  test("un particulier transfère réellement une pièce dans son coffre documentaire", async ({ page }) => {
+    const suffix = uniqueSuffix();
+    await page.goto("/mon-compte");
+    await page.getByRole("button", { name: "Créer un compte", exact: true }).click();
+    await page.getByPlaceholder("Nom complet").fill(`Client Portail ${suffix}`);
+    await page.getByPlaceholder("Votre e-mail").fill(`portail.${suffix}@monty-test.fr`);
+    await page.getByPlaceholder("Mot de passe (≥ 8 caractères)").fill(DEFAULT_PASSWORD);
+    await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
+    await expect(page.getByText(/Connecté en tant que/)).toBeVisible();
+
+    await page.getByRole("button", { name: /Coffre Documentaire/ }).click();
+    await page.getByPlaceholder("Intitulé (ex: Accord de principe bancaire)").fill("Accord de principe");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "accord.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n% test portail\n"),
+    });
+    await page.getByRole("button", { name: "Ajouter au coffre" }).click();
+
+    await expect(page.getByText(/et fichier transférés dans votre coffre/)).toBeVisible();
+    await expect(page.getByText("Accord de principe", { exact: true })).toBeVisible();
+    await expect(page.getByText(/accord\.pdf/)).toBeVisible();
   });
 });

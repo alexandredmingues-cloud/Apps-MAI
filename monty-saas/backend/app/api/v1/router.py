@@ -693,6 +693,7 @@ async def exchange_firebase_session(
         role=eff_role.value,
         secret=settings.effective_jwt_secret,
         ttl_seconds=settings.jwt_ttl_minutes * 60,
+        email=email,
     )
     perms = sorted(p.value for p in ROLE_PERMISSIONS[eff_role])
     return SessionResponse(

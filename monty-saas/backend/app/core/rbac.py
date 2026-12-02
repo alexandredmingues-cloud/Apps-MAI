@@ -159,6 +159,7 @@ class TenantContext:
     user_id: str
     agency_id: str
     role: MontyRole
+    email: str = ""
 
     def has_permission(self, permission: Permission) -> bool:
         return permission in ROLE_PERMISSIONS.get(self.role, frozenset())

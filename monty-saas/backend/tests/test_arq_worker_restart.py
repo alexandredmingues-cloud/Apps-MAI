@@ -56,6 +56,30 @@ def _provision_rls_secret() -> None:
         conn.commit()
 
 
+def _read_rls_secret() -> str | None:
+    """Capture le secret DB existant pour ne pas polluer les suites suivantes."""
+    with psycopg.connect(_sync_dsn(_TEST_DB_URL_SYNC)) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('monty_private.rls_context_secrets')")
+            if cur.fetchone()[0] is None:
+                return None
+            cur.execute("SELECT secret FROM monty_private.rls_context_secrets WHERE singleton")
+            row = cur.fetchone()
+        conn.commit()
+    return str(row[0]) if row else None
+
+
+def _restore_rls_secret(secret: str | None) -> None:
+    if not secret:
+        return
+    with psycopg.connect(_sync_dsn(_TEST_DB_URL_SYNC)) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+            if cur.fetchone()[0] is not None:
+                cur.execute("SELECT monty_set_rls_context_secret(%s)", (secret,))
+        conn.commit()
+
+
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -82,10 +106,12 @@ class ArqWorkerRestartIntegrationTests(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls) -> None:
         cls._previous_rls_secret = os.environ.get("RLS_CONTEXT_SECRET")
         cls._previous_jwt_secret = os.environ.get("JWT_SECRET")
+        cls._previous_db_secret = _read_rls_secret()
         _provision_rls_secret()
 
     @classmethod
     def tearDownClass(cls) -> None:
+        _restore_rls_secret(cls._previous_db_secret)
         for name, previous in (
             ("RLS_CONTEXT_SECRET", cls._previous_rls_secret),
             ("JWT_SECRET", cls._previous_jwt_secret),
