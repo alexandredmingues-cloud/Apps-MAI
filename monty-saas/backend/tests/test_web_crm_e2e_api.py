@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+import uuid
+
+import psycopg
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+_TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
+_TEST_DB_URL_SYNC = os.environ.get("TEST_DATABASE_URL_SYNC", "").strip() or _TEST_DB_URL
+_TEST_RLS_SECRET = "monty-web-crm-e2e-rls-secret-0123456789abcdef"
+_TEST_JWT_SECRET = "monty-web-crm-e2e-jwt-secret-0123456789abcdef"
+
+
+def _sync_url() -> str:
+    return (
+        _TEST_DB_URL_SYNC.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+        .replace("postgres://", "postgresql+psycopg://", 1)
+    )
+
+
+@unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test web CRM réel ignoré.")
+class WebCrmApiE2ETests(unittest.TestCase):
+    """Parcours HTTP réel : inscription, login, création, relecture, modification, isolation."""
+
+    _ENV_KEYS = ("ENVIRONMENT", "DATABASE_URL", "DATABASE_URL_SYNC", "RLS_CONTEXT_SECRET", "JWT_SECRET")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._previous_env = {key: os.environ.get(key) for key in cls._ENV_KEYS}
+        os.environ["ENVIRONMENT"] = "development"
+        os.environ["DATABASE_URL"] = _TEST_DB_URL
+        os.environ["DATABASE_URL_SYNC"] = _sync_url()
+        os.environ["RLS_CONTEXT_SECRET"] = _TEST_RLS_SECRET
+        os.environ["JWT_SECRET"] = _TEST_JWT_SECRET
+        env = {
+            **os.environ,
+            "DATABASE_URL_SYNC": _sync_url(),
+            "PYTHONPATH": str(BACKEND_DIR),
+        }
+        result = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=str(BACKEND_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"alembic upgrade head a échoué:\n{result.stdout}\n{result.stderr}")
+        with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+                if cur.fetchone()[0] is not None:
+                    cur.execute("SELECT monty_set_rls_context_secret(%s)", (_TEST_RLS_SECRET,))
+            conn.commit()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        from app.db.session import _cached_session_factory
+
+        _cached_session_factory.cache_clear()
+        for key, value in cls._previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def setUp(self) -> None:
+        from app.db.session import _cached_session_factory
+        from app.main import create_app
+
+        # Chaque TestClient possède sa propre boucle asyncio : le pool SQLAlchemy
+        # ne doit jamais être réutilisé d'un test à l'autre.
+        _cached_session_factory.cache_clear()
+        self.client = TestClient(create_app())
+        self.client.__enter__()
+
+    def tearDown(self) -> None:
+        self.client.__exit__(None, None, None)
+
+    def _register(self, label: str) -> dict:
+        suffix = uuid.uuid4().hex[:10]
+        response = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "agency_name": f"Agence E2E {label} {suffix}",
+                "email": f"e2e.{label.lower()}.{suffix}@monty-test.fr",
+                "password": "MontySecurePassword2026!",
+                "display_name": f"Directeur {label}",
+                "city": "Lyon",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        payload = response.json()
+        payload["password"] = "MontySecurePassword2026!"
+        return payload
+
+    @staticmethod
+    def _headers(token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}"}
+
+    def _login(self, email: str, password: str) -> dict:
+        response = self.client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation(self) -> None:
+        agency_a = self._register("Alpha")
+        agency_b = self._register("Beta")
+        headers_a = self._headers(agency_a["access_token"])
+        headers_b = self._headers(agency_b["access_token"])
+
+        buyer_payload = {
+            "full_name": "Acquéreur E2E",
+            "email": "acquereur.e2e@monty-test.fr",
+            "city": "Montpellier",
+            "role": "BUYER",
+            "budget_euro": 350000,
+            "search_criteria": {
+                "sectors": ["Montpellier", "Croix d'Argent"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "max_rooms": 5,
+                "min_bedrooms": 2,
+                "max_bedrooms": 4,
+                "min_surface_m2": 65,
+                "max_surface_m2": 120,
+                "min_budget_euro": 250000,
+                "max_budget_euro": 350000,
+                "essential_criteria": ["Terrasse", "Parking"],
+                "secondary_criteria": ["Calme"],
+            },
+        }
+        created = self.client.post("/api/v1/crm/contacts", json=buyer_payload, headers=headers_a)
+        self.assertEqual(created.status_code, 201, created.text)
+        buyer = created.json()
+        self.assertEqual(buyer["search_criteria"]["essential_criteria"], ["Terrasse", "Parking"])
+        self.assertEqual(buyer["search_criteria"]["min_bedrooms"], 2)
+        self.assertEqual(buyer["budget_euro"], 350000)
+
+        list_a = self.client.get("/api/v1/crm/contacts", headers=headers_a)
+        self.assertEqual(list_a.status_code, 200, list_a.text)
+        self.assertEqual(list_a.json()["count"], 1)
+        list_b = self.client.get("/api/v1/crm/contacts", headers=headers_b)
+        self.assertEqual(list_b.status_code, 200, list_b.text)
+        self.assertEqual(list_b.json()["count"], 0)
+
+        # Déconnexion côté client : l'ancien JWT est abandonné, puis login réel et relecture.
+        logged_in = self._login(agency_a["email"], agency_a["password"])
+        headers_a = self._headers(logged_in["access_token"])
+
+        persisted = self.client.get("/api/v1/crm/contacts", headers=headers_a)
+        self.assertEqual(persisted.status_code, 200, persisted.text)
+        self.assertEqual(persisted.json()["count"], 1)
+        persisted_buyer = persisted.json()["contacts"][0]
+        self.assertEqual(persisted_buyer["id"], buyer["id"])
+        self.assertEqual(persisted_buyer["search_criteria"]["min_budget_euro"], 250000)
+        self.assertEqual(persisted_buyer["search_criteria"]["secondary_criteria"], ["Calme"])
+
+        patched = self.client.patch(
+            f"/api/v1/crm/contacts/{buyer['id']}/search-criteria",
+            json={
+                "search_criteria": {
+                    "sectors": ["Mas Drevon"],
+                    "property_types": ["APPARTEMENT"],
+                    "min_rooms": 4,
+                    "min_bedrooms": 3,
+                    "min_budget_euro": 260000,
+                    "max_budget_euro": 375000,
+                    "essential_criteria": ["Terrasse"],
+                    "secondary_criteria": ["Ascenseur"],
+                }
+            },
+            headers=headers_a,
+        )
+        self.assertEqual(patched.status_code, 200, patched.text)
+        self.assertEqual(patched.json()["search_criteria"]["min_bedrooms"], 3)
+        self.assertEqual(patched.json()["budget_euro"], 375000)
+
+        forbidden = self.client.patch(
+            f"/api/v1/crm/contacts/{buyer['id']}/search-criteria",
+            json={"search_criteria": {"sectors": ["Paris"]}},
+            headers=headers_b,
+        )
+        self.assertEqual(forbidden.status_code, 400, forbidden.text)
+        self.assertEqual(
+            self.client.get("/api/v1/crm/contacts", headers=headers_b).json()["count"],
+            0,
+        )
+
+        seller_payload = {
+            "full_name": "Vendeur E2E",
+            "role": "SELLER",
+            "city": "Lyon",
+            "search_criteria": {
+                "sector": "Croix d'Argent",
+                "property_type": "APPARTEMENT",
+                "rooms": 4,
+                "surface_m2": 82.5,
+                "asking_price_euro": 289000,
+                "property_address": "Avenue de Toulouse",
+                "mandate_status": "EXCLUSIF",
+                "property_condition": "Rénové en 2024",
+            },
+        }
+        seller = self.client.post("/api/v1/crm/contacts", json=seller_payload, headers=headers_a)
+        self.assertEqual(seller.status_code, 201, seller.text)
+        self.assertEqual(seller.json()["search_criteria"]["mandate_status"], "EXCLUSIF")
+        self.assertEqual(seller.json()["search_criteria"]["property_condition"], "Rénové en 2024")
+
+        relogged = self._login(agency_a["email"], agency_a["password"])
+        seller_after_login = self.client.get(
+            "/api/v1/crm/contacts",
+            params={"role": "SELLER"},
+            headers=self._headers(relogged["access_token"]),
+        )
+        self.assertEqual(seller_after_login.status_code, 200, seller_after_login.text)
+        self.assertEqual(seller_after_login.json()["count"], 1)
+        self.assertEqual(
+            seller_after_login.json()["contacts"][0]["search_criteria"]["mandate_status"],
+            "EXCLUSIF",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

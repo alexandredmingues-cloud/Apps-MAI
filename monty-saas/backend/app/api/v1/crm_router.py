@@ -184,10 +184,13 @@ async def create_crm_contact(
                                 property_type=(criteria.get("property_types") or [""])[0],
                                 min_surface=float(criteria.get("min_surface_m2") or 0),
                                 min_rooms=int(criteria.get("min_rooms") or 0),
-                                essential_criteria=[],
+                                essential_criteria=list(criteria.get("essential_criteria") or []),
                                 max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
                                 max_rooms=criteria.get("max_rooms"),
                                 property_types=criteria.get("property_types"),
+                                budget_min=int(criteria.get("min_budget_euro") or 0),
+                                min_bedrooms=int(criteria.get("min_bedrooms") or 0),
+                                max_bedrooms=criteria.get("max_bedrooms"),
                             ),
                         )
                         if res.score >= 65:

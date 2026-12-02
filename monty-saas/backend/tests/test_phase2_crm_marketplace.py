@@ -78,12 +78,23 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "sectors": ["Montpellier", "Croix d'Argent", "Montpellier"],
                 "property_types": ["APPARTEMENT", "MAISON"],
                 "min_rooms": 3,
+                "max_rooms": 5,
+                "min_bedrooms": 2,
+                "max_bedrooms": 4,
                 "min_surface_m2": 65.5,
+                "max_surface_m2": 120,
+                "min_budget_euro": 250000,
                 "max_budget_euro": 350000,
+                "essential_criteria": ["Terrasse", "Parking", "Terrasse"],
+                "secondary_criteria": ["Calme", "Ascenseur"],
             },
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.search_criteria["min_bedrooms"], 2)
+        self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse", "Parking"])
+        self.assertEqual(contact.search_criteria["secondary_criteria"], ["Calme", "Ascenseur"])
+        self.assertEqual(contact.search_criteria["min_budget_euro"], 250000)
         self.assertEqual(contact.budget_euro, 350000)
         exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
         self.assertEqual(exported["data"]["search_criteria"], contact.search_criteria)
@@ -100,10 +111,14 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "surface_m2": 82.5,
                 "asking_price_euro": 289000,
                 "property_address": "Avenue de Toulouse",
+                "mandate_status": "exclusif",
+                "property_condition": "Rénové en 2024",
             },
         )
         self.assertEqual(contact.search_criteria["sector"], "Croix d'Argent")
         self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
+        self.assertEqual(contact.search_criteria["mandate_status"], "EXCLUSIF")
+        self.assertEqual(contact.search_criteria["property_condition"], "Rénové en 2024")
 
     def test_contact_search_criteria_can_be_updated_and_remain_tenant_scoped(self) -> None:
         previous_last_contact = self.contact.last_contact_at
@@ -115,12 +130,19 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "property_types": ["APPARTEMENT"],
                 "min_rooms": 3,
                 "max_rooms": 4,
+                "min_bedrooms": 2,
+                "max_bedrooms": 3,
                 "min_surface_m2": 65,
+                "min_budget_euro": 240000,
                 "max_budget_euro": 320000,
+                "essential_criteria": ["Terrasse"],
+                "secondary_criteria": ["Parking"],
             },
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.search_criteria["min_bedrooms"], 2)
+        self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse"])
         self.assertEqual(contact.budget_euro, 320000)
         self.assertEqual(contact.last_contact_at, previous_last_contact)
         self.assertEqual(
@@ -176,6 +198,34 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 full_name="Type invalide",
                 role=ContactRole.SELLER,
                 search_criteria={"property_type": "BATEAU"},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Mandat invalide",
+                role=ContactRole.SELLER,
+                search_criteria={"mandate_status": "VERBAL"},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Chambres incohérentes",
+                role=ContactRole.BUYER,
+                search_criteria={"min_bedrooms": 4, "max_bedrooms": 2},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères indispensables invalides",
+                role=ContactRole.BUYER,
+                search_criteria={"essential_criteria": "Terrasse"},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Chambres hors limites",
+                role=ContactRole.BUYER,
+                search_criteria={"min_bedrooms": 31},
             )
 
     def test_cross_agency_isolation(self) -> None:

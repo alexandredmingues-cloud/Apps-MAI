@@ -788,6 +788,7 @@ class MatchingRequest(BaseModel):
     latitude: float = 43.6108
     longitude: float = 3.8767
     buyer_budget_max: int = Field(ge=10_000, le=50_000_000)
+    buyer_budget_min: int = Field(default=0, ge=0, le=50_000_000)
     buyer_sectors: list[str] = Field(default_factory=list)
     buyer_property_type: str = ""
     buyer_property_types: list[str] = Field(default_factory=list)
@@ -795,6 +796,8 @@ class MatchingRequest(BaseModel):
     buyer_max_surface: float | None = Field(default=None, ge=0, le=5000)
     buyer_min_rooms: int = Field(default=0, ge=0, le=30)
     buyer_max_rooms: int | None = Field(default=None, ge=0, le=30)
+    buyer_min_bedrooms: int = Field(default=0, ge=0, le=30)
+    buyer_max_bedrooms: int | None = Field(default=None, ge=0, le=30)
     buyer_essential_criteria: list[str] = Field(default_factory=list)
     search_mode: SearchPerimeterMode = SearchPerimeterMode.SECTOR_LIST
     search_center_lat: float = 0.0
@@ -810,6 +813,10 @@ class MatchingRequest(BaseModel):
             raise ValueError("Le nombre de pièces maximum doit être supérieur ou égal au minimum.")
         if self.buyer_max_surface is not None and self.buyer_max_surface < self.buyer_min_surface:
             raise ValueError("La surface maximum doit être supérieure ou égale au minimum.")
+        if self.buyer_max_bedrooms is not None and self.buyer_max_bedrooms < self.buyer_min_bedrooms:
+            raise ValueError("Le nombre de chambres maximum doit être supérieur ou égal au minimum.")
+        if self.buyer_budget_min and self.buyer_budget_min > self.buyer_budget_max:
+            raise ValueError("Le budget minimum doit être inférieur ou égal au budget maximum.")
         return self
 
 
@@ -846,6 +853,9 @@ async def calculate_matching(
             max_surface=body.buyer_max_surface,
             max_rooms=body.buyer_max_rooms,
             property_types=body.buyer_property_types,
+            budget_min=body.buyer_budget_min,
+            min_bedrooms=body.buyer_min_bedrooms,
+            max_bedrooms=body.buyer_max_bedrooms,
             search_mode=body.search_mode,
             search_center_lat=body.search_center_lat,
             search_center_lon=body.search_center_lon,

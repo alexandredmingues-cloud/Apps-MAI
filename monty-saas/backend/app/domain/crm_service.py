@@ -122,7 +122,8 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
             raise ValueError(f"Le critère {key} doit être un nombre valide.") from None
         if not math.isfinite(numeric):
             raise ValueError(f"Le critère {key} doit être un nombre fini.")
-        if numeric < 0 or numeric > (30 if key.endswith("rooms") or key == "rooms" else 100000000):
+        room_keys = {"rooms", "min_rooms", "max_rooms", "min_bedrooms", "max_bedrooms"}
+        if numeric < 0 or numeric > (30 if key in room_keys else 100000000):
             raise ValueError(f"Le critère {key} est hors limites.")
         if integer and not numeric.is_integer():
             raise ValueError(f"Le critère {key} doit être un nombre entier.")
@@ -136,8 +137,36 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
             raise ValueError(f"Le critère {key} doit être du texte.")
         return InputSanitizer.sanitize_text(value, limit)
 
+    def clean_text_list(key: str, limit: int, max_items: int) -> list[str]:
+        raw = criteria.get(key, [])
+        if raw is None:
+            return []
+        if not isinstance(raw, list) or any(not isinstance(value, str) for value in raw):
+            raise ValueError(f"Le critère {key} doit être une liste de textes.")
+        if len(raw) > max_items:
+            raise ValueError(f"Trop de valeurs pour le critère {key}.")
+        cleaned = [
+            InputSanitizer.sanitize_text(value, limit)
+            for value in raw
+            if value.strip()
+        ]
+        return [value for value in dict.fromkeys(cleaned) if value]
+
     if role == ContactRole.BUYER:
-        allowed = {"sectors", "property_types", "min_rooms", "max_rooms", "min_surface_m2", "max_surface_m2", "min_budget_euro", "max_budget_euro"}
+        allowed = {
+            "sectors",
+            "property_types",
+            "min_rooms",
+            "max_rooms",
+            "min_bedrooms",
+            "max_bedrooms",
+            "min_surface_m2",
+            "max_surface_m2",
+            "min_budget_euro",
+            "max_budget_euro",
+            "essential_criteria",
+            "secondary_criteria",
+        }
         if set(criteria) - allowed:
             raise ValueError("Certains critères ne sont pas autorisés pour un acquéreur.")
         sectors = criteria.get("sectors", [])
@@ -158,23 +187,44 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
             "property_types": clean_types,
             "min_rooms": clean_number("min_rooms"),
             "max_rooms": clean_number("max_rooms"),
+            "min_bedrooms": clean_number("min_bedrooms"),
+            "max_bedrooms": clean_number("max_bedrooms"),
             "min_surface_m2": clean_number("min_surface_m2", integer=False),
             "max_surface_m2": clean_number("max_surface_m2", integer=False),
             "min_budget_euro": clean_number("min_budget_euro"),
             "max_budget_euro": clean_number("max_budget_euro"),
+            "essential_criteria": clean_text_list("essential_criteria", 80, 20),
+            "secondary_criteria": clean_text_list("secondary_criteria", 80, 20),
         }
-        for low, high in (("min_rooms", "max_rooms"), ("min_surface_m2", "max_surface_m2"), ("min_budget_euro", "max_budget_euro")):
+        for low, high in (
+            ("min_rooms", "max_rooms"),
+            ("min_bedrooms", "max_bedrooms"),
+            ("min_surface_m2", "max_surface_m2"),
+            ("min_budget_euro", "max_budget_euro"),
+        ):
             if result[low] is not None and result[high] is not None and result[low] > result[high]:
                 raise ValueError(f"{low} ne peut pas dépasser {high}.")
         return {key: value for key, value in result.items() if value not in (None, [], "")}
 
     if role == ContactRole.SELLER:
-        allowed = {"sector", "property_type", "rooms", "surface_m2", "asking_price_euro", "property_address"}
+        allowed = {
+            "sector",
+            "property_type",
+            "rooms",
+            "surface_m2",
+            "asking_price_euro",
+            "property_address",
+            "mandate_status",
+            "property_condition",
+        }
         if set(criteria) - allowed:
             raise ValueError("Certains critères ne sont pas autorisés pour un vendeur.")
         seller_property_type = clean_text("property_type", 60).upper()
         if seller_property_type and seller_property_type not in {"APPARTEMENT", "MAISON", "TERRAIN", "IMMEUBLE", "AUTRE"}:
             raise ValueError("Le type de bien vendeur est invalide.")
+        mandate_status = clean_text("mandate_status", 20).upper()
+        if mandate_status and mandate_status not in {"EXCLUSIF", "SIMPLE", "SANS_MANDAT"}:
+            raise ValueError("Le statut du mandat vendeur est invalide.")
         result = {
             "sector": clean_text("sector", 100),
             "property_type": seller_property_type,
@@ -182,6 +232,8 @@ def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any
             "surface_m2": clean_number("surface_m2", integer=False),
             "asking_price_euro": clean_number("asking_price_euro"),
             "property_address": clean_text("property_address", 240),
+            "mandate_status": mandate_status,
+            "property_condition": clean_text("property_condition", 120),
         }
         return {key: value for key, value in result.items() if value not in (None, "", [])}
 

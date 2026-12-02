@@ -339,6 +339,9 @@ class BuyerMatchInput:
     search_radius_km: int = 5
     search_max_travel_minutes: int = 20
     search_transport_mode: TransportMode = TransportMode.TRAM
+    budget_min: int = 0
+    min_bedrooms: int = 0
+    max_bedrooms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +370,10 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
     else:
         score -= 25
         alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
+
+    if buyer.budget_min > 0 and total_cost < buyer.budget_min:
+        score -= 5
+        alerts.append(f"Prix inférieur au budget minimum renseigné ({total_cost} € vs {buyer.budget_min} €).")
 
     sector_tokens = [value.strip().lower() for value in buyer.sectors if value.strip()]
     has_location_perimeter = buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (
@@ -432,9 +439,21 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
             score += 7
             reasons.append(f"{prop.rooms} pièces disponibles (conforme aux critères).")
 
+    has_bedroom_criteria = buyer.min_bedrooms > 0 or buyer.max_bedrooms is not None
+    if has_bedroom_criteria:
+        if prop.bedrooms < buyer.min_bedrooms:
+            score -= 8
+            alerts.append(f"Nombre de chambres insuffisant ({prop.bedrooms} vs {buyer.min_bedrooms} requises).")
+        elif buyer.max_bedrooms is not None and prop.bedrooms > buyer.max_bedrooms:
+            score -= 5
+            alerts.append(f"Nombre de chambres supérieur au maximum ({prop.bedrooms} vs {buyer.max_bedrooms}).")
+        else:
+            score += 6
+            reasons.append(f"{prop.bedrooms} chambres disponibles (conforme aux critères).")
+
     has_specific_criteria = bool(
         sector_tokens or has_location_perimeter or allowed_types or has_surface_criteria
-        or has_room_criteria or buyer.essential_criteria
+        or has_room_criteria or has_bedroom_criteria or buyer.essential_criteria
     )
     if not has_specific_criteria:
         score = min(score, 60)

@@ -102,12 +102,22 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                 "sectors": ["Montpellier", "Croix d'Argent"],
                 "property_types": ["APPARTEMENT"],
                 "min_rooms": 3,
+                "max_rooms": 5,
+                "min_bedrooms": 2,
+                "max_bedrooms": 4,
                 "min_surface_m2": 65.0,
+                "max_surface_m2": 120.0,
+                "min_budget_euro": 250000,
                 "max_budget_euro": 350000,
+                "essential_criteria": ["Terrasse", "Parking"],
+                "secondary_criteria": ["Calme"],
             },
         )
         self.assertEqual(len(await crm.list_contacts(ctx_a)), 1)
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.search_criteria["min_bedrooms"], 2)
+        self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse", "Parking"])
+        self.assertEqual(contact.search_criteria["min_budget_euro"], 250000)
         self.assertEqual(contact.budget_euro, 350000)
         self.assertEqual(len(await crm.list_contacts(ctx_b)), 0)
 
@@ -123,6 +133,10 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(persisted[0].full_name, "Acquéreur Persistant")
             self.assertEqual(persisted[0].search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
             self.assertEqual(persisted[0].search_criteria["max_budget_euro"], 350000)
+            self.assertEqual(persisted[0].search_criteria["min_budget_euro"], 250000)
+            self.assertEqual(persisted[0].search_criteria["min_bedrooms"], 2)
+            self.assertEqual(persisted[0].search_criteria["essential_criteria"], ["Terrasse", "Parking"])
+            self.assertEqual(persisted[0].search_criteria["secondary_criteria"], ["Calme"])
             previous_last_contact = persisted[0].last_contact_at
             updated = await crm2.update_contact_search_criteria(
                 ctx_a,
@@ -131,10 +145,16 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                     "sectors": ["Mas Drevon", "Croix d'Argent"],
                     "property_types": ["APPARTEMENT"],
                     "min_rooms": 4,
+                    "min_bedrooms": 3,
+                    "min_budget_euro": 260000,
                     "max_budget_euro": 375000,
+                    "essential_criteria": ["Terrasse"],
+                    "secondary_criteria": ["Ascenseur"],
                 },
             )
             self.assertEqual(updated.search_criteria["sectors"], ["Mas Drevon", "Croix d'Argent"])
+            self.assertEqual(updated.search_criteria["min_bedrooms"], 3)
+            self.assertEqual(updated.search_criteria["essential_criteria"], ["Terrasse"])
             self.assertEqual(updated.budget_euro, 375000)
             self.assertEqual(updated.last_contact_at, previous_last_contact)
             self.assertEqual((await crm2.list_contacts(ctx_a))[0].search_criteria["max_budget_euro"], 375000)
@@ -145,6 +165,8 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                 search_criteria={"sectors": ["Mas Drevon"]},
             )
             self.assertNotIn("max_budget_euro", cleared.search_criteria)
+            self.assertNotIn("min_budget_euro", cleared.search_criteria)
+            self.assertNotIn("essential_criteria", cleared.search_criteria)
             self.assertEqual(cleared.budget_euro, 0)
             with self.assertRaises(ValueError):
                 await crm2.update_contact_search_criteria(
