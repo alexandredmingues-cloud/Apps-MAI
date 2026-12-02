@@ -269,7 +269,9 @@ async def add_private_note(
             note = await PostgresCrmRepository(sf).add_private_note(ctx, contact_id=contact_id, content=body.content)
         else:
             note = _crm.add_private_note(ctx, contact_id=contact_id, content=body.content)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return note.__dict__
 
@@ -293,7 +295,9 @@ async def add_exchange(
             )
         else:
             ex = _crm.log_exchange(ctx, contact_id=contact_id, channel=body.channel, summary=body.summary)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return ex.__dict__
 
@@ -321,7 +325,9 @@ async def complete_followup(
             task = await PostgresCrmRepository(sf).complete_task(ctx, task_id)
         else:
             task = _crm.complete_task(ctx, task_id)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return task.__dict__
 

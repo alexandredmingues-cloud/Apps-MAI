@@ -119,6 +119,14 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse", "Parking"])
         self.assertEqual(contact.search_criteria["min_budget_euro"], 250000)
         self.assertEqual(contact.budget_euro, 350000)
+        async with tenant_db_session(sf1, ctx_a) as session:
+            budget_columns = (
+                await session.execute(
+                    text("SELECT budget_min, budget_max FROM crm_contacts WHERE id = CAST(:id AS uuid)"),
+                    {"id": contact.id},
+                )
+            ).one()
+        self.assertEqual(tuple(budget_columns), (250000, 350000))
         self.assertEqual(len(await crm.list_contacts(ctx_b)), 0)
 
         # Ferme le pool puis rouvre un nouvel engine (redémarrage applicatif).
@@ -168,6 +176,14 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertNotIn("min_budget_euro", cleared.search_criteria)
             self.assertNotIn("essential_criteria", cleared.search_criteria)
             self.assertEqual(cleared.budget_euro, 0)
+            async with tenant_db_session(sf2, ctx_a) as session:
+                cleared_budget_min = (
+                    await session.execute(
+                        text("SELECT budget_min FROM crm_contacts WHERE id = CAST(:id AS uuid)"),
+                        {"id": contact.id},
+                    )
+                ).scalar_one()
+            self.assertEqual(cleared_budget_min, 0)
             with self.assertRaises(ValueError):
                 await crm2.update_contact_search_criteria(
                     ctx_b,
@@ -247,6 +263,51 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         finally:
             await engine.dispose()
 
+
+    async def test_rgpd_purge_is_tenant_scoped(self) -> None:
+        url = normalize_async_pg_url(_TEST_DB_URL)
+        engine = create_async_engine(url, pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            auth = PostgresAuthRepository(sf)
+            agency_a = await self._register(auth, "PurgeAlpha")
+            agency_b = await self._register(auth, "PurgeBeta")
+            ctx_a = TenantContext(user_id=agency_a.user_id, agency_id=agency_a.agency_id, role=MontyRole.DIRECTOR)
+            ctx_b = TenantContext(user_id=agency_b.user_id, agency_id=agency_b.agency_id, role=MontyRole.DIRECTOR)
+            crm = PostgresCrmRepository(sf)
+            contact_a = await crm.create_contact(ctx_a, full_name="Contact A expiré", role=ContactRole.BUYER)
+            contact_b = await crm.create_contact(ctx_b, full_name="Contact B expiré", role=ContactRole.BUYER)
+
+            with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE crm_contacts SET rgpd_retention_until = CURRENT_DATE - 1 "
+                        "WHERE id IN (%s, %s)",
+                        (contact_a.id, contact_b.id),
+                    )
+                conn.commit()
+
+            self.assertEqual(await crm.execute_rgpd_purge(ctx_a), 1)
+            async with tenant_db_session(sf, ctx_a) as session:
+                row_a = (
+                    await session.execute(
+                        text("SELECT full_name, is_anonymized FROM crm_contacts WHERE id = CAST(:id AS uuid)"),
+                        {"id": contact_a.id},
+                    )
+                ).one()
+            async with tenant_db_session(sf, ctx_b) as session:
+                row_b = (
+                    await session.execute(
+                        text("SELECT full_name, is_anonymized FROM crm_contacts WHERE id = CAST(:id AS uuid)"),
+                        {"id": contact_b.id},
+                    )
+                ).one()
+            self.assertEqual(row_a[0], "[Contact anonymisé RGPD]")
+            self.assertTrue(row_a[1])
+            self.assertEqual(row_b[0], "Contact B expiré")
+            self.assertFalse(row_b[1])
+        finally:
+            await engine.dispose()
 
 if __name__ == "__main__":
     unittest.main()

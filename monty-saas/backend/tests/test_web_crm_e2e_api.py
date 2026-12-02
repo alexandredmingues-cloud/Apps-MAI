@@ -199,6 +199,43 @@ class WebCrmApiE2ETests(unittest.TestCase):
             self.client.get("/api/v1/crm/contacts", headers=headers_b).json()["count"],
             0,
         )
+        forbidden_export = self.client.get(
+            f"/api/v1/crm/contacts/{buyer['id']}/rgpd-export",
+            headers=headers_b,
+        )
+        self.assertEqual(forbidden_export.status_code, 403, forbidden_export.text)
+        forbidden_note = self.client.post(
+            f"/api/v1/crm/contacts/{buyer['id']}/private-notes",
+            json={"content": "Tentative inter-agences"},
+            headers=headers_b,
+        )
+        self.assertEqual(forbidden_note.status_code, 403, forbidden_note.text)
+        forbidden_notes_read = self.client.get(
+            f"/api/v1/crm/contacts/{buyer['id']}/private-notes",
+            headers=headers_b,
+        )
+        self.assertEqual(forbidden_notes_read.status_code, 403, forbidden_notes_read.text)
+        forbidden_exchange = self.client.post(
+            f"/api/v1/crm/contacts/{buyer['id']}/exchanges",
+            json={"channel": "CALL", "summary": "Tentative inter-agences"},
+            headers=headers_b,
+        )
+        self.assertEqual(forbidden_exchange.status_code, 403, forbidden_exchange.text)
+
+        cross_agency_create = self.client.post(
+            "/api/v1/crm/contacts",
+            json={"full_name": "Contact Agence Beta", "role": "LEAD"},
+            headers=headers_b,
+        )
+        self.assertEqual(cross_agency_create.status_code, 201, cross_agency_create.text)
+        self.assertEqual(
+            self.client.get("/api/v1/crm/contacts", headers=headers_a).json()["count"],
+            1,
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/crm/contacts", headers=headers_b).json()["count"],
+            1,
+        )
 
         seller_payload = {
             "full_name": "Vendeur E2E",

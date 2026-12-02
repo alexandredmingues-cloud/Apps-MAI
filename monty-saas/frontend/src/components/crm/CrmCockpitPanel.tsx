@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BellRing,
@@ -56,6 +56,60 @@ function sanitizeSpreadsheetCell(value: string | number): string {
   return s;
 }
 
+function computeLocalFollowups(list: CrmContact[]): FollowUpTask[] {
+  const out: FollowUpTask[] = [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  for (const c of list) {
+    if (c.is_anonymized) continue;
+    if (c.last_visit_days_ago !== null && c.last_visit_days_ago >= 3) {
+      out.push({
+        id: `tsk-visit-${c.id}`,
+        agency_id: c.agency_id,
+        contact_id: c.id,
+        contact_name: c.full_name,
+        assigned_user_id: c.assigned_user_id,
+        title: `Débriefing visite J+${c.last_visit_days_ago} — ${c.full_name}`,
+        reason: "Visite réalisée sans retour enregistré depuis ≥ 3 jours.",
+        priority: "HIGH",
+        due_date: todayIso,
+        is_auto_generated: true,
+        completed: false,
+      });
+    }
+    if (c.pending_offer_days >= 7) {
+      out.push({
+        id: `tsk-offer-${c.id}`,
+        agency_id: c.agency_id,
+        contact_id: c.id,
+        contact_name: c.full_name,
+        assigned_user_id: c.assigned_user_id,
+        title: `Relance offre / décision J+${c.pending_offer_days} — ${c.full_name}`,
+        reason: "Proposition ou négociation ouverte depuis ≥ 7 jours.",
+        priority: "HIGH",
+        due_date: todayIso,
+        is_auto_generated: true,
+        completed: false,
+      });
+    }
+    if (c.has_missing_docs) {
+      out.push({
+        id: `tsk-docs-${c.id}`,
+        agency_id: c.agency_id,
+        contact_id: c.id,
+        contact_name: c.full_name,
+        assigned_user_id: c.assigned_user_id,
+        title: `Pièces réglementaires à compléter — ${c.full_name}`,
+        reason: "Diagnostics, DPE/SCE ou pièces pré-contractuelles manquantes.",
+        priority: "MEDIUM",
+        due_date: todayIso,
+        is_auto_generated: true,
+        completed: false,
+      });
+    }
+  }
+  return out;
+}
+
 export function CrmCockpitPanel({
   agencyId,
   role,
@@ -73,7 +127,8 @@ export function CrmCockpitPanel({
   const [roleFilter, setRoleFilter] = useState<ContactRole | "ALL">(initialRoleFilter);
   const [countryFilter, setCountryFilter] = useState<"ALL" | CountryCode>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [modeLabel, setModeLabel] = useState<"api" | "local">("local");
+  const [modeLabel, setModeLabel] = useState<"api" | "local" | "offline">("local");
+  const contactsRef = useRef<CrmContact[]>([]);
 
   // Notes privées & échanges
   const [privateNotesByContact, setPrivateNotesByContact] = useState<Record<string, AdvisorPrivateNote[]>>({});
@@ -142,8 +197,7 @@ export function CrmCockpitPanel({
     setTab(initialTab);
   }, [initialTab]);
 
-
-  async function refreshCrmData() {
+  const refreshCrmData = useCallback(async () => {
     setIsLoading(true);
     try {
       const [cResp, tResp, lResp, kwResp] = await Promise.all([
@@ -152,6 +206,7 @@ export function CrmCockpitPanel({
         montyApi.listPublicLeads(),
         montyApi.listLeadKeywords().catch(() => ({ count: 0, keywords: [] as LeadKeywordRule[] })),
       ]);
+      contactsRef.current = cResp.contacts;
       setContacts(cResp.contacts);
       setTasks(tResp.tasks);
       setWebLeads(lResp.leads);
@@ -159,16 +214,21 @@ export function CrmCockpitPanel({
       setModeLabel("api");
       setApiWarning(null);
     } catch {
+      const localTasks = process.env.NODE_ENV === "production" ? [] : computeLocalFollowups(contactsRef.current);
       setContacts([]);
-      setTasks([]);
+      setTasks(localTasks);
       setWebLeads([]);
       setLeadKeywords([]);
-      setModeLabel("local");
-      setApiWarning("Session JWT non connectée ou API indisponible : aucun contact n'est affiché tant que la persistance PostgreSQL n'est pas rétablie.");
+      setModeLabel("offline");
+      setApiWarning(
+        process.env.NODE_ENV === "production"
+          ? "Session JWT non connectée ou API indisponible : aucun contact n'est affiché tant que la persistance PostgreSQL n'est pas rétablie."
+          : "Session JWT non connectée ou API indisponible : contacts masqués, relances locales indicatives en développement."
+      );
     } finally {
       setIsLoading(false);
     }
-  }
+  }, []);
 
   async function handleCreateLeadKeyword(e: React.FormEvent) {
     e.preventDefault();
@@ -215,8 +275,8 @@ export function CrmCockpitPanel({
   }
 
   useEffect(() => {
-    refreshCrmData();
-  }, [agencyId, role]);
+    void refreshCrmData();
+  }, [agencyId, role, refreshCrmData]);
 
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -565,7 +625,7 @@ export function CrmCockpitPanel({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-goldChampagne">
-              Phase 2 • CRM Multi-Agences, Relances Auto &amp; RGPD ({modeLabel === "api" ? "FastAPI Live" : "Mode Local"})
+              Phase 2 • CRM Multi-Agences, Relances Auto &amp; RGPD ({modeLabel === "api" ? "FastAPI Live" : "API indisponible"})
             </p>
             <h2 className="mt-1 font-display text-2xl font-bold">
               Contacts, Notes Privées Isolées &amp; Automatisations Commerciales

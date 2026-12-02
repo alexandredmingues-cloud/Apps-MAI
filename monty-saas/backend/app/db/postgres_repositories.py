@@ -616,12 +616,12 @@ class PostgresCrmRepository:
                         INSERT INTO crm_contacts (
                           agency_id, created_by_user_id, assigned_to_user_id, country_code,
                           full_name, email, phone, phone_normalized_last9, contact_type,
-                          sector, budget_max, rgpd_consent_granted, rgpd_consent_date,
+                          sector, budget_min, budget_max, rgpd_consent_granted, rgpd_consent_date,
                           rgpd_legal_basis, rgpd_retention_until, last_contacted_at, search_criteria
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), CAST(:uid AS uuid), :country_code,
                           :full_name, :email, :phone, :phone_last9, :contact_type,
-                          :sector, :budget_max, :consent, CURRENT_DATE,
+                          :sector, :budget_min, :budget_max, :consent, CURRENT_DATE,
                           :legal_basis, :ret_until, now(), CAST(:search_criteria AS jsonb)
                         )
                         RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
@@ -640,6 +640,11 @@ class PostgresCrmRepository:
                         "phone_last9": _normalize_phone_last9(safe_phone),
                         "contact_type": role.value,
                         "sector": safe_city,
+                        "budget_min": (
+                            int(normalized_criteria.get("min_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else 0
+                        ),
                         "budget_max": normalized_budget,
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
@@ -774,6 +779,7 @@ class PostgresCrmRepository:
                         """
                         UPDATE crm_contacts
                         SET search_criteria = CAST(:search_criteria AS jsonb),
+                            budget_min = COALESCE(:budget_min, budget_min),
                             budget_max = COALESCE(:budget_max, budget_max)
                         WHERE id = CAST(:contact_id AS uuid)
                           AND agency_id = CAST(:tenant_agency_id AS uuid)
@@ -787,6 +793,11 @@ class PostgresCrmRepository:
                     ),
                     {
                         "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_min": (
+                            int(normalized_criteria.get("min_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else None
+                        ),
                         "budget_max": (
                             int(normalized_criteria.get("max_budget_euro") or 0)
                             if role == ContactRole.BUYER
@@ -938,8 +949,11 @@ class PostgresCrmRepository:
                 )
             ).mappings().one()
             await session.execute(
-                text("UPDATE crm_contacts SET last_contacted_at = now(), updated_at = now() WHERE id = CAST(:cid AS uuid)"),
-                {"cid": contact_id},
+                text(
+                    "UPDATE crm_contacts SET last_contacted_at = now(), updated_at = now() "
+                    "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                ),
+                {"cid": contact_id, "aid": ctx.agency_id},
             )
             return ContactExchange(
                 id=row["id"],
@@ -1005,10 +1019,11 @@ class PostgresCrmRepository:
                                 SELECT id::text, status
                                 FROM follow_up_tasks
                                 WHERE contact_id = CAST(:cid AS uuid) AND title = :title
+                                  AND agency_id = CAST(:aid AS uuid)
                                 LIMIT 1
                                 """
                             ),
-                            {"cid": c.id, "title": title},
+                            {"cid": c.id, "title": title, "aid": ctx.agency_id},
                         )
                     ).mappings().first()
                     if existing is None:
@@ -1070,12 +1085,12 @@ class PostgresCrmRepository:
                         """
                         UPDATE follow_up_tasks
                         SET status = 'COMPLETED', updated_at = now()
-                        WHERE id = CAST(:tid AS uuid)
+                        WHERE id = CAST(:tid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         RETURNING id::text, agency_id::text, contact_id::text, contact_name, assigned_to_user_id::text,
                                   title, reason, priority, due_at, auto_generated
                         """
                     ),
-                    {"tid": task_id},
+                    {"tid": task_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if row is None:
@@ -1191,12 +1206,13 @@ class PostgresCrmRepository:
                             is_anonymized = true,
                             updated_at = now()
                         WHERE is_anonymized = false
+                          AND agency_id = CAST(:aid AS uuid)
                           AND rgpd_retention_until IS NOT NULL
                           AND rgpd_retention_until < :ref_today
                         RETURNING id::text
                         """
                     ),
-                    {"ref_today": ref_today},
+                    {"ref_today": ref_today, "aid": ctx.agency_id},
                 )
             ).scalars().all()
             if purged_ids:
