@@ -591,3 +591,33 @@ class UsersRlsMigrationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.module.downgrade()
         self.assertIn("forward-only", str(raised.exception))
+
+
+class FirebaseRpcTrustMigrationTests(unittest.TestCase):
+    """0034 : aucun rattachement Firebase fondé sur un booléen appelant."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0034_firebase_rpc_trust.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0034_firebase_rpc_trust.py")
+
+    def test_revision_chains_after_0033(self) -> None:
+        self.assertEqual(self.module.revision, "0034_firebase_rpc_trust")
+        self.assertEqual(self.module.down_revision, "0033_users_rls_hardening")
+
+    def test_exchange_never_updates_users(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_exchange(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_exchange")]
+        self.assertNotIn("UPDATE public.users", body)
+        self.assertIn("u.firebase_uid = p_firebase_uid", body)
+        self.assertIn("p_email_verified boolean", body)
+
+    def test_linking_is_service_only(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_service_link_firebase_identity(") :]
+        self.assertIn("GRANT EXECUTE ON FUNCTION public.monty_service_link_firebase_identity", self.sql)
+        self.assertIn("TO monty_service;", self.sql)
+        self.assertNotIn("TO monty_app, monty_service;", body)
+
+    def test_downgrade_refuses_to_restore_caller_trust(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))

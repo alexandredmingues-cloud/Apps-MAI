@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0033_users_rls_hardening"
+HEAD_REVISION = "0034_firebase_rpc_trust"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1797,6 +1797,57 @@ class ServiceRoleIsolationTests(RlsHarness):
             "WHERE p.proname LIKE 'monty_auth%%'"
         )
         self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
+
+
+class FirebaseRpcTrustTests(RlsHarness):
+    """[P0] L'échange Firebase ne rattache jamais un compte depuis un booléen appelant."""
+
+    def test_exchange_rpc_does_not_link_by_email_even_when_flag_is_true(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_exchange(%(uid)s, %(email)s, true, %(a)s)",
+            {"uid": "attacker-uid", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rows, [])
+        stored = self._fetchall(
+            "SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": USER_A}
+        )
+        self.assertEqual(stored, [(None,)])
+
+    def test_app_role_cannot_execute_the_service_linking_rpc(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_service_link_firebase_identity(%(uid)s, %(email)s, %(a)s)",
+                {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+                agency=AGENCY_A,
+                user=USER_A,
+                role="DIRECTOR",
+            )
+
+    def test_service_can_link_then_app_exchange_resolves_the_membership(self) -> None:
+        linked, _ = self._run_as(
+            SERVICE_ROLE,
+            "SELECT * FROM monty_service_link_firebase_identity(%(uid)s, %(email)s, %(a)s)",
+            {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            commit=True,
+        )
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(str(linked[0][0]), USER_A)
+        exchanged, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_exchange(%(uid)s, %(email)s, false, %(a)s)",
+            {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(len(exchanged), 1)
+        self.assertEqual(str(exchanged[0][0]), USER_A)
+        self.assertEqual(str(exchanged[0][1]), AGENCY_A)
 
 
 class UsersTableHardeningTests(RlsHarness):
