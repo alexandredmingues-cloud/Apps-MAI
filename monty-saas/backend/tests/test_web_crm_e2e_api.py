@@ -157,15 +157,61 @@ class WebCrmApiE2ETests(unittest.TestCase):
         self.assertEqual(list_b.status_code, 200, list_b.text)
         self.assertEqual(list_b.json()["count"], 0)
 
+        # P0-1 : en mode PostgreSQL, la création d'un acquéreur compatible avec un bien du
+        # parc doit produire une notification BUYER_MATCH_FOUND persistée (HTTP -> RLS -> SQL).
+        property_response = self.client.post(
+            "/api/v1/portfolio/properties",
+            json={
+                "title": "T3 Port Marianne E2E",
+                "sector": "Port Marianne",
+                "property_type": "Appartement",
+                "price": 330000,
+                "surface": 74,
+                "bedrooms": 3,
+                "rooms": 4,
+                "dpe": "C",
+            },
+            headers=headers_a,
+        )
+        self.assertEqual(property_response.status_code, 201, property_response.text)
+        matching_buyer = self.client.post(
+            "/api/v1/crm/contacts",
+            json={
+                "full_name": "Acquéreur Matching E2E",
+                "city": "Montpellier",
+                "role": "BUYER",
+                "budget_euro": 340000,
+                "search_criteria": {
+                    "sectors": ["Port Marianne"],
+                    "property_types": ["APPARTEMENT"],
+                    "min_rooms": 3,
+                    "min_bedrooms": 2,
+                    "max_budget_euro": 340000,
+                },
+            },
+            headers=headers_a,
+        )
+        self.assertEqual(matching_buyer.status_code, 201, matching_buyer.text)
+        notifications = self.client.get("/api/v1/notifications", headers=headers_a)
+        self.assertEqual(notifications.status_code, 200, notifications.text)
+        matches = [
+            n
+            for n in notifications.json()["notifications"]
+            if n["event_type"] == "BUYER_MATCH_FOUND"
+            and n["target_id"] == matching_buyer.json()["id"]
+        ]
+        self.assertEqual(len(matches), 1, notifications.text)
+        self.assertEqual(matches[0]["link_section"], "matching")
+        self.assertIn("T3 Port Marianne E2E", matches[0]["detail"])
+
         # Déconnexion côté client : l'ancien JWT est abandonné, puis login réel et relecture.
         logged_in = self._login(agency_a["email"], agency_a["password"])
         headers_a = self._headers(logged_in["access_token"])
 
         persisted = self.client.get("/api/v1/crm/contacts", headers=headers_a)
         self.assertEqual(persisted.status_code, 200, persisted.text)
-        self.assertEqual(persisted.json()["count"], 1)
-        persisted_buyer = persisted.json()["contacts"][0]
-        self.assertEqual(persisted_buyer["id"], buyer["id"])
+        self.assertEqual(persisted.json()["count"], 2)
+        persisted_buyer = next(c for c in persisted.json()["contacts"] if c["id"] == buyer["id"])
         self.assertEqual(persisted_buyer["search_criteria"]["min_budget_euro"], 250000)
         self.assertEqual(persisted_buyer["search_criteria"]["secondary_criteria"], ["Calme"])
 
@@ -194,7 +240,27 @@ class WebCrmApiE2ETests(unittest.TestCase):
             json={"search_criteria": {"sectors": ["Paris"]}},
             headers=headers_b,
         )
-        self.assertEqual(forbidden.status_code, 400, forbidden.text)
+        # Contrat uniforme : contact inconnu ou hors agence => 403 (existence jamais révélée).
+        self.assertEqual(forbidden.status_code, 403, forbidden.text)
+        unknown = self.client.patch(
+            "/api/v1/crm/contacts/00000000-0000-4000-8000-000000000000/search-criteria",
+            json={"search_criteria": {"sectors": ["Paris"]}},
+            headers=headers_b,
+        )
+        self.assertEqual(unknown.status_code, 403, unknown.text)
+        invalid_criteria = self.client.patch(
+            f"/api/v1/crm/contacts/{buyer['id']}/search-criteria",
+            json={"search_criteria": {"min_rooms": 5, "max_rooms": 2}},
+            headers=headers_a,
+        )
+        self.assertEqual(invalid_criteria.status_code, 400, invalid_criteria.text)
+        # Contrat des leads entrants : ressource absente => 404 (aucun lead n'existe pour ce tenant).
+        missing_lead = self.client.patch(
+            "/api/v1/crm/public-leads/00000000-0000-4000-8000-000000000000",
+            json={"status": "CONTACTED"},
+            headers=headers_a,
+        )
+        self.assertEqual(missing_lead.status_code, 404, missing_lead.text)
         self.assertEqual(
             self.client.get("/api/v1/crm/contacts", headers=headers_b).json()["count"],
             0,
@@ -230,7 +296,7 @@ class WebCrmApiE2ETests(unittest.TestCase):
         self.assertEqual(cross_agency_create.status_code, 201, cross_agency_create.text)
         self.assertEqual(
             self.client.get("/api/v1/crm/contacts", headers=headers_a).json()["count"],
-            1,
+            2,
         )
         self.assertEqual(
             self.client.get("/api/v1/crm/contacts", headers=headers_b).json()["count"],

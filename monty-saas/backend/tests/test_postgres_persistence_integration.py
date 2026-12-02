@@ -36,6 +36,31 @@ def _sync_url() -> str:
     )
 
 
+
+def _upgrade_and_provision_rls_secret() -> None:
+    """Applique les migrations puis aligne le secret RLS PostgreSQL sur celui de l'API."""
+    # unittest may import the migration tests first; their secrets differ.
+    os.environ["RLS_CONTEXT_SECRET"] = _TEST_RLS_SECRET
+    os.environ["JWT_SECRET"] = _TEST_JWT_SECRET
+    env = {**os.environ, "DATABASE_URL_SYNC": _sync_url(), "PYTHONPATH": str(BACKEND_DIR)}
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"alembic upgrade head a échoué:\n{result.stdout}\n{result.stderr}")
+    with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+            if cur.fetchone()[0] is not None:
+                cur.execute("SELECT monty_set_rls_context_secret(%s)", (_TEST_RLS_SECRET,))
+        conn.commit()
+
+
 @unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test PostgreSQL réel ignoré.")
 class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase):
     """Preuve de persistance réelle + isolation RLS multi-agence sur PostgreSQL.
@@ -45,27 +70,7 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
 
     @classmethod
     def setUpClass(cls) -> None:
-        # unittest may import the migration tests first; their secrets differ.
-        # Force the API-side secret to match the one provisioned in PostgreSQL.
-        os.environ["RLS_CONTEXT_SECRET"] = _TEST_RLS_SECRET
-        os.environ["JWT_SECRET"] = _TEST_JWT_SECRET
-        env = {**os.environ, "DATABASE_URL_SYNC": _sync_url(), "PYTHONPATH": str(BACKEND_DIR)}
-        result = subprocess.run(
-            [sys.executable, "-m", "alembic", "upgrade", "head"],
-            cwd=str(BACKEND_DIR),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"alembic upgrade head a échoué:\n{result.stdout}\n{result.stderr}")
-        with psycopg.connect(_sync_url().replace("postgresql+psycopg://", "postgresql://", 1)) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
-                if cur.fetchone()[0] is not None:
-                    cur.execute("SELECT monty_set_rls_context_secret(%s)", (_TEST_RLS_SECRET,))
-            conn.commit()
+        _upgrade_and_provision_rls_secret()
 
     async def _register(self, auth: PostgresAuthRepository, label: str):
         suffix = uuid.uuid4().hex[:10]
@@ -184,10 +189,16 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
                     )
                 ).scalar_one()
             self.assertEqual(cleared_budget_min, 0)
-            with self.assertRaises(ValueError):
+            with self.assertRaises(PermissionError):
                 await crm2.update_contact_search_criteria(
                     ctx_b,
                     contact_id=contact.id,
+                    search_criteria={"sectors": ["Paris"]},
+                )
+            with self.assertRaises(PermissionError):
+                await crm2.update_contact_search_criteria(
+                    ctx_a,
+                    contact_id="00000000-0000-4000-8000-000000000000",
                     search_criteria={"sectors": ["Paris"]},
                 )
             with self.assertRaises(ValueError):
@@ -308,6 +319,94 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertFalse(row_b[1])
         finally:
             await engine.dispose()
+
+class PostgresBuyerMatchNotificationTests(unittest.IsolatedAsyncioTestCase):
+    """P0-1 : en mode PostgreSQL, la création d'un acquéreur émet BUYER_MATCH_FOUND."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        _upgrade_and_provision_rls_secret()
+
+    async def _register(self, auth: PostgresAuthRepository, label: str):
+        suffix = uuid.uuid4().hex[:10]
+        return await auth.register_agency_director(
+            agency_name=f"Agence {label} {suffix}",
+            email=f"{label.lower()}.{suffix}@monty-test.fr",
+            password="MontySecurePassword2026!",
+            display_name=f"Directeur {label}",
+            city="Lyon",
+            settings=load_settings(),
+        )
+
+    async def test_buyer_creation_emits_match_notification_in_postgres(self) -> None:
+        from app.db.postgres_interconnections_repository import PostgresInterconnectionsRepository
+        from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository
+
+        url = normalize_async_pg_url(_TEST_DB_URL)
+        engine = create_async_engine(url, pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            auth = PostgresAuthRepository(sf)
+            agency_a = await self._register(auth, "MatchAlpha")
+            agency_b = await self._register(auth, "MatchBeta")
+            ctx_a = TenantContext(user_id=agency_a.user_id, agency_id=agency_a.agency_id, role=MontyRole.DIRECTOR)
+            ctx_b = TenantContext(user_id=agency_b.user_id, agency_id=agency_b.agency_id, role=MontyRole.DIRECTOR)
+
+            portfolio = PostgresPortfolioLeadsRepository(sf)
+            await portfolio.create_property(
+                ctx_a,
+                title="T3 Port Marianne compatible",
+                sector="Port Marianne",
+                property_type="Appartement",
+                price=320000,
+                surface=72,
+                bedrooms=3,
+                rooms=4,
+                dpe="C",
+            )
+
+            crm = PostgresCrmRepository(sf)
+            buyer = await crm.create_contact(
+                ctx_a,
+                full_name="Acquéreur Compatible",
+                city="Montpellier",
+                role=ContactRole.BUYER,
+                budget_euro=350000,
+                search_criteria={
+                    "sectors": ["Port Marianne"],
+                    "property_types": ["APPARTEMENT"],
+                    "min_rooms": 3,
+                    "min_bedrooms": 2,
+                    "max_budget_euro": 350000,
+                },
+            )
+            incompatible = await crm.create_contact(
+                ctx_a,
+                full_name="Acquéreur Hors Budget",
+                city="Montpellier",
+                role=ContactRole.BUYER,
+                budget_euro=90000,
+                search_criteria={
+                    "sectors": ["Port Marianne"],
+                    "property_types": ["APPARTEMENT"],
+                    "max_budget_euro": 90000,
+                },
+            )
+
+            notifications = await PostgresInterconnectionsRepository(sf).list_notifications(ctx_a)
+            matches = [n for n in notifications if n.event_type == "BUYER_MATCH_FOUND"]
+            self.assertEqual(len(matches), 1, [n.event_type for n in notifications])
+            self.assertEqual(matches[0].target_id, buyer.id)
+            self.assertEqual(matches[0].link_section, "matching")
+            self.assertIn("T3 Port Marianne compatible", matches[0].detail)
+            self.assertEqual(matches[0].title, "Acquéreur compatible : Acquéreur Compatible")
+            self.assertNotIn(incompatible.id, [n.target_id for n in notifications])
+
+            # Isolation : l'agence B ne reçoit rien de l'agence A.
+            self.assertEqual(await PostgresInterconnectionsRepository(sf).list_notifications(ctx_b), [])
+        finally:
+            await engine.dispose()
+
 
 if __name__ == "__main__":
     unittest.main()

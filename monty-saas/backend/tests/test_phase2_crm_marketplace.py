@@ -26,7 +26,14 @@ from app.domain.marketplace_service import (  # noqa: E402
     PublisherType,
     generate_listing_copy,
 )
-from app.domain.real_estate_engines import SearchPerimeterMode, TransportMode  # noqa: E402
+from app.domain.real_estate_engines import (  # noqa: E402
+    PropertyMatchInput,
+    SearchPerimeterMode,
+    TransportMode,
+    buyer_match_input_from_criteria,
+    buyer_match_notification_message,
+    matched_property_labels,
+)
 
 
 class Phase2CrmAndRgpdTests(unittest.TestCase):
@@ -438,6 +445,79 @@ class Phase2MarketplaceAndMobilityTests(unittest.TestCase):
         self.assertNotIn("06 12 34 56 78", created.title)
         self.assertEqual(created.sale_timeline.status, "READY")
         self.assertGreater(created.sale_timeline.likely_days, 0)
+
+
+class BuyerMatchNotificationHelpersTests(unittest.TestCase):
+    """P0-1 : le mapping critères -> matching -> notification est unique (mémoire et PostgreSQL)."""
+
+    def test_criteria_drive_the_matching_input(self) -> None:
+        buyer = buyer_match_input_from_criteria(
+            budget_euro=350000,
+            search_criteria={
+                "sectors": ["Port Marianne"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "min_bedrooms": 2,
+                "min_budget_euro": 250000,
+                "max_budget_euro": 375000,
+                "essential_criteria": ["Terrasse"],
+            },
+            city="Montpellier",
+        )
+        self.assertIsNotNone(buyer)
+        self.assertEqual(buyer.budget_max, 375000)
+        self.assertEqual(buyer.budget_min, 250000)
+        self.assertEqual(buyer.sectors, ["Port Marianne"])
+        self.assertEqual(buyer.property_type, "APPARTEMENT")
+        self.assertEqual(buyer.min_bedrooms, 2)
+        self.assertEqual(buyer.essential_criteria, ["Terrasse"])
+
+    def test_city_is_used_when_no_sector_is_given(self) -> None:
+        buyer = buyer_match_input_from_criteria(budget_euro=200000, search_criteria=None, city="Lyon")
+        self.assertEqual(buyer.sectors, ["Lyon"])
+
+    def test_buyer_without_budget_has_no_matching_input(self) -> None:
+        self.assertIsNone(
+            buyer_match_input_from_criteria(budget_euro=0, search_criteria={}, city="Lyon")
+        )
+
+    def test_only_properties_above_the_threshold_are_labelled(self) -> None:
+        buyer = buyer_match_input_from_criteria(
+            budget_euro=350000,
+            search_criteria={
+                "sectors": ["Port Marianne"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "min_bedrooms": 2,
+            },
+            city="Montpellier",
+        )
+        compatible = PropertyMatchInput(
+            price=320000, estimated_works=0, sector="Port Marianne",
+            property_type="Appartement", surface=72, bedrooms=3, rooms=4, dpe="C",
+        )
+        out_of_budget = PropertyMatchInput(
+            price=900000, estimated_works=0, sector="Paris 16e",
+            property_type="Maison", surface=40, bedrooms=1, rooms=1, dpe="G",
+        )
+        labels = matched_property_labels(
+            buyer,
+            [("T3 compatible", compatible), ("Maison hors budget", out_of_budget)],
+        )
+        self.assertEqual(len(labels), 1)
+        self.assertTrue(labels[0].startswith("T3 compatible ("))
+
+    def test_notification_message_is_stable(self) -> None:
+        title, detail = buyer_match_notification_message(
+            contact_name="Jean Dupont",
+            budget_euro=350000,
+            city="Montpellier",
+            labels=["T3 compatible (88%)"],
+        )
+        self.assertEqual(title, "Acquéreur compatible : Jean Dupont")
+        self.assertIn("350 000 €", detail)
+        self.assertIn("(Montpellier)", detail)
+        self.assertIn("T3 compatible (88%)", detail)
 
 
 if __name__ == "__main__":

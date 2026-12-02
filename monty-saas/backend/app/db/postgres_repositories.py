@@ -48,12 +48,13 @@ from app.domain.marketplace_service import (
     _resolve_city_geo,
 )
 from app.domain.real_estate_engines import (
-    BuyerMatchInput,
     PropertyMatchInput,
     SearchPerimeterMode,
     TransportMode,
-    compute_compatibility,
+    buyer_match_input_from_criteria,
+    buyer_match_notification_message,
     estimate_sale_timeline,
+    matched_property_labels,
     evaluate_property_access,
 )
 
@@ -664,11 +665,13 @@ class PostgresCrmRepository:
                 detail=f"Création contact {safe_name} ({pack.country_code.value})",
             )
             contact = self._row_to_contact(row)
-            if contact.role == ContactRole.BUYER and contact.budget_euro > 0:
-                prop_rows = []
-                criteria = contact.search_criteria
-                budget_max = int(criteria.get("max_budget_euro") or contact.budget_euro)
-                if criteria and budget_max > 0:
+            if contact.role == ContactRole.BUYER:
+                buyer = buyer_match_input_from_criteria(
+                    budget_euro=contact.budget_euro,
+                    search_criteria=contact.search_criteria,
+                    city=contact.city,
+                )
+                if buyer is not None:
                     prop_rows = (
                         await session.execute(
                             text(
@@ -684,57 +687,49 @@ class PostgresCrmRepository:
                             {"tenant_agency_id": ctx.agency_id},
                         )
                     ).mappings().all()
-                matched_titles: list[str] = []
-                for pr in prop_rows:
-                    match = compute_compatibility(
-                        PropertyMatchInput(
-                            price=int(pr["price_euro"]),
-                            estimated_works=0,
-                            sector=str(pr["sector"] or ""),
-                            property_type=str(pr["property_type"] or ""),
-                            surface=int(pr["surface_m2"] or 0),
-                            bedrooms=int(pr["bedrooms"] or 0),
-                            rooms=int(pr["rooms"] or 1),
-                            dpe=str(pr["dpe"] or "C"),
-                        ),
-                        BuyerMatchInput(
-                            budget_max=budget_max,
-                            sectors=criteria.get("sectors") or ([contact.city] if contact.city else []),
-                            property_type=(criteria.get("property_types") or [""])[0],
-                            min_surface=float(criteria.get("min_surface_m2") or 0),
-                            min_rooms=int(criteria.get("min_rooms") or 0),
-                            essential_criteria=list(criteria.get("essential_criteria") or []),
-                            max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
-                            max_rooms=criteria.get("max_rooms"),
-                            property_types=criteria.get("property_types"),
-                            budget_min=int(criteria.get("min_budget_euro") or 0),
-                            min_bedrooms=int(criteria.get("min_bedrooms") or 0),
-                            max_bedrooms=criteria.get("max_bedrooms"),
-                        ),
-                    )
-                    if match.score >= 65:
-                        matched_titles.append(f"{pr['title']} ({match.score}%)")
-                if matched_titles:
-                    await session.execute(
-                        text(
-                            """
-                            INSERT INTO agency_notifications (
-                              agency_id, event_type, severity, title, detail, link_section, target_id
-                            ) VALUES (
-                              CAST(:aid AS uuid), 'BUYER_MATCH_FOUND', 'SUCCESS', :title, :detail, 'matching', :tid
+                    labels = matched_property_labels(
+                        buyer,
+                        [
+                            (
+                                str(pr["title"]),
+                                PropertyMatchInput(
+                                    price=int(pr["price_euro"]),
+                                    estimated_works=0,
+                                    sector=str(pr["sector"] or ""),
+                                    property_type=str(pr["property_type"] or ""),
+                                    surface=int(pr["surface_m2"] or 0),
+                                    bedrooms=int(pr["bedrooms"] or 0),
+                                    rooms=int(pr["rooms"] or 1),
+                                    dpe=str(pr["dpe"] or "C"),
+                                ),
                             )
-                            """
-                        ),
-                        {
-                            "aid": ctx.agency_id,
-                            "title": f"Acquéreur compatible : {contact.full_name}"[:200],
-                            "detail": (
-                                f"Budget {contact.budget_euro:,} € ({contact.city or 'multi-secteurs'}) • Biens compatibles : {', '.join(matched_titles[:3])}"
-                                .replace(",", " ")
-                            )[:300],
-                            "tid": contact.id,
-                        },
+                            for pr in prop_rows
+                        ],
                     )
+                    if labels:
+                        title, detail = buyer_match_notification_message(
+                            contact_name=contact.full_name,
+                            budget_euro=contact.budget_euro,
+                            city=contact.city,
+                            labels=labels,
+                        )
+                        await session.execute(
+                            text(
+                                """
+                                INSERT INTO agency_notifications (
+                                  agency_id, event_type, severity, title, detail, link_section, target_id
+                                ) VALUES (
+                                  CAST(:aid AS uuid), 'BUYER_MATCH_FOUND', 'SUCCESS', :title, :detail, 'matching', :tid
+                                )
+                                """
+                            ),
+                            {
+                                "aid": ctx.agency_id,
+                                "title": title[:200],
+                                "detail": detail[:300],
+                                "tid": contact.id,
+                            },
+                        )
             return contact
 
     async def update_contact_search_criteria(
@@ -763,7 +758,7 @@ class PostgresCrmRepository:
                 )
             ).mappings().first()
             if existing is None:
-                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+                raise PermissionError("Contact introuvable ou hors périmètre agence.")
             raw_role = str(existing["contact_type"])
             legacy_roles = {"Acquéreur": ContactRole.BUYER, "Vendeur": ContactRole.SELLER, "Partenaire": ContactRole.PARTNER}
             try:
@@ -809,7 +804,7 @@ class PostgresCrmRepository:
                 )
             ).mappings().first()
             if row is None:
-                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+                raise PermissionError("Contact introuvable ou hors périmètre agence.")
             await write_audit_log(
                 session,
                 agency_id=ctx.agency_id,

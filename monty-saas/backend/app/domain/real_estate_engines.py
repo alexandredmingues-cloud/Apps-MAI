@@ -492,6 +492,71 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
     )
 
 
+BUYER_MATCH_THRESHOLD = 65
+
+
+def buyer_match_input_from_criteria(
+    *,
+    budget_euro: int,
+    search_criteria: dict | None,
+    city: str = "",
+) -> BuyerMatchInput | None:
+    """Entrée de matching d'un acquéreur, ou `None` si aucun budget n'est exploitable.
+
+    Unique mapping critères JSON -> moteur, partagé par le parcours mémoire et PostgreSQL.
+    """
+    criteria = search_criteria or {}
+    budget_max = int(criteria.get("max_budget_euro") or budget_euro or 0)
+    if budget_max <= 0:
+        return None
+    max_surface = criteria.get("max_surface_m2")
+    return BuyerMatchInput(
+        budget_max=budget_max,
+        sectors=list(criteria.get("sectors") or ([city] if city else [])),
+        property_type=(criteria.get("property_types") or [""])[0],
+        min_surface=float(criteria.get("min_surface_m2") or 0),
+        min_rooms=int(criteria.get("min_rooms") or 0),
+        essential_criteria=list(criteria.get("essential_criteria") or []),
+        max_surface=float(max_surface) if max_surface is not None else None,
+        max_rooms=criteria.get("max_rooms"),
+        property_types=criteria.get("property_types"),
+        budget_min=int(criteria.get("min_budget_euro") or 0),
+        min_bedrooms=int(criteria.get("min_bedrooms") or 0),
+        max_bedrooms=criteria.get("max_bedrooms"),
+    )
+
+
+def matched_property_labels(
+    buyer: BuyerMatchInput,
+    candidates: list[tuple[str, PropertyMatchInput]],
+    *,
+    threshold: int = BUYER_MATCH_THRESHOLD,
+) -> list[str]:
+    """Libellés « titre (score%) » des biens dont la compatibilité atteint le seuil."""
+    labels: list[str] = []
+    for title, prop in candidates:
+        result = compute_compatibility(prop, buyer)
+        if result.score >= threshold:
+            labels.append(f"{title} ({result.score}%)")
+    return labels
+
+
+def buyer_match_notification_message(
+    *,
+    contact_name: str,
+    budget_euro: int,
+    city: str,
+    labels: list[str],
+) -> tuple[str, str]:
+    """Titre et détail de la notification `BUYER_MATCH_FOUND` (format unique)."""
+    title = f"Acquéreur compatible : {contact_name}"
+    detail = (
+        f"Budget {budget_euro:,} € ({city or 'multi-secteurs'}) • "
+        f"Biens compatibles : {', '.join(labels[:3])}."
+    ).replace(",", " ")
+    return title, detail
+
+
 # ---------------------------------------------------------------------------
 # 5. Estimation DVF Pondérée & Délai de Vente (portés depuis DvfValuationService & SaleTimelineEngine)
 # ---------------------------------------------------------------------------

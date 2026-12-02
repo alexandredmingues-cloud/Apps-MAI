@@ -351,7 +351,8 @@ class CrmService:
     def _get_scoped_contact(self, ctx: TenantContext, contact_id: str) -> CrmContact:
         contact = self._contacts.get(contact_id)
         if contact is None:
-            raise ValueError("Contact introuvable.")
+            # Même contrat que PostgreSQL : inconnu ou hors agence => 403, sans révéler l'existence.
+            raise PermissionError("Contact introuvable ou hors périmètre agence.")
         ctx.assert_same_agency(contact.agency_id)
         return contact
 
