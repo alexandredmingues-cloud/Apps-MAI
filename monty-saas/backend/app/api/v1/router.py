@@ -566,9 +566,27 @@ def _verify_firebase_token_via_google(
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
 
-    exp_raw = claims.get("exp")
-    if exp_raw is not None and int(exp_raw) < int(time.time()):
+    # Google tokeninfo doit fournir les deux dates JWT. Ne pas traiter une
+    # absence de claim comme une session valide : cela affaiblirait l'expiration.
+    def _numeric_date(name: str) -> int:
+        value = claims.get(name)
+        if isinstance(value, bool) or not (
+            isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
+        ):
+            raise ValueError(f"Claim Firebase {name} absent ou invalide.")
+        return int(value)
+
+    now = int(time.time())
+    issued_at = _numeric_date("iat")
+    expires_at = _numeric_date("exp")
+    if issued_at <= 0 or expires_at <= issued_at:
+        raise ValueError("Dates iat/exp du jeton Firebase invalides.")
+    if issued_at > now + 60:
+        raise ValueError("Jeton Firebase émis dans le futur.")
+    if expires_at <= now:
         raise ValueError("Jeton Firebase expiré.")
+    if expires_at - issued_at > 3660:
+        raise ValueError("Durée de validité du jeton Firebase excessive.")
 
     project_id = (settings.firebase_project_id or "").strip()
     if not project_id:
