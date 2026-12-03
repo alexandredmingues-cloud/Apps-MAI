@@ -83,6 +83,7 @@ def create_access_token(
     now_fn: Callable[[], int] = lambda: int(time.time()),
     scopes: tuple[str, ...] | list[str] = (),
     rnic_pass_hash: str | None = None,
+    email: str = "",
 ) -> str:
     now = now_fn()
     header = {"alg": "HS256", "typ": "JWT"}
@@ -97,6 +98,8 @@ def create_access_token(
     }
     if rnic_pass_hash:
         payload["rnic_pass_hash"] = rnic_pass_hash
+    if email:
+        payload["email"] = email
     h_part = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     p_part = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signing_input = f"{h_part}.{p_part}".encode("ascii")
@@ -333,6 +336,7 @@ class SlidingWindowRateLimiter:
     ) -> None:
         self._clock = clock
         self._wall_clock = wall_clock
+        self._allow_redis = clock is time.monotonic
         self._redis_url = redis_url.strip()
         self._redis_client = redis_client
         self._redis_init_attempted = redis_client is not None
@@ -341,6 +345,8 @@ class SlidingWindowRateLimiter:
         self._lock = Lock()
 
     def _resolve_redis_client(self) -> object | None:
+        if not self._allow_redis:
+            return None
         if self._redis_client is not None:
             return self._redis_client
         if self._redis_init_attempted:

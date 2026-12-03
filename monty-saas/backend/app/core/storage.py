@@ -254,6 +254,52 @@ class ObjectStorageAdapter:
 
         return self._write_local(clean_key, raw_bytes)
 
+    def delete_object(self, *, object_key: str) -> None:
+        """Supprime un objet au mieux ; l'absence de l'objet n'est pas une erreur."""
+        clean_key = self.normalize_object_key(object_key)
+        backend = self.active_backend
+        if backend == "supabase":
+            bucket = self._settings.supabase_storage_bucket
+            encoded_key = urllib.parse.quote(clean_key, safe="/")
+            url = f"{self._settings.supabase_url}/storage/v1/object/{bucket}/{encoded_key}"
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "Authorization": f"Bearer {self._settings.supabase_service_role_key}",
+                    "apikey": self._settings.supabase_service_role_key,
+                },
+                method="DELETE",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=8.0):
+                    pass
+            except (urllib.error.URLError, TimeoutError, OSError):
+                pass
+            return
+        if backend == "s3":
+            url = _build_s3_presigned_url(
+                endpoint=self._settings.s3_endpoint,
+                bucket=self._settings.s3_bucket,
+                access_key=self._settings.s3_access_key,
+                secret_key=self._settings.s3_secret_key,
+                region=self._settings.s3_region,
+                object_key=clean_key,
+                method="DELETE",
+                expires_in_seconds=300,
+            )
+            try:
+                with urllib.request.urlopen(
+                    urllib.request.Request(url, method="DELETE"), timeout=8.0
+                ):
+                    pass
+            except (urllib.error.URLError, TimeoutError, OSError):
+                pass
+            return
+        try:
+            self._local_path(clean_key).unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def _write_local(self, clean_key: str, raw_bytes: bytes) -> StoredObjectInfo:
         local_target = self._local_path(clean_key)
         local_target.parent.mkdir(parents=True, exist_ok=True)

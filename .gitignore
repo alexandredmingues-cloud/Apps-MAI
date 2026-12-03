@@ -33,8 +33,18 @@ monty-saas/backend/.env
 monty-saas/frontend/.env*
 monty-saas/frontend/.next/
 monty-saas/frontend/node_modules/
+monty-saas/frontend/test-results/
+monty-saas/frontend/playwright-report/
+monty-saas/frontend/.playwright/
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 
+
+# Uploads locaux de développement (jamais versionnés)
+monty-saas/backend/storage/uploads/
+*.rdb
+
+# Cache TypeScript incrémental
+monty-saas/frontend/tsconfig.tsbuildinfo

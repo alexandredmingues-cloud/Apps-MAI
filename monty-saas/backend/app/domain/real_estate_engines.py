@@ -339,6 +339,9 @@ class BuyerMatchInput:
     search_radius_km: int = 5
     search_max_travel_minutes: int = 20
     search_transport_mode: TransportMode = TransportMode.TRAM
+    budget_min: int = 0
+    min_bedrooms: int = 0
+    max_bedrooms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +370,10 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
     else:
         score -= 25
         alerts.append(f"Dépassement budgétaire significatif (+{-diff} € au-delà de l'enveloppe).")
+
+    if buyer.budget_min > 0 and total_cost < buyer.budget_min:
+        score -= 5
+        alerts.append(f"Prix inférieur au budget minimum renseigné ({total_cost} € vs {buyer.budget_min} €).")
 
     sector_tokens = [value.strip().lower() for value in buyer.sectors if value.strip()]
     has_location_perimeter = buyer.search_mode != SearchPerimeterMode.SECTOR_LIST and (
@@ -432,9 +439,21 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
             score += 7
             reasons.append(f"{prop.rooms} pièces disponibles (conforme aux critères).")
 
+    has_bedroom_criteria = buyer.min_bedrooms > 0 or buyer.max_bedrooms is not None
+    if has_bedroom_criteria:
+        if prop.bedrooms < buyer.min_bedrooms:
+            score -= 8
+            alerts.append(f"Nombre de chambres insuffisant ({prop.bedrooms} vs {buyer.min_bedrooms} requises).")
+        elif buyer.max_bedrooms is not None and prop.bedrooms > buyer.max_bedrooms:
+            score -= 5
+            alerts.append(f"Nombre de chambres supérieur au maximum ({prop.bedrooms} vs {buyer.max_bedrooms}).")
+        else:
+            score += 6
+            reasons.append(f"{prop.bedrooms} chambres disponibles (conforme aux critères).")
+
     has_specific_criteria = bool(
         sector_tokens or has_location_perimeter or allowed_types or has_surface_criteria
-        or has_room_criteria or buyer.essential_criteria
+        or has_room_criteria or has_bedroom_criteria or buyer.essential_criteria
     )
     if not has_specific_criteria:
         score = min(score, 60)
@@ -471,6 +490,71 @@ def compute_compatibility(prop: PropertyMatchInput, buyer: BuyerMatchInput) -> C
         matched_criteria=reasons,
         incompatible_criteria=alerts,
     )
+
+
+BUYER_MATCH_THRESHOLD = 65
+
+
+def buyer_match_input_from_criteria(
+    *,
+    budget_euro: int,
+    search_criteria: dict | None,
+    city: str = "",
+) -> BuyerMatchInput | None:
+    """Entrée de matching d'un acquéreur, ou `None` si aucun budget n'est exploitable.
+
+    Unique mapping critères JSON -> moteur, partagé par le parcours mémoire et PostgreSQL.
+    """
+    criteria = search_criteria or {}
+    budget_max = int(criteria.get("max_budget_euro") or budget_euro or 0)
+    if budget_max <= 0:
+        return None
+    max_surface = criteria.get("max_surface_m2")
+    return BuyerMatchInput(
+        budget_max=budget_max,
+        sectors=list(criteria.get("sectors") or ([city] if city else [])),
+        property_type=(criteria.get("property_types") or [""])[0],
+        min_surface=float(criteria.get("min_surface_m2") or 0),
+        min_rooms=int(criteria.get("min_rooms") or 0),
+        essential_criteria=list(criteria.get("essential_criteria") or []),
+        max_surface=float(max_surface) if max_surface is not None else None,
+        max_rooms=criteria.get("max_rooms"),
+        property_types=criteria.get("property_types"),
+        budget_min=int(criteria.get("min_budget_euro") or 0),
+        min_bedrooms=int(criteria.get("min_bedrooms") or 0),
+        max_bedrooms=criteria.get("max_bedrooms"),
+    )
+
+
+def matched_property_labels(
+    buyer: BuyerMatchInput,
+    candidates: list[tuple[str, PropertyMatchInput]],
+    *,
+    threshold: int = BUYER_MATCH_THRESHOLD,
+) -> list[str]:
+    """Libellés « titre (score%) » des biens dont la compatibilité atteint le seuil."""
+    labels: list[str] = []
+    for title, prop in candidates:
+        result = compute_compatibility(prop, buyer)
+        if result.score >= threshold:
+            labels.append(f"{title} ({result.score}%)")
+    return labels
+
+
+def buyer_match_notification_message(
+    *,
+    contact_name: str,
+    budget_euro: int,
+    city: str,
+    labels: list[str],
+) -> tuple[str, str]:
+    """Titre et détail de la notification `BUYER_MATCH_FOUND` (format unique)."""
+    title = f"Acquéreur compatible : {contact_name}"
+    detail = (
+        f"Budget {budget_euro:,} € ({city or 'multi-secteurs'}) • "
+        f"Biens compatibles : {', '.join(labels[:3])}."
+    ).replace(",", " ")
+    return title, detail
 
 
 # ---------------------------------------------------------------------------

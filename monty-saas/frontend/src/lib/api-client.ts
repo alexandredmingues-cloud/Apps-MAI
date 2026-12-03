@@ -1020,6 +1020,29 @@ export const montyApi = {
       body: JSON.stringify(payload),
     }),
 
+  uploadPortalDocument: async (documentId: string, file: File) => {
+    const headers = new Headers();
+    if (inMemoryToken) headers.set("Authorization", `Bearer ${inMemoryToken}`);
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const res = await fetch(`${API_BASE}/api/v1/portal/documents/${encodeURIComponent(documentId)}/content`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => res.statusText);
+      throw new Error(`API ${res.status}: ${detail}`);
+    }
+    return (await res.json()) as { document_id: string; stored: boolean; size_bytes: number; storage_backend: string };
+  },
+
+  deletePortalDocument: (documentId: string) =>
+    requestJson<{ document_id: string; deleted: boolean }>(
+      `/api/v1/portal/documents/${encodeURIComponent(documentId)}`,
+      { method: "DELETE" }
+    ),
+
   listSellerListings: () =>
     requestJson<{ count: number; listings: SellerListingSummary[] }>("/api/v1/portal/seller-listings"),
 

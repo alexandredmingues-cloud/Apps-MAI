@@ -9,13 +9,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
 from app.api.v1.billing_router import billing_router
 from app.api.v1.crm_router import crm_router
 from app.api.v1.deps import (
+    client_ip,
+    enforce_auth_rate_limit,
     get_current_tenant,
     get_db_session_factory,
     get_settings,
@@ -242,9 +244,18 @@ class RegisterAgencyRequest(BaseModel):
 @router.post("/auth/register", response_model=SessionResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
 async def register_agency_account(
     body: RegisterAgencyRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(
+        request,
+        settings,
+        scope="register",
+        identity=client_ip(request, settings),
+        max_requests=120,
+        window_seconds=3600,
+    )
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_agency_director(
@@ -296,9 +307,18 @@ class RegisterClientRequest(BaseModel):
 )
 async def register_client_account(
     body: RegisterClientRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(
+        request,
+        settings,
+        scope="register",
+        identity=client_ip(request, settings),
+        max_requests=120,
+        window_seconds=3600,
+    )
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).register_client_account(
@@ -340,9 +360,22 @@ class LoginRequest(BaseModel):
 @router.post("/auth/login", response_model=SessionResponse, tags=["Auth"])
 async def login_account(
     body: LoginRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    ip = client_ip(request, settings)
+    enforce_auth_rate_limit(
+        request, settings, scope="login-ip", identity=ip, max_requests=120, window_seconds=300
+    )
+    enforce_auth_rate_limit(
+        request,
+        settings,
+        scope="login-account",
+        identity=f"{ip}:{body.email.strip().lower()}",
+        max_requests=20,
+        window_seconds=900,
+    )
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).login(
@@ -421,9 +454,18 @@ class ClaimInviteRequest(BaseModel):
 @router.post("/team/invites/claim", response_model=SessionResponse, tags=["Équipe & Invitations"])
 async def claim_team_invite(
     body: ClaimInviteRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
+    enforce_auth_rate_limit(
+        request,
+        settings,
+        scope="claim",
+        identity=client_ip(request, settings),
+        max_requests=120,
+        window_seconds=3600,
+    )
     try:
         if sf is not None:
             res = await PostgresAuthRepository(sf).claim_invite(
@@ -653,10 +695,19 @@ def _resolve_firebase_agency(
 @router.post("/auth/firebase-exchange", response_model=SessionResponse, tags=["Auth"])
 async def exchange_firebase_session(
     body: FirebaseExchangeRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> SessionResponse:
     """Échange un Firebase ID Token vérifié contre un JWT SaaS Monty (convergence Mobile <-> SaaS)."""
+    enforce_auth_rate_limit(
+        request,
+        settings,
+        scope="firebase",
+        identity=client_ip(request, settings),
+        max_requests=120,
+        window_seconds=3600,
+    )
     if not (settings.firebase_project_id or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -676,30 +727,76 @@ async def exchange_firebase_session(
             detail="Adresse e-mail Firebase vérifiée obligatoire.",
         )
 
+    if not uid:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Identifiant Firebase absent.")
+
     eff_role = _resolve_firebase_role(claims, body.preferred_role)
     if sf is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Base de données indisponible : vérification d'appartenance impossible.",
         )
-    memberships = await PostgresAuthRepository(sf).list_active_memberships_for_email(email)
-    try:
-        safe_agency = _resolve_firebase_agency(eff_role, body.agency_id, memberships)
-    except PermissionError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    repo = PostgresAuthRepository(sf)
+    memberships = await repo.list_active_memberships_for_email(email)
+    agency_name = "Monty Connect Mobile"
+    if memberships:
+        try:
+            safe_agency = _resolve_firebase_agency(eff_role, body.agency_id, memberships)
+        except PermissionError as exc:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        selected = next(
+            (m for m in memberships if str(m.get("agency_id")) == safe_agency),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active pour cette agence.",
+            )
+        internal_user_id = str(selected["user_id"])
+    else:
+        if eff_role not in (MontyRole.BUYER, MontyRole.SELLER):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active : rôle professionnel refusé.",
+            )
+        requested = (body.agency_id or "").strip()
+        if requested and requested != _DEFAULT_PUBLIC_AGENCY_ID:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Aucune appartenance active : agence demandée refusée.",
+            )
+        created = await repo.resolve_firebase_client(
+            firebase_uid=uid,
+            email=email,
+            display_name=display_name,
+            role=eff_role,
+            country_code=CountryCode.FR,
+        )
+        if created is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Un compte existe déjà pour cet e-mail : connectez-vous avec votre mot de passe.",
+            )
+        internal_user_id = str(created["user_id"])
+        safe_agency = str(created["agency_id"])
+        agency_name = str(created.get("agency_name") or agency_name)
+        eff_role = MontyRole(str(created.get("role") or eff_role.value))
+
     token = create_access_token(
-        subject_user_id=f"fb:{uid}",
+        subject_user_id=internal_user_id,
         agency_id=safe_agency,
         role=eff_role.value,
         secret=settings.effective_jwt_secret,
         ttl_seconds=settings.jwt_ttl_minutes * 60,
+        email=email,
     )
     perms = sorted(p.value for p in ROLE_PERMISSIONS[eff_role])
     return SessionResponse(
         access_token=token,
-        user_id=f"fb:{uid}",
+        user_id=internal_user_id,
         agency_id=safe_agency,
-        agency_name="Monty Connect Mobile",
+        agency_name=agency_name,
         display_name=display_name,
         email=email,
         role=eff_role,
@@ -788,6 +885,7 @@ class MatchingRequest(BaseModel):
     latitude: float = 43.6108
     longitude: float = 3.8767
     buyer_budget_max: int = Field(ge=10_000, le=50_000_000)
+    buyer_budget_min: int = Field(default=0, ge=0, le=50_000_000)
     buyer_sectors: list[str] = Field(default_factory=list)
     buyer_property_type: str = ""
     buyer_property_types: list[str] = Field(default_factory=list)
@@ -795,6 +893,8 @@ class MatchingRequest(BaseModel):
     buyer_max_surface: float | None = Field(default=None, ge=0, le=5000)
     buyer_min_rooms: int = Field(default=0, ge=0, le=30)
     buyer_max_rooms: int | None = Field(default=None, ge=0, le=30)
+    buyer_min_bedrooms: int = Field(default=0, ge=0, le=30)
+    buyer_max_bedrooms: int | None = Field(default=None, ge=0, le=30)
     buyer_essential_criteria: list[str] = Field(default_factory=list)
     search_mode: SearchPerimeterMode = SearchPerimeterMode.SECTOR_LIST
     search_center_lat: float = 0.0
@@ -810,6 +910,10 @@ class MatchingRequest(BaseModel):
             raise ValueError("Le nombre de pièces maximum doit être supérieur ou égal au minimum.")
         if self.buyer_max_surface is not None and self.buyer_max_surface < self.buyer_min_surface:
             raise ValueError("La surface maximum doit être supérieure ou égale au minimum.")
+        if self.buyer_max_bedrooms is not None and self.buyer_max_bedrooms < self.buyer_min_bedrooms:
+            raise ValueError("Le nombre de chambres maximum doit être supérieur ou égal au minimum.")
+        if self.buyer_budget_min and self.buyer_budget_min > self.buyer_budget_max:
+            raise ValueError("Le budget minimum doit être inférieur ou égal au budget maximum.")
         return self
 
 
@@ -846,6 +950,9 @@ async def calculate_matching(
             max_surface=body.buyer_max_surface,
             max_rooms=body.buyer_max_rooms,
             property_types=body.buyer_property_types,
+            budget_min=body.buyer_budget_min,
+            min_bedrooms=body.buyer_min_bedrooms,
+            max_bedrooms=body.buyer_max_bedrooms,
             search_mode=body.search_mode,
             search_center_lat=body.search_center_lat,
             search_center_lon=body.search_center_lon,

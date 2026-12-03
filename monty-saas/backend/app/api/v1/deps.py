@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, load_settings
 from app.core.rbac import MontyRole, Permission, TenantContext
@@ -29,6 +29,45 @@ def get_db_session_factory(settings: Settings = Depends(get_settings)):
     return factory
 
 
+def client_ip(request: Request, settings: Settings) -> str:
+    """IP cliente fiable : les en-têtes proxy ne sont lus que si le déploiement le déclare."""
+    if settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            first = forwarded.split(",", 1)[0].strip()
+            if first:
+                return first
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_auth_rate_limit(
+    request: Request,
+    settings: Settings,
+    *,
+    scope: str,
+    identity: str,
+    max_requests: int,
+    window_seconds: int,
+) -> None:
+    """Limite les tentatives d'authentification par IP et, pour le login, par compte."""
+    if not settings.auth_rate_limit_enabled:
+        return
+    decision = _rate_limiter.check_and_consume(
+        f"auth:{scope}:{identity}",
+        max_requests=max_requests,
+        window_seconds=window_seconds,
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de tentatives. Réessayez dans quelques minutes.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+
+
 def use_postgres_tenant_store(sf: object, agency_id: str) -> bool:
     """Choisit PostgreSQL ou, hors production uniquement, le store mémoire.
 
@@ -49,9 +88,45 @@ def use_postgres_tenant_store(sf: object, agency_id: str) -> bool:
     return False
 
 
-def get_current_tenant(
+async def _revalidate_session(ctx: TenantContext, sf, settings: Settings) -> bool:
+    """Vérifie que le compte et le rôle du JWT sont toujours valides en base.
+
+    Les jetons `fb:` (Firebase mobile) sont revalidés via l'e-mail vérifié porté par le JWT :
+    une appartenance supprimée ou un rôle changé invalide la session. Les identifiants
+    non UUID de développement ne sont acceptés que hors production.
+    """
+    if sf is None:
+        return True
+    if ctx.user_id.startswith("fb:"):
+        if not ctx.email:
+            return False
+        from app.db.postgres_repositories import PostgresAuthRepository
+
+        return await PostgresAuthRepository(sf).validate_firebase_session(
+            email=ctx.email,
+            agency_id=ctx.agency_id,
+            role=ctx.role.value,
+        )
+    try:
+        uuid.UUID(ctx.user_id)
+        uuid.UUID(ctx.agency_id)
+    except (TypeError, ValueError):
+        if settings.is_production:
+            return False
+        return True
+    from app.db.postgres_repositories import PostgresAuthRepository
+
+    return await PostgresAuthRepository(sf).validate_session(
+        user_id=ctx.user_id,
+        agency_id=ctx.agency_id,
+        role=ctx.role.value,
+    )
+
+
+async def get_current_tenant(
     authorization: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
 ) -> TenantContext:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
@@ -66,12 +141,26 @@ def get_current_tenant(
             user_id=str(payload["sub"]),
             agency_id=str(payload["aid"]),
             role=role,
+            email=str(payload.get("email") or ""),
         )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Session invalide ou expirée : {exc}",
         ) from exc
+
+    try:
+        still_valid = await _revalidate_session(ctx, sf, settings)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Vérification de session temporairement indisponible.",
+        ) from exc
+    if not still_valid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session révoquée ou rôle modifié : reconnectez-vous.",
+        )
 
     rl = _rate_limiter.check_and_consume(f"api:{ctx.agency_id}:{ctx.user_id}", max_requests=120, window_seconds=60)
     if not rl.allowed:
@@ -82,9 +171,10 @@ def get_current_tenant(
     return ctx
 
 
-def get_optional_tenant(
+async def get_optional_tenant(
     authorization: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
 ) -> TenantContext | None:
     """Retourne le tenant si un jeton Bearer valide est fourni, sinon None (routes publiques)."""
     if not authorization or not authorization.startswith("Bearer "):
@@ -92,11 +182,15 @@ def get_optional_tenant(
     token = authorization.removeprefix("Bearer ").strip()
     try:
         payload = decode_access_token(token, settings.effective_jwt_secret)
-        return TenantContext(
+        ctx = TenantContext(
             user_id=str(payload["sub"]),
             agency_id=str(payload["aid"]),
             role=MontyRole(payload["role"]),
+            email=str(payload.get("email") or ""),
         )
+        if not await _revalidate_session(ctx, sf, settings):
+            return None
+        return ctx
     except Exception:
         return None
 

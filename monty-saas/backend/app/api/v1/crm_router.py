@@ -25,6 +25,12 @@ from app.domain.csv_import_export import (
     import_contacts_from_csv,
 )
 from app.domain.interconnections_service import interconnections_service
+from app.domain.real_estate_engines import (
+    PropertyMatchInput,
+    buyer_match_input_from_criteria,
+    buyer_match_notification_message,
+    matched_property_labels,
+)
 from app.domain.portfolio_and_leads_service import (
     LeadStatus,
     PortfolioAndLeadsService,
@@ -91,6 +97,60 @@ def _contact_dto(c) -> dict:
     }
 
 
+def _emit_buyer_match_notification(ctx: TenantContext, contact) -> None:
+    """Émet `BUYER_MATCH_FOUND` si un bien du parc correspond (parcours mémoire).
+
+    Le parcours PostgreSQL fait le même travail dans `PostgresCrmRepository.create_contact`,
+    via les mêmes helpers de domaine (`buyer_match_input_from_criteria`,
+    `matched_property_labels`, `buyer_match_notification_message`).
+    """
+    buyer = buyer_match_input_from_criteria(
+        budget_euro=contact.budget_euro,
+        search_criteria=contact.search_criteria,
+        city=contact.city,
+    )
+    if buyer is None:
+        return
+    from app.api.v1.portfolio_router import _portfolio_service
+
+    labels = matched_property_labels(
+        buyer,
+        [
+            (
+                p.title,
+                PropertyMatchInput(
+                    price=p.price,
+                    estimated_works=0,
+                    sector=p.sector,
+                    property_type=p.property_type,
+                    surface=p.surface,
+                    bedrooms=p.bedrooms,
+                    rooms=p.rooms,
+                    dpe=p.dpe,
+                ),
+            )
+            for p in _portfolio_service.list_properties(ctx)
+        ],
+    )
+    if not labels:
+        return
+    title, detail = buyer_match_notification_message(
+        contact_name=contact.full_name,
+        budget_euro=contact.budget_euro,
+        city=contact.city,
+        labels=labels,
+    )
+    interconnections_service.emit_notification(
+        agency_id=ctx.agency_id,
+        event_type="BUYER_MATCH_FOUND",
+        severity="SUCCESS",
+        title=title,
+        detail=detail,
+        link_section="matching",
+        target_id=contact.id,
+    )
+
+
 @crm_router.get("/contacts")
 async def list_crm_contacts(
     role: ContactRole | None = None,
@@ -154,54 +214,9 @@ async def create_crm_contact(
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
-            if c.role == ContactRole.BUYER and c.search_criteria:
-                from app.api.v1.portfolio_router import _portfolio_service
-                from app.domain.real_estate_engines import (
-                    BuyerMatchInput,
-                    PropertyMatchInput,
-                    compute_compatibility,
-                )
-
-                criteria = c.search_criteria
-                budget_max = int(criteria.get("max_budget_euro") or c.budget_euro)
-                matched_props: list[str] = []
-                if budget_max > 0:
-                    for p in _portfolio_service.list_properties(ctx):
-                        res = compute_compatibility(
-                            PropertyMatchInput(
-                                price=p.price,
-                                estimated_works=0,
-                                sector=p.sector,
-                                property_type=p.property_type,
-                                surface=p.surface,
-                                bedrooms=p.bedrooms,
-                                rooms=p.rooms,
-                                dpe=p.dpe,
-                            ),
-                            BuyerMatchInput(
-                                budget_max=budget_max,
-                                sectors=criteria.get("sectors") or ([c.city] if c.city else []),
-                                property_type=(criteria.get("property_types") or [""])[0],
-                                min_surface=float(criteria.get("min_surface_m2") or 0),
-                                min_rooms=int(criteria.get("min_rooms") or 0),
-                                essential_criteria=[],
-                                max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
-                                max_rooms=criteria.get("max_rooms"),
-                                property_types=criteria.get("property_types"),
-                            ),
-                        )
-                        if res.score >= 65:
-                            matched_props.append(f"{p.title} ({res.score}%)")
-                if matched_props:
-                    interconnections_service.emit_notification(
-                        agency_id=ctx.agency_id,
-                        event_type="BUYER_MATCH_FOUND",
-                        severity="SUCCESS",
-                        title=f"Acquéreur compatible : {c.full_name}",
-                        detail=f"Budget {c.budget_euro:,} € • Biens compatibles : {', '.join(matched_props[:3])}.".replace(",", " "),
-                        link_section="matching",
-                        target_id=c.id,
-                    )
+            _emit_buyer_match_notification(ctx, c)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return _contact_dto(c)
@@ -266,7 +281,9 @@ async def add_private_note(
             note = await PostgresCrmRepository(sf).add_private_note(ctx, contact_id=contact_id, content=body.content)
         else:
             note = _crm.add_private_note(ctx, contact_id=contact_id, content=body.content)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return note.__dict__
 
@@ -290,7 +307,9 @@ async def add_exchange(
             )
         else:
             ex = _crm.log_exchange(ctx, contact_id=contact_id, channel=body.channel, summary=body.summary)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return ex.__dict__
 
@@ -318,7 +337,9 @@ async def complete_followup(
             task = await PostgresCrmRepository(sf).complete_task(ctx, task_id)
         else:
             task = _crm.complete_task(ctx, task_id)
-    except (ValueError, PermissionError) as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return task.__dict__
 

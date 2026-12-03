@@ -26,7 +26,14 @@ from app.domain.marketplace_service import (  # noqa: E402
     PublisherType,
     generate_listing_copy,
 )
-from app.domain.real_estate_engines import SearchPerimeterMode, TransportMode  # noqa: E402
+from app.domain.real_estate_engines import (  # noqa: E402
+    PropertyMatchInput,
+    SearchPerimeterMode,
+    TransportMode,
+    buyer_match_input_from_criteria,
+    buyer_match_notification_message,
+    matched_property_labels,
+)
 
 
 class Phase2CrmAndRgpdTests(unittest.TestCase):
@@ -78,12 +85,23 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "sectors": ["Montpellier", "Croix d'Argent", "Montpellier"],
                 "property_types": ["APPARTEMENT", "MAISON"],
                 "min_rooms": 3,
+                "max_rooms": 5,
+                "min_bedrooms": 2,
+                "max_bedrooms": 4,
                 "min_surface_m2": 65.5,
+                "max_surface_m2": 120,
+                "min_budget_euro": 250000,
                 "max_budget_euro": 350000,
+                "essential_criteria": ["Terrasse", "Parking", "Terrasse"],
+                "secondary_criteria": ["Calme", "Ascenseur"],
             },
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.search_criteria["min_bedrooms"], 2)
+        self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse", "Parking"])
+        self.assertEqual(contact.search_criteria["secondary_criteria"], ["Calme", "Ascenseur"])
+        self.assertEqual(contact.search_criteria["min_budget_euro"], 250000)
         self.assertEqual(contact.budget_euro, 350000)
         exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
         self.assertEqual(exported["data"]["search_criteria"], contact.search_criteria)
@@ -100,10 +118,14 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "surface_m2": 82.5,
                 "asking_price_euro": 289000,
                 "property_address": "Avenue de Toulouse",
+                "mandate_status": "exclusif",
+                "property_condition": "Rénové en 2024",
             },
         )
         self.assertEqual(contact.search_criteria["sector"], "Croix d'Argent")
         self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
+        self.assertEqual(contact.search_criteria["mandate_status"], "EXCLUSIF")
+        self.assertEqual(contact.search_criteria["property_condition"], "Rénové en 2024")
 
     def test_contact_search_criteria_can_be_updated_and_remain_tenant_scoped(self) -> None:
         previous_last_contact = self.contact.last_contact_at
@@ -115,12 +137,19 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 "property_types": ["APPARTEMENT"],
                 "min_rooms": 3,
                 "max_rooms": 4,
+                "min_bedrooms": 2,
+                "max_bedrooms": 3,
                 "min_surface_m2": 65,
+                "min_budget_euro": 240000,
                 "max_budget_euro": 320000,
+                "essential_criteria": ["Terrasse"],
+                "secondary_criteria": ["Parking"],
             },
         )
         self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
         self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.search_criteria["min_bedrooms"], 2)
+        self.assertEqual(contact.search_criteria["essential_criteria"], ["Terrasse"])
         self.assertEqual(contact.budget_euro, 320000)
         self.assertEqual(contact.last_contact_at, previous_last_contact)
         self.assertEqual(
@@ -177,6 +206,34 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
                 role=ContactRole.SELLER,
                 search_criteria={"property_type": "BATEAU"},
             )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Mandat invalide",
+                role=ContactRole.SELLER,
+                search_criteria={"mandate_status": "VERBAL"},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Chambres incohérentes",
+                role=ContactRole.BUYER,
+                search_criteria={"min_bedrooms": 4, "max_bedrooms": 2},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères indispensables invalides",
+                role=ContactRole.BUYER,
+                search_criteria={"essential_criteria": "Terrasse"},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Chambres hors limites",
+                role=ContactRole.BUYER,
+                search_criteria={"min_bedrooms": 31},
+            )
 
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
@@ -215,6 +272,10 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         self.assertNotIn("Note confidentielle", serialized)
         self.assertNotIn("monter de 10", serialized)
         self.assertEqual(len(rgpd_dump["exchanges"]), 1)
+
+    def test_unknown_followup_task_is_not_found_or_forbidden(self) -> None:
+        with self.assertRaises(PermissionError):
+            self.crm.complete_task(self.director, "tsk-inconnue")
 
     def test_automatic_followups_and_rgpd_purge(self) -> None:
         expired_contact = self.crm.create_contact(
@@ -388,6 +449,79 @@ class Phase2MarketplaceAndMobilityTests(unittest.TestCase):
         self.assertNotIn("06 12 34 56 78", created.title)
         self.assertEqual(created.sale_timeline.status, "READY")
         self.assertGreater(created.sale_timeline.likely_days, 0)
+
+
+class BuyerMatchNotificationHelpersTests(unittest.TestCase):
+    """P0-1 : le mapping critères -> matching -> notification est unique (mémoire et PostgreSQL)."""
+
+    def test_criteria_drive_the_matching_input(self) -> None:
+        buyer = buyer_match_input_from_criteria(
+            budget_euro=350000,
+            search_criteria={
+                "sectors": ["Port Marianne"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "min_bedrooms": 2,
+                "min_budget_euro": 250000,
+                "max_budget_euro": 375000,
+                "essential_criteria": ["Terrasse"],
+            },
+            city="Montpellier",
+        )
+        self.assertIsNotNone(buyer)
+        self.assertEqual(buyer.budget_max, 375000)
+        self.assertEqual(buyer.budget_min, 250000)
+        self.assertEqual(buyer.sectors, ["Port Marianne"])
+        self.assertEqual(buyer.property_type, "APPARTEMENT")
+        self.assertEqual(buyer.min_bedrooms, 2)
+        self.assertEqual(buyer.essential_criteria, ["Terrasse"])
+
+    def test_city_is_used_when_no_sector_is_given(self) -> None:
+        buyer = buyer_match_input_from_criteria(budget_euro=200000, search_criteria=None, city="Lyon")
+        self.assertEqual(buyer.sectors, ["Lyon"])
+
+    def test_buyer_without_budget_has_no_matching_input(self) -> None:
+        self.assertIsNone(
+            buyer_match_input_from_criteria(budget_euro=0, search_criteria={}, city="Lyon")
+        )
+
+    def test_only_properties_above_the_threshold_are_labelled(self) -> None:
+        buyer = buyer_match_input_from_criteria(
+            budget_euro=350000,
+            search_criteria={
+                "sectors": ["Port Marianne"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "min_bedrooms": 2,
+            },
+            city="Montpellier",
+        )
+        compatible = PropertyMatchInput(
+            price=320000, estimated_works=0, sector="Port Marianne",
+            property_type="Appartement", surface=72, bedrooms=3, rooms=4, dpe="C",
+        )
+        out_of_budget = PropertyMatchInput(
+            price=900000, estimated_works=0, sector="Paris 16e",
+            property_type="Maison", surface=40, bedrooms=1, rooms=1, dpe="G",
+        )
+        labels = matched_property_labels(
+            buyer,
+            [("T3 compatible", compatible), ("Maison hors budget", out_of_budget)],
+        )
+        self.assertEqual(len(labels), 1)
+        self.assertTrue(labels[0].startswith("T3 compatible ("))
+
+    def test_notification_message_is_stable(self) -> None:
+        title, detail = buyer_match_notification_message(
+            contact_name="Jean Dupont",
+            budget_euro=350000,
+            city="Montpellier",
+            labels=["T3 compatible (88%)"],
+        )
+        self.assertEqual(title, "Acquéreur compatible : Jean Dupont")
+        self.assertIn("350 000 €", detail)
+        self.assertIn("(Montpellier)", detail)
+        self.assertIn("T3 compatible (88%)", detail)
 
 
 if __name__ == "__main__":

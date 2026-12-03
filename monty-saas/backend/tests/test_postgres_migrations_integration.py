@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0031_signed_rls_policy_residuals"
+HEAD_REVISION = "0036_global_no_runtime_delete"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -466,7 +466,7 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
         self.assertEqual(len(rows), 1)
 
     def test_public_lead_requires_explicit_consent(self) -> None:
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._execute(
                 "SELECT lead_id FROM monty_submit_public_lead("
                 "NULL, 'BUYER_CONCIERGE', 'FR', 'Sans Consentement', 'no@test.fr', '', 'Lyon',"
@@ -942,7 +942,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"c": INVITE_DIRECTOR_CODE, "p": "hash", "n": "Nouveau", "e": "nouveau.dir@test.fr"},
             commit=True,
         )
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -959,7 +959,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             {"a": AGENCY_A, "h": _code_hash("INV-EXPIRE"), "ua": USER_A},
             as_super_admin=True,
         )
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -967,7 +967,7 @@ class InviteCodeConfidentialityTests(RlsHarness):
             )
 
     def test_claim_rejects_the_hash_as_a_code(self) -> None:
-        with self.assertRaises(psycopg.errors.RaiseException):
+        with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._run_as(
                 APP_ROLE,
                 "SELECT * FROM monty_auth_claim_invite(%(c)s, %(p)s, %(n)s, %(e)s)",
@@ -1571,6 +1571,95 @@ class AuthenticatedClaimTests(RlsHarness):
         self.assertIn("/api/v1/team/invites/claim-authenticated", paths)
 
 
+class SessionRevalidationTests(RlsHarness):
+    """Un JWT encore signé ne doit pas survivre à une désactivation ou un changement de rôle."""
+
+    def _validate(self, *, role: str = "DIRECTOR") -> bool:
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        async def scenario() -> bool:
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.validate_session(user_id=USER_A, agency_id=AGENCY_A, role=role)
+
+        return _run_async(scenario())
+
+    def test_active_director_session_is_valid(self) -> None:
+        self.assertTrue(self._validate())
+
+    def test_deactivated_account_session_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE users SET is_active = false WHERE id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate())
+
+    def test_escalated_role_session_is_rejected(self) -> None:
+        self.assertFalse(self._validate(role="SUPER_ADMIN"))
+
+    def test_downgraded_role_session_is_accepted(self) -> None:
+        self.assertTrue(self._validate(role="AGENT"))
+
+    def test_removed_membership_session_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate())
+
+    def _validate_firebase(
+        self,
+        *,
+        role: str = "DIRECTOR",
+        email: str = "directeur.a@test.fr",
+        agency_id: str = AGENCY_A,
+    ) -> bool:
+        from app.db.postgres_repositories import PostgresAuthRepository
+        from app.db.session import get_session_factory
+
+        async def scenario() -> bool:
+            repo = PostgresAuthRepository(get_session_factory(_async_dsn()))
+            return await repo.validate_firebase_session(
+                email=email, agency_id=agency_id, role=role
+            )
+
+        return _run_async(scenario())
+
+    def test_active_firebase_membership_is_valid(self) -> None:
+        self.assertTrue(self._validate_firebase())
+
+    def test_firebase_escalated_role_is_rejected(self) -> None:
+        self.assertFalse(self._validate_firebase(role="SUPER_ADMIN"))
+
+    def test_firebase_downgraded_role_is_accepted(self) -> None:
+        self.assertTrue(self._validate_firebase(role="AGENT"))
+
+    def test_firebase_deactivated_account_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE users SET is_active = false WHERE id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate_firebase())
+
+    def test_firebase_removed_membership_is_rejected(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE user_id = %(u)s",
+            {"u": USER_A},
+            as_super_admin=True,
+        )
+        self.assertFalse(self._validate_firebase())
+
+    def test_firebase_public_buyer_without_membership_is_valid(self) -> None:
+        self.assertTrue(
+            self._validate_firebase(
+                role="BUYER", email="public@test.fr", agency_id="agency-france-reseau"
+            )
+        )
+
+
 class ClaimEmailRequiredTests(RlsHarness):
     """[P0-2] `p_email` est obligatoire de bout en bout."""
 
@@ -1714,6 +1803,208 @@ class ServiceRoleIsolationTests(RlsHarness):
             "WHERE p.proname LIKE 'monty_auth%%'"
         )
         self.assertEqual([row[0] for row in owners], [AUTH_ROLE])
+
+
+class FirebaseClientIdentityTests(RlsHarness):
+    """[P0] Un client Firebase reçoit un UUID interne utilisable par la RLS."""
+
+    def test_new_client_gets_real_user_and_agency_ids(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, %(name)s, 'BUYER', 'FR')",
+            {"uid": "firebase-new-client", "email": "nouveau.firebase@test.fr", "name": "Nouveau"},
+            commit=True,
+        )
+        self.assertEqual(len(rows), 1)
+        user_id, agency_id, agency_name, role = rows[0]
+        self.assertEqual(role, "BUYER")
+        self.assertEqual(agency_name, "Agence A")
+        uuid.UUID(str(user_id))
+        uuid.UUID(str(agency_id))
+        stored = self._fetchall(
+            "SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": str(user_id)}
+        )
+        self.assertEqual(stored, [("firebase-new-client",)])
+
+    def test_existing_email_is_never_linked_to_a_new_firebase_uid(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'X', 'BUYER', 'FR')",
+            {"uid": "attacker-firebase", "email": "directeur.a@test.fr"},
+        )
+        self.assertEqual(rows, [])
+        stored = self._fetchall("SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": USER_A})
+        self.assertEqual(stored, [(None,)])
+
+    def test_pro_role_is_refused_by_the_client_rpc(self) -> None:
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'X', 'DIRECTOR', 'FR')",
+                {"uid": "firebase-pro", "email": "pro.firebase@test.fr"},
+            )
+
+    def test_created_identity_can_open_a_signed_rls_context(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_resolve_client(%(uid)s, %(email)s, 'Client', 'SELLER', 'FR')",
+            {"uid": "firebase-rls", "email": "rls.firebase@test.fr"},
+            commit=True,
+        )
+        user_id, agency_id = str(rows[0][0]), str(rows[0][1])
+        context, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_current_user_id(), monty_current_agency_id()",
+            agency=agency_id,
+            user=user_id,
+            role="SELLER",
+        )
+        self.assertEqual(str(context[0][0]), user_id)
+        self.assertEqual(str(context[0][1]), agency_id)
+
+
+class FirebaseRpcTrustTests(RlsHarness):
+    """[P0] L'échange Firebase ne rattache jamais un compte depuis un booléen appelant."""
+
+    def test_exchange_rpc_does_not_link_by_email_even_when_flag_is_true(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_exchange(%(uid)s, %(email)s, true, %(a)s)",
+            {"uid": "attacker-uid", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rows, [])
+        stored = self._fetchall(
+            "SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": USER_A}
+        )
+        self.assertEqual(stored, [(None,)])
+
+    def test_app_role_cannot_execute_the_service_linking_rpc(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                "SELECT * FROM monty_service_link_firebase_identity(%(uid)s, %(email)s, %(a)s)",
+                {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+                agency=AGENCY_A,
+                user=USER_A,
+                role="DIRECTOR",
+            )
+
+    def test_service_can_link_then_app_exchange_resolves_the_membership(self) -> None:
+        linked, _ = self._run_as(
+            SERVICE_ROLE,
+            "SELECT * FROM monty_service_link_firebase_identity(%(uid)s, %(email)s, %(a)s)",
+            {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            commit=True,
+        )
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(str(linked[0][0]), USER_A)
+        exchanged, _ = self._run_as(
+            APP_ROLE,
+            "SELECT * FROM monty_auth_firebase_exchange(%(uid)s, %(email)s, false, %(a)s)",
+            {"uid": "uid-a", "email": "directeur.a@test.fr", "a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(len(exchanged), 1)
+        self.assertEqual(str(exchanged[0][0]), USER_A)
+        self.assertEqual(str(exchanged[0][1]), AGENCY_A)
+
+
+class GlobalTableDeleteHardeningTests(RlsHarness):
+    """[P1] Les tables globales sans RLS ne sont pas supprimables par le runtime."""
+
+    TABLES = (
+        "agent_governance_state",
+        "country_jurisdiction_packs",
+        "dvf_mutations_cache",
+        "mobile_app_releases",
+        "monty_ai_engine_configs",
+        "whatsapp_consent_events",
+    )
+
+    def test_runtime_role_cannot_delete_global_rows(self) -> None:
+        for table in self.TABLES:
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege, msg=table):
+                self._run_as(APP_ROLE, f"DELETE FROM {table} WHERE false")
+
+    def test_service_role_keeps_delete_on_global_rows(self) -> None:
+        for table in self.TABLES:
+            rows, rowcount = self._run_as(SERVICE_ROLE, f"DELETE FROM {table} WHERE false")
+            self.assertEqual(rowcount, 0, table)
+
+
+class UsersTableHardeningTests(RlsHarness):
+    """[P0] `users` ne doit plus être lisible/modifiable en masse par le rôle runtime."""
+
+    def test_director_sees_only_users_of_its_own_agency(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT email FROM users ORDER BY email",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        emails = {row[0] for row in rows}
+        self.assertEqual(
+            emails,
+            {
+                "directeur.a@test.fr",
+                "admin.a@test.fr",
+                "agent.a@test.fr",
+                "acheteur1.a@test.fr",
+                "acheteur2.a@test.fr",
+            },
+        )
+        self.assertNotIn("agent.b@test.fr", emails)
+
+    def test_agent_and_buyer_see_only_themselves(self) -> None:
+        for role, user, expected in (
+            ("AGENT", USER_AGENT, "agent.a@test.fr"),
+            ("BUYER", USER_BUYER, "acheteur1.a@test.fr"),
+        ):
+            rows, _ = self._run_as(
+                APP_ROLE, "SELECT email FROM users", agency=AGENCY_A, user=user, role=role
+            )
+            self.assertEqual([row[0] for row in rows], [expected], role)
+
+    def test_without_signed_context_users_are_invisible(self) -> None:
+        self.assertEqual(self._count_as("users", agency="", role=""), 0)
+
+    def test_service_role_still_reads_every_user(self) -> None:
+        rows, _ = self._run_as(SERVICE_ROLE, "SELECT count(*) FROM users")
+        self.assertEqual(int(rows[0][0]), 6)
+
+    def test_runtime_role_cannot_write_users_directly(self) -> None:
+        for sql in (
+            "INSERT INTO users (email, password_hash, display_name) VALUES ('x@test.fr', 'hash', 'X')",
+            "UPDATE users SET display_name = 'compromis'",
+            "DELETE FROM users",
+        ):
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege, msg=sql):
+                self._run_as(
+                    APP_ROLE,
+                    sql,
+                    agency=AGENCY_A,
+                    user=USER_A,
+                    role="DIRECTOR",
+                )
+
+    def test_email_existence_rpc_is_the_only_registration_lookup(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT monty_auth_email_exists(%(known)s), monty_auth_email_exists(%(unknown)s)",
+            {"known": "directeur.a@test.fr", "unknown": "inconnu@test.fr"},
+        )
+        self.assertEqual(rows, [(True, False)])
+
+    def test_login_timestamp_is_updated_through_the_auth_rpc(self) -> None:
+        self._run_as(APP_ROLE, "SELECT monty_auth_mark_login(%(u)s)", {"u": USER_A}, commit=True)
+        rows = self._fetchall("SELECT last_login_at IS NOT NULL FROM users WHERE id = %(u)s", {"u": USER_A})
+        self.assertEqual(rows, [(True,)])
 
 
 class AuthFunctionsOwnershipTests(RlsHarness):
@@ -2244,10 +2535,19 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", AGENCY_A)
         self.assertEqual(response.status_code, 403, response.text)
 
-    def test_client_without_membership_is_confined_to_public_agency(self) -> None:
+    def test_client_without_membership_gets_a_real_uuid_identity(self) -> None:
         response = self._exchange(self._claims("inconnu@test.fr"), "BUYER", "agency-france-reseau")
         self.assertEqual(response.status_code, 200, response.text)
-        self._assert_token_matches(response, role="BUYER", agency="agency-france-reseau")
+        body = response.json()
+        self.assertEqual(body["role"], "BUYER")
+        self.assertNotEqual(body["agency_id"], "agency-france-reseau")
+        uuid.UUID(body["agency_id"])
+        uuid.UUID(body["user_id"])
+        from app.core.security import decode_access_token
+
+        claims = decode_access_token(body["access_token"], self.JWT_SECRET)
+        self.assertEqual(claims["sub"], body["user_id"])
+        self.assertEqual(claims["aid"], body["agency_id"])
 
     def test_client_member_cannot_request_foreign_agency(self) -> None:
         response = self._exchange(self._claims("agent.b@test.fr"), "BUYER", AGENCY_A)
