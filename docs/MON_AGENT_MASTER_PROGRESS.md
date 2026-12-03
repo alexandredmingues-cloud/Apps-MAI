@@ -1,9 +1,9 @@
 # MON-AGENT — Registre de pilotage central
 
-**Date de mise à jour :** 2026-12-03 (cycle continu post-audit précédent)  
-**Branche de référence analysée :** `main` (SHA `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`) + branches actives (fix/site-completion-2026-12-02, docs/master-progress-*, PR #64, #63, etc.)  
+**Date de mise à jour :** 2026-12-03 (cycle continu v2)  
+**Branche de référence analysée :** `main` (SHA `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`) + branches actives (fix/site-completion-2026-12-02, docs/master-progress-*, PR #64, #63, #74, etc.)  
 **Auteur :** Audit autonome continu (Grok 4.7)  
-**Statut :** Audit actualisé — aucune fonctionnalité déclarée 100 % sans preuve d’exécution reproductible. Comparaison systématique à l'audit précédent (branche `docs/master-progress-audit-grok-2026-12-03` et continuous 2026-12-02).
+**Statut :** Audit actualisé — aucune fonctionnalité déclarée 100 % sans preuve d’exécution reproductible. Comparaison systématique à l'audit précédent (branche `docs/master-progress-continuous-grok-2026-12-03`).
 
 ## 1. État réel du projet
 
@@ -13,13 +13,13 @@ Plateforme immobilière multi-pays (FR active, PT isolé & prêt) tri-plateforme
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public.
 - **Flutter** : Migration préparée sur PR #4 (draft, ouverte, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés.
 
-**Évolution depuis audit précédent :** Activité continue sur branches `fix/` et `docs/`. CI Monty (backend + frontend + Android unit) verte sur main. Workflows web-crm-validation verts sur branches récentes (Playwright E2E). Android instrumented reste un point de surveillance. Nombreuses PRs draft ouvertes (~37). Aucune fusion, aucun déploiement production. PR #4 Flutter intacte.
+**Évolution depuis audit précédent :** CI Monty sur main confirmée verte (run #735, conclusion success sur SHA 2b982ecc). Activité intense sur branches fix/ et docs/, nombreuses issues/PRs draft ouvertes pour certification (ex. #74, #65, #67). Aucune fusion, aucun déploiement production. PR #4 Flutter intacte.
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
 | Domaine | Statut | Notes / Preuves |
 |---------|--------|-----------------|
-| Auth multi-agences / JWT / Firebase exchange | Partiellement fonctionnel | Code + tests unitaires ; isolation tenant sous audit (PRs #63, #56, #23). Non vérifié E2E multi-agences complet. |
+| Auth multi-agences / JWT / Firebase exchange | Partiellement fonctionnel | Code + tests unitaires ; isolation tenant sous audit (PRs #63, #56). Non vérifié E2E multi-agences complet. |
 | CRM (contacts, acquéreurs, vendeurs, matching, critères, Kanban, relances, historique) | Partiellement fonctionnel | Critères persistés PostgreSQL, matching amélioré (PR #64). Tests unitaires + API + Playwright OK sur branches. Persistance démontrée. Relances automatiques / Kanban E2E navigateur non complets. |
 | Portefeuille / Visites / Offres / Mandats | Partiellement fonctionnel | Code présent (portfolio_router, models). Non vérifié E2E navigateur complet ni charge. |
 | Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds autorisés + RLS. |
@@ -64,7 +64,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Android Compose UI (advisor, buyer, seller, auth, map, etc.).
 - Next.js frontend (pro + public).
 - Workflows GitHub : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules). Autres workflows sur branches (web-crm-validation, android-instrumented, flutter).
-- Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité.
+- Statut CI main : verte pour Monty CI (dernier run success). Android instrumented souvent rouge. Vercel quota limité.
 
 ## 6. Dépendances
 
@@ -77,7 +77,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 - ~37 PRs ouvertes, majoritairement draft.
 - PR #4 Flutter : ouverte, draft, non fusionnée (obligatoire).
-- Actives : #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, etc.
+- Actives : #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #74 (certification readiness), etc.
 - Branches docs/master-progress-* multiples pour audits continus.
 - Aucune fusion ni suppression effectuée.
 
@@ -88,7 +88,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Firestore rules : tests emulator verts.
 - Android unit : verts. Instrumented : à surveiller.
 - Playwright E2E : verts sur branches CRM.
-- Manquants / partiels : tests de charge, sécurité multi-agences complets, restauration backups, Flutter, non-régression exhaustive, Android release.
+- Manquants / partiels : tests de charge, sécurité multi-agences complets, restauration backups, Flutter, non-régression exhaustive, Android release, ARQ restart réel.
 
 ## 9. Risques de sécurité prioritaires
 
@@ -99,22 +99,23 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 5. Absence de preuves complètes de non-régression et restauration.
 6. Dépendances vulnérables potentielles.
 7. Protection données IA / mémoire / coûts.
+8. Grants excessifs potentiels dans workflows CI (issue #74).
 
 ## 10. Prochaines priorités (ordre strict)
 
 1. Préserver l'existant (Kotlin, Firebase, Room, PR #4 intacte).
 2. Sécuriser isolation multi-agences et Stripe.
-3. Stabiliser CI (surtout Android instrumented).
+3. Stabiliser CI (surtout Android instrumented + corrections P0 de #74).
 4. Corriger bugs ouverts avec tests reproductibles.
-5. Compléter stratégie de tests (unitaires, intégration, API, sécurité, E2E, Android, Flutter, restauration).
+5. Compléter stratégie de tests (unitaires, intégration, API, sécurité, E2E, Android, Flutter, restauration, ARQ).
 6. Améliorer CRM (Kanban, relances, historique) et immobilier (estimation, DVF, DPE, documents).
 7. Recherche open-source uniquement si bénéfice réel + licence OK + maintenance active.
 8. Maintenir ce registre à chaque cycle.
 
 ## 11. Historique des notes
 
-- **2026-12-03 (ce cycle)** : Audit complet actualisé. Confirmation structure, règles Firestore détaillées, migrations jusqu'à 0029, CI main verte. Comparaison à audits précédents. Document mis à jour. Aucune modification métier destructive.
-- **2026-12-03 (précédent)** : Mise à jour continue. CI main verte, activité CRM/sécurité.
+- **2026-12-03 (v2)** : Cycle continu. Confirmation CI main verte. Suivi issues prioritaires (#74 certification, #65 E2E/ARQ). Branche docs/master-progress-continuous-grok-2026-12-03-v2 créée pour mise à jour. Aucune modification métier.
+- **2026-12-03 (précédent)** : Audit complet actualisé. Confirmation structure, règles Firestore détaillées, migrations jusqu'à 0029, CI main verte. Comparaison à audits précédents. Document mis à jour. Aucune modification métier destructive.
 - **2026-12-02** : Création et mises à jour multiples du registre.
 
 ---
