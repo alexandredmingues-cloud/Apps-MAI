@@ -1,9 +1,9 @@
 # MON-AGENT — Registre de pilotage central
 
-**Date de mise à jour :** 2026-12-03 (cycle continu post-audit précédent)  
-**Branche de référence analysée :** `main` (SHA `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`) + branches actives (fix/site-completion-2026-12-02, docs/master-progress-*, PR #64, #63, etc.)  
+**Date de mise à jour :** 2026-12-03 18:09 CET (cycle autonome continu)  
+**Branche de référence analysée :** `main` (SHA `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`) + branches actives (fix/site-completion-2026-12-02, docs/master-progress-*, PR #64, #63, #58, #4, etc.)  
 **Auteur :** Audit autonome continu (Grok 4.7)  
-**Statut :** Audit actualisé — aucune fonctionnalité déclarée 100 % sans preuve d’exécution reproductible. Comparaison systématique à l'audit précédent (branche `docs/master-progress-audit-grok-2026-12-03` et continuous 2026-12-02).
+**Statut :** Audit actualisé — aucune fonctionnalité déclarée 100 % sans preuve d’exécution reproductible. Comparaison systématique aux audits précédents (branche `docs/master-progress-audit-grok-2026-12-03` et continuous).
 
 ## 1. État réel du projet
 
@@ -13,7 +13,7 @@ Plateforme immobilière multi-pays (FR active, PT isolé & prêt) tri-plateforme
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public.
 - **Flutter** : Migration préparée sur PR #4 (draft, ouverte, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés.
 
-**Évolution depuis audit précédent :** Activité continue sur branches `fix/` et `docs/`. CI Monty (backend + frontend + Android unit) verte sur main. Workflows web-crm-validation verts sur branches récentes (Playwright E2E). Android instrumented reste un point de surveillance. Nombreuses PRs draft ouvertes (~37). Aucune fusion, aucun déploiement production. PR #4 Flutter intacte.
+**Évolution depuis audit précédent :** Activité continue sur branches `fix/` et `docs/`. CI Monty (backend + frontend + Android unit) verte sur main. Workflows web-crm-validation verts sur branches récentes (Playwright E2E, 474 tests backend). Android instrumented reste un point de surveillance. Nombreuses PRs draft ouvertes (~37). Aucune fusion, aucun déploiement production. PR #4 Flutter intacte. Échecs CI récents sur branches d'intégration (ex. PR #58).
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
@@ -30,7 +30,7 @@ Plateforme immobilière multi-pays (FR active, PT isolé & prêt) tri-plateforme
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
 | Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation tenant en cours (PR #63). |
 | Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Code Android + backend. Non vérifié bout-en-bout. |
-| Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées (memberUids + status ACTIVE + claims). Migrations RLS jusqu'à 0029. PRs sécurité ouvertes. |
+| Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées (memberUids + status ACTIVE + claims). Migrations RLS jusqu'à 0029. PRs sécurité ouvertes. Rapport SECURITY.md détaillé. |
 | Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft. Parité métier non démontrée. |
 | Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser. |
 | Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée sur branches récentes. |
@@ -64,7 +64,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Android Compose UI (advisor, buyer, seller, auth, map, etc.).
 - Next.js frontend (pro + public).
 - Workflows GitHub : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules). Autres workflows sur branches (web-crm-validation, android-instrumented, flutter).
-- Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité.
+- Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité. Échecs récents sur branches d'intégration sécurité.
 
 ## 6. Dépendances
 
@@ -77,13 +77,13 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 - ~37 PRs ouvertes, majoritairement draft.
 - PR #4 Flutter : ouverte, draft, non fusionnée (obligatoire).
-- Actives : #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, etc.
+- Actives : #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, etc.
 - Branches docs/master-progress-* multiples pour audits continus.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
 
-- Backend : unittest + pytest sur CI (verts sur main et branches récentes).
+- Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 474 tests).
 - Frontend : typecheck + lint + build verts.
 - Firestore rules : tests emulator verts.
 - Android unit : verts. Instrumented : à surveiller.
@@ -95,7 +95,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 1. Isolation multi-agences (RLS PostgreSQL + Firebase rules + tenant context) — renforcement en cours.
 2. Stripe webhooks (signature, idempotence, isolation).
 3. Secrets / configuration production / Supabase RLS provisioning.
-4. Échecs CI Android instrumented récurrents.
+4. Échecs CI Android instrumented récurrents et sur branches d'intégration.
 5. Absence de preuves complètes de non-régression et restauration.
 6. Dépendances vulnérables potentielles.
 7. Protection données IA / mémoire / coûts.
@@ -104,7 +104,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 1. Préserver l'existant (Kotlin, Firebase, Room, PR #4 intacte).
 2. Sécuriser isolation multi-agences et Stripe.
-3. Stabiliser CI (surtout Android instrumented).
+3. Stabiliser CI (surtout Android instrumented et branches d'intégration).
 4. Corriger bugs ouverts avec tests reproductibles.
 5. Compléter stratégie de tests (unitaires, intégration, API, sécurité, E2E, Android, Flutter, restauration).
 6. Améliorer CRM (Kanban, relances, historique) et immobilier (estimation, DVF, DPE, documents).
@@ -113,7 +113,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-03 (ce cycle)** : Audit complet actualisé. Confirmation structure, règles Firestore détaillées, migrations jusqu'à 0029, CI main verte. Comparaison à audits précédents. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-03 18:09 (ce cycle)** : Audit complet actualisé. Confirmation structure, règles Firestore détaillées, migrations jusqu'à 0029, CI main verte. Comparaison à audits précédents. Échecs CI notés sur branches intégration. Document mis à jour. Aucune modification métier destructive.
 - **2026-12-03 (précédent)** : Mise à jour continue. CI main verte, activité CRM/sécurité.
 - **2026-12-02** : Création et mises à jour multiples du registre.
 
