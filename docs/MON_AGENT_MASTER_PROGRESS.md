@@ -1,102 +1,75 @@
 # MON-AGENT — Registre de Pilotage Central
 
 **Date de création / dernière mise à jour :** 2026-12-03  
-**SHA de référence (main) :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea` (Merge PR #40: Firebase/RLS convergence hardening)  
+**SHA de référence (main) :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
 **Branche de travail :** `docs/master-progress-init-2026-12-03`  
-**Agent :** Grok (xAI) — Mission Autonome Permanente
+**Agent :** Mission Autonome Permanente (Grok)
 
----
+> Document vivant. Chaque cycle d'audit doit comparer au précédent et documenter les deltas. Aucune affirmation sans preuve.
 
-## 1. État réel du projet (baseline 2026-12-03)
+## 1. État réel du projet (2026-12-03)
 
-### Architecture globale
-- **Android (Kotlin / Jetpack Compose)** : Application mobile complète dans `app/`. Utilise Room (local), Cloud Firestore + App Check, Google Sign-In, Firebase AI Logic, et client SaaS (`MontySaasApiClient`). Fonctionnalités CRM, estimation DVF, cartographie, espace vendeur/acquéreur, IA, documents, etc. **Statut : présent et fonctionnel selon le code ; non re-vérifié bout-en-bout dans cet audit.**
-- **Backend SaaS (FastAPI + PostgreSQL 16 + RLS)** : `monty-saas/backend/`. Multi-tenant (agences), RBAC, Stripe, ARQ/Redis, IA multi-fournisseurs, DVF, RNIC, notaires, marketplace, portfolio, etc. Migrations Alembic jusqu'à `0029_dvf_geospatial_cache` sur `main`.
-- **Frontend Web (Next.js 15 + React 19)** : `monty-saas/frontend/`. Cockpit pro, portail particulier, annonces, simulateurs, copropriétés, mon-compte, etc. i18n fr/pt/en.
-- **Firebase** : `firestore.rules` + tests `firestore.test.js`. Claims custom (staff, advisor). Convergence en cours vers Supabase (plusieurs PRs ouvertes).
-- **Flutter** : PR #4 (`migration/flutter-multiplatform-2026-11`) ouverte en **brouillon**, non fusionnée. Squelette + CI. **Doit rester ouverte, brouillon, non fusionnée.** Kotlin/Firebase/Room conservés.
+### Architecture
+- **Android Kotlin/Compose** (`app/`) : CRM, estimation DVF, cartographie/urbanisme, espaces vendeur/acquéreur, IA, documents, Room + Firestore + App Check + Google Sign-In. **Conservé tant que le remplacement n'est pas démontré.**
+- **Backend FastAPI** (`monty-saas/backend/`) : PostgreSQL 16 + RLS, Redis/ARQ, Stripe, IA multi-fournisseurs, migrations Alembic.
+- **Frontend Next.js** (`monty-saas/frontend/`) : cockpit pro + portail public.
+- **Flutter** : **uniquement hors `main`** (PR #4 draft ouverte + PRs empilées #27/#51). **Doit rester ouverte, brouillon, non fusionnée.**
 
-### CI sur `main`
-Workflow principal : `.github/workflows/monty-ci.yml`
-- Backend : compile + `unittest discover` avec PostgreSQL 16 service.
-- Firestore rules : tests émulateur.
-- Frontend : typecheck + lint + build production.
-- Android : compile + unit tests (SDK setup).
-
-**Statut réel :** Non re-exécuté dans cet audit. De nombreuses PRs ouvertes indiquent des échecs historiques ou des besoins de durcissement (PostgreSQL grants, migrations, isolation tenant, ARQ restart, etc.).
-
-### Branches et PR ouvertes (extrait non exhaustif, 2026-12-03)
-Nombreuses PR en brouillon, principalement des audits et correctifs de sécurité/CRM :
-- #4 : Flutter multiplateforme (brouillon, base ancienne).
-- #64 : Compléter le CRM web (critères acquéreur/vendeur, persistance PostgreSQL) — base `integration/pr54-pr56-2026-12-01`.
-- #63, #60, #59, #58, #56, #54, #52, #51, #50, #49, #48, etc. : audits sécurité, RLS, backend, CRM, Flutter, QA.
-- Issues ouvertes prioritaires : #74 (certification CI PostgreSQL/RLS/ARQ), #67 (revue PR #64), #66 (protection branche main), #65 (Playwright + ARQ), #61 (terminer site web).
-
-**Règle absolue respectée :** Aucune fusion, aucun déploiement, PR #4 intacte.
-
----
-
-## 2. Inventaire des fonctionnalités (statut initial — à raffiner)
-
+### Inventaire fonctionnel (statut initial)
 | Domaine | Fonctionnalité | Statut | Notes |
 |---------|-----------------|--------|-------|
-| CRM | Contacts, acquéreurs, vendeurs, critères, Kanban, historique | Partiellement fonctionnelle / En cours (PR #64) | Persistance PostgreSQL en cours de certification |
-| Immobilier | Estimation, DVF, DPE, Cadastre, Mandats, Documents, Copropriété | Présente (code Android + backend) | Non vérifiée E2E ; dépendances externes (ADEME, data.gouv) |
-| IA | Chatbot, multi-fournisseurs, mémoire, coûts | Présente (MontyAiService, routers) | Protection données et vérifiabilité à auditer |
-| Apps | Android Kotlin | Fonctionnelle (code) | CI compile + tests unitaires |
-| Apps | Flutter | Squelette / Partiel | PR #4 brouillon |
-| Apps | Web Next.js | Partiellement fonctionnelle | Lint/typecheck dans CI ; CRM en cours |
-| Sécurité | Multi-agences / RLS / Isolation | En cours de durcissement | Nombreuses PRs et issues P0 |
-| Paiements | Stripe Checkout + Webhooks | Présente | À auditer (isolation, idempotence) |
-| Mobile | Firebase / Firestore / Room | Conservée | Convergence Supabase planifiée |
+| CRM | Contacts, acquéreurs, vendeurs, critères | Partiellement fonctionnelle | Tests E2E Playwright dans PRs récentes (#64, #73) |
+| CRM | Kanban, historique, relances, visites/offres | Partiel / Non vérifié bout-en-bout | Code présent |
+| Immobilier | Estimation, DVF, DPE, Cadastre, mandats, documents | Présent (Android + services backend) | Non vérifié E2E complet |
+| IA | Multi-fournisseurs, chatbot, coûts | Présent | Protection données à auditer |
+| Sécurité | Isolation multi-agences (RLS + filtres) | En cours de durcissement | PRs #63, #64 et autres |
+| Paiements | Stripe Checkout + webhooks | Présent | À auditer (idempotence, isolation) |
+| Apps | Android Kotlin | Fonctionnel (code + CI unit tests) | Non re-vérifié release |
+| Apps | Flutter | Socle uniquement | PR #4 draft |
+| Apps | Web Next.js | Partiel | Lint/typecheck dans CI |
 
-**Légende statut :** Fonctionnelle et testée / Partiellement fonctionnelle / Simulée / Absente / Défectueuse / Non vérifiée.
+**Statuts :** Fonctionnelle et testée / Partiellement fonctionnelle / Simulée / Absente / Défectueuse / Non vérifiée.
 
----
+## 2. PRs ouvertes prioritaires (extrait)
 
-## 3. Bugs / Risques ouverts prioritaires (P0)
+- **#4** : Flutter multiplateforme — **DRAFT, OUVERTE, NON FUSIONNÉE** (obligatoire).
+- **#27 / #51** : Consolidation et audit Flutter (empilées sur #4).
+- **#64** : CRM web + critères + Playwright E2E — draft, CI déclarée verte (423 tests backend).
+- **#63** : Isolation tenant interconnexions.
+- **#75** : Migration Coolify (infra).
+- **#60 / #59** : RLS Supabase et plan migration Firebase→Supabase.
 
-1. **CI PostgreSQL / Grants / RLS** (Issue #74) : Grants globaux potentiellement excessifs après migrations ; besoin de preuves d'isolation réelle avec rôles `monty_app`, etc.
-2. **Migrations** : Sur `main` jusqu'à 0029 ; branches plus avancées (0032+). Besoin de validation vierge + upgrade + rollback sécurisé.
-3. **ARQ / Workers** : Reprise réelle après redémarrage non prouvée en CI (Issue #74, #65).
-4. **Isolation multi-agences** : Audit continu requis (plusieurs PRs sécurité).
-5. **Protection de `main`** : Non protégée (Issue #66) — nécessite intervention admin.
-6. **Lint frontend** : Historiquement `|| true` ou interactif ; à confirmer sur CI actuelle.
-7. **PR #4 Flutter** : Doit rester brouillon ; parité métier non atteinte.
+## 3. CI et tests
 
----
+- Workflow principal `monty-ci.yml` : backend unittest + Postgres, Firestore rules, frontend typecheck/lint/build, Android unit tests.
+- Workflows additionnels : Flutter, web-crm-validation, audits, Android instrumented, etc.
+- **Observations :** Échecs récents de monty-ci sur certaines branches d'intégration (ex. runs autour du 2026-12-02 sur `integration/pr54-pr56-2026-12-01`).
+- Tests backend récents déclarés jusqu'à ~423 OK dans PRs.
 
-## 4. Correctifs réalisés (cet audit)
+## 4. Risques prioritaires
 
-- Création de ce registre de pilotage (baseline).
-- Aucune modification de code métier, aucun secret exposé, aucune fusion.
+1. Isolation multi-agences encore en cours de durcissement.
+2. Échecs CI sur branches d'intégration à investiguer.
+3. Convergence Firebase → Supabase planifiée mais non terminée (Android dépend toujours de Firebase).
+4. Protection de `main` (issue ouverte).
+5. Flutter hors main : parité métier non atteinte.
 
----
+## 5. Prochaines priorités
 
-## 5. Tests exécutés (cet audit)
+1. Préserver l'existant (Kotlin, Firebase, Room, fonctionnalités prouvées).
+2. Sécuriser (isolation, règles Firebase, Stripe, multi-agences).
+3. Stabiliser CI (corriger échecs, ESLint, migrations, grants).
+4. Certifier CRM web (PR #64 et tests).
+5. Étendre stratégie de tests (E2E, multi-agences, Android release, backups).
+6. Progresser Flutter uniquement sur branches dédiées sans fusionner #4.
+7. Mettre à jour ce registre à chaque cycle.
 
-- Aucun test runtime exécuté localement dans cet environnement (clone shallow + analyse statique).
-- Analyse structurelle via GitHub API + clone local.
-- **Prochaine étape :** Exécuter CI locale ou analyser runs GitHub Actions récents.
+## 6. Historique
 
----
-
-## 6. Prochaines priorités (ordre)
-
-1. **Préserver l'existant** — Ne toucher à aucune fonctionnalité prouvée.
-2. **Sécuriser** — Isolation multi-agences, RLS, Firebase rules, Stripe webhooks, protection `main`.
-3. **Stabiliser CI** — Résoudre échecs PostgreSQL, grants, migrations, ARQ (issues #74, #61).
-4. **CRM web** — Finaliser et certifier PR #64 (persistance, critères, tests Playwright).
-5. **Tests** — Stratégie complète (unitaires, intégration, E2E, multi-agences, sécurité, charge).
-6. **Flutter** — Continuer portage progressif **sans fusionner PR #4**.
-7. **Documentation** — Mettre à jour ce registre après chaque correction.
-
----
-
-## 7. Historique des notes
-
-- **2026-12-03** : Initialisation du registre. Audit structurel complet de `main`. Identification des P0 ouverts. PR #4 confirmée brouillon. Aucune action destructive.
+| Date | Action | Résultat |
+|------|--------|----------|
+| 2026-12-03 | Initialisation + raffinement du registre | Document créé/mis à jour sur branche dédiée. Aucune fusion, aucun déploiement, PR #4 intacte. |
 
 ---
 
-*Ce document est vivant. Chaque audit ultérieur doit le comparer au précédent et documenter les deltas.*
+**Règles absolues respectées :** Aucune fusion, aucun déploiement production, aucune suppression de fonctionnalité, PR #4 reste ouverte/draft/non fusionnée, aucun secret exposé, aucun résultat de test inventé.
