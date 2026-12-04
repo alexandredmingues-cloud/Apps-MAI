@@ -113,6 +113,7 @@ export function MontyShell({
                   key={loc.code}
                   type="button"
                   onClick={() => setLocale(loc.code as UiLocaleCode)}
+                  aria-pressed={locale === loc.code}
                   className={`flex-1 py-0.5 rounded text-[10px] font-bold transition ${
                     locale === loc.code
                       ? "bg-goldAntique text-emeraldDeep"
