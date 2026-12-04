@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { Briefcase, Building2, Calculator, Download, Globe2, Home, Newspaper, PlusCircle, ShieldCheck, UserCircle } from "lucide-react";
 import { SUPPORTED_LOCALES, useMontyLocale, type UiLocaleCode } from "@/lib/i18n";
-import { MonAgentAssistantWidget } from "@/components/ai/MonAgentAssistantWidget";
 
 interface PublicWebHeaderProps {
   activePath: "site" | "annonces" | "publier" | "actualites" | "simulateurs" | "coproprietes" | "telecharger" | "mon-compte";
@@ -113,7 +112,7 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
         <div className="flex items-center gap-2">
           <div
             role="group"
-            aria-label="Language selector"
+            aria-label="Sélection de la langue"
             className="hidden sm:inline-flex items-center rounded-xl border border-goldAntique/35 bg-emeraldMid/70 p-0.5 text-[10px] font-bold"
           >
             {SUPPORTED_LOCALES.map((loc) => (
