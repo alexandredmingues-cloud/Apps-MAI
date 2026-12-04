@@ -223,8 +223,7 @@ export function MontyShell({
         </button>
       </header>
 
-      {mobileMenuOpen && (
-        <nav id="mon-agent-mobile-pro-navigation" aria-label="Navigation mobile" className="lg:hidden bg-emeraldDeep text-ivoryWarm px-4 py-3 border-b border-emeraldMid grid grid-cols-2 gap-2">
+      <nav id="mon-agent-mobile-pro-navigation" aria-label="Navigation mobile" hidden={!mobileMenuOpen} className="lg:hidden bg-emeraldDeep text-ivoryWarm px-4 py-3 border-b border-emeraldMid grid grid-cols-2 gap-2">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.key;
@@ -266,8 +265,7 @@ export function MontyShell({
             <Download className="w-4 h-4 shrink-0" />
             <span>Télécharger l&apos;application (APK)</span>
           </Link>
-        </nav>
-      )}
+      </nav>
 
       {/* Contenu principal */}
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full">
