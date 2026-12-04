@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { Briefcase, Building2, Calculator, Download, Globe2, Home, Newspaper, PlusCircle, ShieldCheck, UserCircle } from "lucide-react";
 import { SUPPORTED_LOCALES, useMontyLocale, type UiLocaleCode } from "@/lib/i18n";
-import { MonAgentAssistantWidget } from "@/components/ai/MonAgentAssistantWidget";
 
 interface PublicWebHeaderProps {
   activePath: "site" | "annonces" | "publier" | "actualites" | "simulateurs" | "coproprietes" | "telecharger" | "mon-compte";
@@ -113,7 +112,7 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
         <div className="flex items-center gap-2">
           <div
             role="group"
-            aria-label="Language selector"
+            aria-label="Sélection de la langue"
             className="hidden sm:inline-flex items-center rounded-xl border border-goldAntique/35 bg-emeraldMid/70 p-0.5 text-[10px] font-bold"
           >
             {SUPPORTED_LOCALES.map((loc) => (
@@ -177,6 +176,19 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
         <Link href="/mon-compte" className={`px-3 py-1.5 rounded-lg ${activePath === "mon-compte" ? "bg-emeraldSurface text-goldChampagne" : "bg-emeraldMid/50"}`}>
           {t.navMySpace}
         </Link>
+        <div role="group" aria-label="Sélection de la langue" className="sm:hidden inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-goldAntique/35 bg-emeraldMid/70 p-0.5 text-[10px] font-bold">
+          {SUPPORTED_LOCALES.map((loc) => (
+            <button
+              key={loc.code}
+              type="button"
+              onClick={() => setLocale(loc.code as UiLocaleCode)}
+              aria-pressed={locale === loc.code}
+              className={`px-2 py-1 rounded-md transition ${locale === loc.code ? "bg-goldAntique text-emeraldDeep" : "text-ivoryWarm/80 hover:text-goldChampagne"}`}
+            >
+              {loc.short}
+            </button>
+          ))}
+        </div>
       </nav>
     </header>
   );
