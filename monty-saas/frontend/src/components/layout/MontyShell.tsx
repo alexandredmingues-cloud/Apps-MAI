@@ -213,7 +213,9 @@ export function MontyShell({
         </div>
         <button
           type="button"
-          aria-label="Ouvrir le menu de navigation"
+          aria-label={mobileMenuOpen ? "Fermer le menu de navigation" : "Ouvrir le menu de navigation"}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mon-agent-mobile-pro-navigation"
           onClick={() => setMobileMenuOpen((v) => !v)}
           className="p-2 rounded-lg bg-emeraldMid text-ivoryWarm"
         >
@@ -222,7 +224,7 @@ export function MontyShell({
       </header>
 
       {mobileMenuOpen && (
-        <nav aria-label="Navigation mobile" className="lg:hidden bg-emeraldDeep text-ivoryWarm px-4 py-3 border-b border-emeraldMid grid grid-cols-2 gap-2">
+        <nav id="mon-agent-mobile-pro-navigation" aria-label="Navigation mobile" className="lg:hidden bg-emeraldDeep text-ivoryWarm px-4 py-3 border-b border-emeraldMid grid grid-cols-2 gap-2">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.key;
@@ -243,6 +245,19 @@ export function MontyShell({
               </button>
             );
           })}
+          <div role="group" aria-label="Sélection de la langue" className="col-span-2 flex items-center justify-center gap-1 rounded-lg border border-goldAntique/35 bg-emeraldMid/50 p-1 text-[10px] font-bold">
+            {SUPPORTED_LOCALES.map((loc) => (
+              <button
+                key={loc.code}
+                type="button"
+                onClick={() => setLocale(loc.code as UiLocaleCode)}
+                aria-pressed={locale === loc.code}
+                className={`min-w-12 rounded-md px-3 py-1.5 transition ${locale === loc.code ? "bg-goldAntique text-emeraldDeep" : "text-ivoryWarm/80 hover:text-goldChampagne"}`}
+              >
+                {loc.short}
+              </button>
+            ))}
+          </div>
           <Link
             href="/telecharger"
             onClick={() => setMobileMenuOpen(false)}
