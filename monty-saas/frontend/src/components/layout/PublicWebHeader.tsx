@@ -176,6 +176,19 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
         <Link href="/mon-compte" className={`px-3 py-1.5 rounded-lg ${activePath === "mon-compte" ? "bg-emeraldSurface text-goldChampagne" : "bg-emeraldMid/50"}`}>
           {t.navMySpace}
         </Link>
+        <div role="group" aria-label="Sélection de la langue" className="sm:hidden inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-goldAntique/35 bg-emeraldMid/70 p-0.5 text-[10px] font-bold">
+          {SUPPORTED_LOCALES.map((loc) => (
+            <button
+              key={loc.code}
+              type="button"
+              onClick={() => setLocale(loc.code as UiLocaleCode)}
+              aria-pressed={locale === loc.code}
+              className={`px-2 py-1 rounded-md transition ${locale === loc.code ? "bg-goldAntique text-emeraldDeep" : "text-ivoryWarm/80 hover:text-goldChampagne"}`}
+            >
+              {loc.short}
+            </button>
+          ))}
+        </div>
       </nav>
     </header>
   );
