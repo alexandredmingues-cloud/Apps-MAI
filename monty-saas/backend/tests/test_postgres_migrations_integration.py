@@ -54,8 +54,8 @@ USER_BUYER = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
 USER_BUYER2 = "b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2"
 
 TEST_RLS_SECRET = "monty-test-rls-context-secret-0123456789abcdef"
-os.environ.setdefault("RLS_CONTEXT_SECRET", TEST_RLS_SECRET)
-os.environ.setdefault("JWT_SECRET", "monty-test-jwt-secret-0123456789abcdefghij")
+os.environ["RLS_CONTEXT_SECRET"] = TEST_RLS_SECRET
+os.environ["JWT_SECRET"] = "monty-test-jwt-secret-0123456789abcdefghij"
 
 INVITE_B_CODE = "INV-B-1-plaintext-code"
 INVITE_DIRECTOR_CODE = "INV-DIR-A-1-plaintext-code"
