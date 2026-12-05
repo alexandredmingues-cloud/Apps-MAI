@@ -60,11 +60,11 @@ Variables optionnelles : clés IA, Stripe, SMTP/Resend, Sentry, Supabase ou S3 s
 ## Points de contrôle bloquants avant production
 
 - **Migration PostgreSQL non faite** : le volume Coolify est une base neuve. Faire un dump cohérent de la base source, restaurer sur une cible de préproduction, comparer schéma, migrations Alembic, volumes et comptages métier. Ne jamais démarrer une base vide en pensant qu'elle contient les données existantes.
-- **Stockage documentaire non certifié** : le volume `monty_backend_storage` ne migre pas les objets Supabase Storage/S3 existants. Auditer le backend storage et transférer les fichiers avec contrôle des checksums avant bascule.
+- **Stockage documentaire non certifié** : le volume `monty_backend_storage` ne migre pas les objets Supabase Storage/S3 existants. Auditer le backend storage et transférer les fichiers avec contrôle des checksums avant bascule. Si aucun stockage objet n'est configuré, le Compose active `STORAGE_LOCAL_ROOT=/app/storage` et `STORAGE_LOCAL_ROOT_PERSISTENT=true` sur le volume monté ; ces deux variables sont obligatoires pour que l'API démarre en mode production.
 - **Sauvegardes** : configurer des sauvegardes PostgreSQL quotidiennes vers un stockage externe au VPS, chiffrées, avec rétention et test de restauration. Le volume Docker seul n'est pas une sauvegarde.
 - **Migrations Alembic** : le Dockerfile backend exécute actuellement `alembic upgrade head` au démarrage de l'API. Garder une seule réplique API pendant la première mise en service pour éviter les migrations concurrentes. À terme, déplacer la migration dans une tâche de release unique.
 - **RLS** : vérifier après restauration que `monty_app` est NOSUPERUSER et NOBYPASSRLS, que `monty_service` est isolé, et exécuter les tests d'isolation inter-agences contre la base restaurée.
-- **APK** : le Dockerfile backend doit être vérifié pour la présence réelle de `apksigner` avant de considérer les uploads/validations APK opérationnels. Le build Render installait explicitement cet outil ; le Dockerfile actuel ne le fait pas.
+- **APK** : le Dockerfile backend installe désormais `apksigner` et `openssl` (avec le JRE requis par apksigner). Vérifier au démarrage que `which apksigner` répond dans le conteneur, et renseigner `APK_SIGNING_CERT_SHA256` avec l'empreinte du certificat de signature attendu. Sans cette empreinte, les uploads APK restent refusés (fail-closed).
 - **Réseau et sécurité** : TLS via le proxy Coolify, firewall restrictif, SSH par clés, mises à jour, accès admin Coolify protégé, aucun port DB/cache public.
 - **Observabilité** : vérifier logs, alertes disque, redémarrage, healthchecks, sauvegardes et procédure de rollback.
 
