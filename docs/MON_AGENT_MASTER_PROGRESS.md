@@ -1,9 +1,9 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-06 18:06 CET  
+**Date du cycle :** 2026-12-06 19:05 CET  
 **SHA main de référence :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
-**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
+**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés, mergeable_state: dirty), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
 
 ## 1. État réel du projet
 
@@ -12,11 +12,11 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - **Android** : Kotlin / Jetpack Compose + Room hors-ligne + Firebase (Firestore + Auth + App Check + AI Logic) + convergence SaaS via MontySaasApiClient.
 - **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0029 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet.
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
-- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING.
+- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut : conflits avec main.
 
-**Évolution depuis audit précédent (2026-12-06 17:07 CET sur branche docs/master-progress-continuous-grok-2026-12-06-v3 / PR #80) :** Confirmation de l'état. Main stable avec CI Monty CI verte (SHA 2b982ec). Nombreuses PRs draft ouvertes (~20+ visibles). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement effectué. Workflow monty-ci.yml analysé : jobs backend-python (unittest + PostgreSQL 16), firestore-rules, frontend-nextjs (typecheck/lint/build), android-kotlin (unit tests) — déclenchement sur push/PR vers main/develop.
+**Évolution depuis audit précédent (branche v4 à 18:06 CET) :** Confirmation de l'état. Main stable (SHA 2b982ec). CI Monty CI verte selon registres précédents. Nombreuses PRs draft ouvertes. Issue #74 (certification) ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement. Pas de code scanning alerts activés (404).
 
-**Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées » tant que les preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés ne sont pas démontrés de manière reproductible. Aucune déclaration de 100 %.
+**Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées ». Aucune déclaration de 100 % sans preuves E2E multi-agences complètes, tests de charge, restauration, Android Release.
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
@@ -28,7 +28,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds autorisés + RLS. |
 | Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | billing_router.py présent. Signature webhook, idempotence, isolation multi-agences à confirmer par tests reproductibles. |
 | Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Architecture multi-moteurs présente. Mémoire contrôlée, protection données, gestion coûts, réponses vérifiables à durcir. |
-| DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider (issue #46). |
+| DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider. |
 | DPE / Diagnostics ADEME | Partiellement fonctionnel | Connecteur présent. |
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
 | Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation tenant en cours (PR #63). |
@@ -74,23 +74,23 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Backend : FastAPI 0.115.6, SQLAlchemy 2.0.36, Alembic 1.14.0, Redis 5.2.1, Stripe 11.4.1, OpenAI 1.59.6, etc. (requirements.txt).
 - Frontend : Next 15.5+, React 19, Tailwind, ESLint.
 - Android : Compose, Room, Firebase.
-- À auditer : vulnérabilités (pip-audit, npm audit, Dependabot). Aucune vulnérabilité inventée.
+- À auditer : vulnérabilités (pip-audit, npm audit, Dependabot). Aucune vulnérabilité inventée. Pas de code scanning alerts.
 
 ## 7. Branches et PRs
 
 - Nombreuses PRs ouvertes, majoritairement draft (~20+ listées récemment).
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés.
-- Actives notables : #64 (CRM web, CI verte), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, #77 UX identité, #78 CI brand, #80 (registre précédent), etc.
+- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés (mergeable_state: dirty).
+- Actives notables : #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #80 (registre précédent), #77 UX identité, #78 CI brand, etc.
 - Branches docs/master-progress-* multiples pour audits continus.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
 
-- Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 423+ à 474 tests).
+- Backend : unittest + pytest sur CI (verts sur main et branches récentes).
 - Frontend : typecheck + lint + build verts.
 - Firestore rules : tests emulator verts.
 - Android unit : verts. Instrumented : à surveiller.
-- Playwright E2E : verts sur branches CRM (7 tests).
+- Playwright E2E : verts sur branches CRM.
 - Manquants / partiels : tests de charge, sécurité multi-agences complets, restauration backups, Flutter, non-régression exhaustive, Android release, ARQ restart réel complet.
 
 ## 9. Risques de sécurité prioritaires
@@ -104,6 +104,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 7. Protection données IA / mémoire / coûts.
 8. Grants excessifs potentiels dans workflows CI (issue #74).
 9. Conflits sur PR #4 Flutter (à résoudre sans fusion).
+10. Absence de code scanning / Dependabot actif.
 
 ## 10. Prochaines priorités (ordre strict)
 
@@ -116,13 +117,13 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 7. Recherche open-source uniquement si bénéfice réel + licence OK + maintenance active.
 8. Maintenir ce registre à chaque cycle.
 9. Résoudre conflits PR #4 sans fusion.
+10. Activer code scanning / audits de dépendances.
 
 ## 11. Historique des notes
 
-- **2026-12-06 18:06 (ce cycle)** : Audit complet actualisé. Confirmation structure, workflow CI analysé, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audit précédent (17:07 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées. Branche docs/master-progress-continuous-grok-2026-12-06-v4 créée.
-- **2026-12-06 17:07** : Cycle précédent — registre actualisé (PR #80).
-- **2026-12-06 15:10** : Premier cycle Grok sur main — registre créé, inventaire initial, priorités sécurité/stabilisation.
-- **2026-12-04 20:05** : Cycles précédents ont mis à jour le registre (non encore fusionné sur main).
+- **2026-12-06 19:05 (ce cycle)** : Audit complet actualisé. Confirmation structure, PR #4 (conflits), issue #74, pas de code scanning. Comparaison à branche v4 (18:06 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte.
+- **2026-12-06 18:06** : Cycle précédent sur v4.
+- **2026-12-06 17:07** : Cycle précédent (PR #80).
 - Comparaison : Progression continue sur branches, main stable. Flutter #4 préservée. Aucun progrès « 100 % » déclaré.
 
 ---
