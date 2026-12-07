@@ -46,6 +46,7 @@ Constats :
 | Commit de départ | `1d1ff331a6f1930926da57859e4c581f4751c190` |
 | Branche de travail | `fix/mon-agent-stabilization-2026-12-05` |
 | Commit correctifs IA/Coolify de ce cycle | `e468ef4` |
+| Commit correctifs CRM/tests/pro de ce cycle | `f6ac314` |
 | Commit de documentation | ce rapport (dernier commit de la branche) |
 | État | Branche locale dédiée, non poussée, non fusionnée, non déployée |
 
@@ -127,13 +128,15 @@ Test local non destructif :
 
 | Contrôle | Résultat | Détail |
 |---|---|---|
-| Backend, suite complète avec intégration PostgreSQL | **VALIDÉ** | **487 réussis, 9 ignorés, 0 échec** en 4 min 14 s |
-| Test ARQ réel relancé séparément | **VALIDÉ** | 1 réussi (16,96 s) avec Redis local ; total exécuté : **488 réussis** |
-| Tests ignorés | 9 | 1 ARQ (variable `TEST_REDIS_URL` absente du run global) + 8 APK (`apksigner` absent) |
+| Backend, commande CI exacte (`unittest discover`, sans `TEST_DATABASE_URL`) | **VALIDÉ** | **496 exécutés, 478 réussis, 0 échec, 18 ignorés** en 4 min 45 s |
+| Backend, suite complète avec ARQ + persistance + web CRM | **VALIDÉ** | **496 exécutés, 488 réussis, 0 échec, 8 ignorés** (APK uniquement) |
+| Test ARQ réel | **VALIDÉ** | 1/1 réussi (16,6 s) avec Redis local et `DATABASE_URL` dérivé de `TEST_DATABASE_URL` |
+| Persistance PostgreSQL + RLS avec rôle `monty_app` | **VALIDÉ** | 4/4 réussis : reconnexion, écriture inter-agence bloquée, purge RGPD scopée, notification matching |
+| Tests ignorés | 8 | Uniquement les tests APK (`apksigner` absent) ; plus aucun test ARQ/persistance masqué |
 | Frontend lint | **VALIDÉ** | `eslint . --max-warnings 0`, sortie 0 |
 | Frontend typecheck | **VALIDÉ** | `tsc --noEmit`, sortie 0 |
-| Frontend build | **VALIDÉ** | Build de production Docker réussi ; image servie sur `127.0.0.1:3200` |
-| E2E Playwright sur la pile Docker | **VALIDÉ** | **9/9 réussis en 11,0 s** |
+| Frontend build | **VALIDÉ** | `next build` production, sortie 0 ; route `/pro` compilée |
+| E2E Playwright (dev servers 3100/8100) | **VALIDÉ** | **9/9 réussis en 34,9 s**, dont redirection `/pro` → `/pro/actualites` |
 | Compose Coolify | **VALIDÉ** | `docker compose config -q` avec l'override de test, sortie 0 |
 | Santé des 6 services | **VALIDÉ** | backend, frontend, worker, PostgreSQL, Redis, Ollama : healthy |
 | Persistance après redémarrage | **VALIDÉ** | contacts API : 4 avant → 4 après redémarrage backend |
@@ -143,7 +146,7 @@ Test local non destructif :
 | Supabase distant | **BLOQUÉ** | aucun projet accessible |
 | APK / Flutter | **NON TESTÉ** | hors périmètre web ; outils de signature absents |
 
-Aucun test n'a été remplacé par un mock pour obtenir un résultat vert. Les 9 ignorés sont explicitement justifiés par des prérequis absents, pas par un échec masqué.
+Aucun test n'a été remplacé par un mock pour obtenir un résultat vert. Les 18 ignorés de la commande CI exacte correspondent aux 8 tests APK, aux 4 tests de persistance, au test ARQ et aux 5 tests web CRM qui exigent une base/Redis explicites ; ces mêmes tests sont exécutés dans la suite complète (8 ignorés restants = APK). Un défaut de garde a été trouvé et corrigé : `PostgresBuyerMatchNotificationTests` s'exécutait sans DSN et échouait avec `sqlalchemy.dialects:driver`.
 
 ## 6. Infrastructure Coolify
 
@@ -152,7 +155,7 @@ Preuves de ce cycle :
 - `docker compose -f coolify.compose.yml -f /tmp/monty-compose-test.override.yml config -q` : OK.
 - 6 conteneurs `healthy` : `monty-saas-backend-1`, `monty-saas-frontend-1`, `monty-saas-worker-1`, `monty-saas-postgres-1`, `monty-saas-redis-1`, `ollama-test`.
 - Backend : `GET /api/v1/health` → 200, `version 2.0.0`, `environment production`, `database_reachable true`, `rls_enforced true`, `storage_mode postgresql_rls`, `storage_persistent true`, `redis_reachable true`, `dev_auth_enabled false`.
-- Frontend : `/`, `/site`, `/annonces`, `/mon-compte`, `/simulateurs`, `/actualites`, `/coproprietes`, `/publier`, `/telecharger`, `/pro/actualites` → 200. `/pro` → 404 : il n'existe pas de page racine `/pro` ; le cockpit professionnel est `/` et la page pro éditoriale est `/pro/actualites`.
+- Frontend : `/`, `/site`, `/annonces`, `/mon-compte`, `/simulateurs`, `/actualites`, `/coproprietes`, `/publier`, `/telecharger`, `/pro/actualites` → 200 sur la pile Docker validée avant l'ajout de la route `/pro`. La redirection `/pro` → `/pro/actualites` est prouvée par le build de production et l'E2E dev ; la pile Docker n'a pas été reconstruite après cet ajout.
 - Worker ARQ : 7 fonctions enregistrées ; logs de démarrage Redis OK ; test ARQ de redémarrage API/worker réussi.
 - Ollama : `qwen2.5:3b` disponible ; backend configuré via `OLLAMA_BASE_URL=http://host.docker.internal:11434` et `LOCAL_LLM_ALLOW_PRIVATE_HOSTS=true` dans l'override de test uniquement.
 
@@ -164,14 +167,25 @@ Limites : cette pile est un environnement de test local. Aucun DNS public, TLS C
 2. Test `test_local_llm_model_setting_is_sent_to_ollama` : vérifie que `qwen2.5:0.5b` est bien transmis dans le payload Ollama.
 3. `coolify.compose.yml` : ajout de `OLLAMA_BASE_URL`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` et `LOCAL_LLM_ALLOW_PRIVATE_HOSTS` au backend et au worker.
 4. Documentation de déploiement complétée par un runbook bêta et les variables LLM.
-5. Aucune PR fusionnée, aucune branche supprimée, aucune donnée de production modifiée.
+5. `PortfolioMatchingPipelinePanel.tsx` : le payload de matching transmet désormais `buyer_budget_min`, `buyer_min_bedrooms`, `buyer_max_bedrooms` et `buyer_essential_criteria` ; l'interface affiche pièces/chambres et ne prétend plus que les pièces ne sont pas comparées.
+6. `api-client.ts` : types du payload matching alignés sur le backend.
+7. `frontend/src/app/pro/page.tsx` : `/pro` redirige vers `/pro/actualites` au lieu de renvoyer 404 ; test E2E ajouté.
+8. `test_arq_worker_restart.py` : le test dérive `DATABASE_URL` de `TEST_DATABASE_URL` et restaure l'environnement, au lieu d'utiliser un port 1 implicite.
+9. `test_postgres_persistence_integration.py` : `PostgresBuyerMatchNotificationTests` est correctement ignoré sans `TEST_DATABASE_URL` ; la commande CI exacte ne produit plus d'erreur `sqlalchemy.dialects:driver`.
+10. Aucune PR fusionnée, aucune branche supprimée, aucune donnée de production modifiée.
 
 ## 8. Fichiers modifiés
 
 - `monty-saas/backend/app/domain/monty_ai_core.py`
 - `monty-saas/backend/tests/test_monty_ai_core.py`
+- `monty-saas/backend/tests/test_arq_worker_restart.py`
+- `monty-saas/backend/tests/test_postgres_persistence_integration.py`
 - `monty-saas/coolify.compose.yml`
 - `monty-saas/backend/.env.example`
+- `monty-saas/frontend/src/components/portfolio/PortfolioMatchingPipelinePanel.tsx`
+- `monty-saas/frontend/src/lib/api-client.ts`
+- `monty-saas/frontend/src/app/pro/page.tsx`
+- `monty-saas/frontend/e2e/public-site.spec.ts`
 - `docs/MON_AGENT_STABILIZATION_REPORT.md`
 - `monty-saas/docs/COOLIFY_MIGRATION.md`
 - `monty-saas/docs/BETA_RUNBOOK.md`
@@ -189,28 +203,35 @@ PR concernées et workflows :
 ## 9. Commandes exécutées (reproductibles, secrets redactés)
 
 ```bash
-# Suite backend complète avec intégration PostgreSQL
+# Commande CI exacte : sans TEST_DATABASE_URL, les tests DB réels sont ignorés
 cd monty-saas/backend
-export ENVIRONMENT=development
-export DATABASE_URL='postgresql+asyncpg://monty_app:<app-password>@127.0.0.1:5432/monty_test'
-export DATABASE_URL_SYNC='postgresql+psycopg://monty:<admin-password>@127.0.0.1:5432/monty_test'
-export TEST_DATABASE_URL="$DATABASE_URL"
-export TEST_DATABASE_URL_SYNC="$DATABASE_URL_SYNC"
-export MONTY_TEST_DATABASE_URL_SYNC="$DATABASE_URL_SYNC"
-export MONTY_APP_PASSWORD='<app-password>'
-export JWT_SECRET='<test-jwt-secret>'
-export RLS_CONTEXT_SECRET='<test-rls-secret>'
-pytest -q -rs --disable-warnings
+ENVIRONMENT=development ENABLE_DEV_AUTH=true \
+DATABASE_URL_SYNC='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/monty_test' \
+MONTY_TEST_DATABASE_URL_SYNC='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/monty_test' \
+python -m unittest discover -s tests -v
 
-# Test ARQ réel
-export TEST_REDIS_URL='redis://127.0.0.1:6379/0'
-pytest -q tests/test_arq_worker_restart.py
+# Suite complète : ARQ, persistance PostgreSQL et web CRM réellement exécutés
+ENVIRONMENT=development ENABLE_DEV_AUTH=true \
+DATABASE_URL='postgresql+asyncpg://monty_app:<app-password>@127.0.0.1:5432/monty_test' \
+DATABASE_URL_SYNC='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/monty_test' \
+MONTY_TEST_DATABASE_URL_SYNC='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/monty_test' \
+TEST_DATABASE_URL='postgresql+asyncpg://monty_app:<app-password>@127.0.0.1:5432/monty_test' \
+TEST_DATABASE_URL_SYNC='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/monty_test' \
+TEST_REDIS_URL='redis://127.0.0.1:6379/0' \
+JWT_SECRET='<test-jwt-secret>' RLS_CONTEXT_SECRET='<test-rls-secret>' \
+python -m unittest discover -s tests -v
+
+# Cibles séparées
+python -m unittest tests.test_postgres_persistence_integration -v
+python -m unittest tests.test_arq_worker_restart -v
 
 # Frontend
 cd ../frontend
 npm run lint
 npm run typecheck
-E2E_BACKEND_PORT=8200 E2E_FRONTEND_PORT=3200 npx playwright test --reporter=list
+NODE_ENV=production npm run build
+E2E_RUN_MIGRATIONS=1 PYTHON_BIN=/tmp/venv/bin/python \
+E2E_BACKEND_PORT=8100 E2E_FRONTEND_PORT=3100 npx playwright test
 
 # Pile Docker de test
 cd ..
@@ -237,7 +258,6 @@ docker exec -i monty-saas-postgres-1 psql -U monty -d monty_restore_test < /tmp/
 | 42 PR ouvertes / empilées | Moyen | Risque de doublons et conflits | Définir un ordre d'intégration unique |
 | CI distante absente sur la branche locale | Moyen | Branche non poussée | Pousser et ouvrir une PR de validation (autorisation humaine) |
 | APK non testé | Faible pour le web | `apksigner` absent ; hors périmètre web | Rejouer avant bêta mobile |
-| `/pro` racine en 404 | Faible | Le cockpit est `/`, la page pro est `/pro/actualites` | Décider si une redirection `/pro` est souhaitée |
 
 ## 11. Actions nécessitant une intervention humaine
 
@@ -252,9 +272,9 @@ docker exec -i monty-saas-postgres-1 psql -U monty -d monty_restore_test < /tmp/
 
 ### Ce qui fonctionne réellement
 
-- Backend : 488 tests réussis (487 dans la suite + 1 ARQ), 0 échec, 8 ignorés APK justifiés.
-- Frontend : lint, typecheck, build de production et 9/9 E2E sur la pile Docker.
-- CRM : contacts acquéreurs/vendeurs, persistance, contrôle d'accès, isolation inter-agences.
+- Backend : **496 tests exécutés, 488 réussis, 0 échec, 8 ignorés APK** avec la suite complète (ARQ, persistance et web CRM inclus). La commande CI exacte donne 496 exécutés, 478 réussis, 0 échec, 18 ignorés.
+- Frontend : lint, typecheck, build de production et **9/9 E2E** sur les serveurs de test 3100/8100.
+- CRM : contacts acquéreurs/vendeurs, persistance, contrôle d'accès, isolation inter-agences ; le matching transmet désormais budget minimum, chambres et critères essentiels.
 - Portail : inscription, favoris, documents, lead public avec création de contact CRM.
 - RLS PostgreSQL : preuve SQL directe, jeton falsifié rejeté, 44 tables protégées.
 - Pile Docker/Coolify de test : 6 services healthy, redémarrage sans perte de données.
@@ -279,8 +299,9 @@ docker exec -i monty-saas-postgres-1 psql -U monty -d monty_restore_test < /tmp/
 
 ### Preuves principales
 
-- `487 passed, 9 skipped` puis `1 passed` ARQ.
-- `9 passed (11.0s)` Playwright sur `127.0.0.1:3200` + `127.0.0.1:8200`.
+- `Ran 496 tests ... OK (skipped=18)` pour la commande CI exacte.
+- `Ran 496 tests ... OK (skipped=8)` pour la suite complète ; `Ran 4 tests ... OK` pour la persistance ; `Ran 1 test ... OK` pour ARQ.
+- `9 passed (34.9s)` Playwright sur `127.0.0.1:3100` + `127.0.0.1:8100`.
 - RLS SQL : A=3, B=0, aucun contexte=0, jeton falsifié=0.
 - `/api/v1/health` : `rls_enforced:true`, `storage_persistent:true`, `dev_auth_enabled:false`.
 - ADEME : HTTP 200, `reachable:true`.
