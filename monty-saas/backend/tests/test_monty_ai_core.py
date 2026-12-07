@@ -47,6 +47,31 @@ class MontyAICoreTests(unittest.TestCase):
         self.assertIn("compute_hcsf_borrowing_capacity", res["tools_invoked"])
         self.assertTrue(calls[0][0].endswith("/api/chat"))
 
+    def test_local_llm_model_setting_is_sent_to_ollama(self) -> None:
+        core = MontyAICore()
+        base = load_settings()
+        settings = replace(
+            base,
+            local_llm_base_url="http://127.0.0.1:11434",
+            local_llm_model="qwen2.5:0.5b",
+        )
+        ctx = TenantContext(user_id="usr-model", agency_id="ag-model", role=MontyRole.DIRECTOR)
+        seen_models: list[str] = []
+
+        def fake_transport(_url: str, _headers: dict, payload: dict, _timeout: float):
+            seen_models.append(str(payload.get("model") or ""))
+            return 200, {"message": {"content": "Réponse locale avec le modèle configuré."}}
+
+        res = core.chat(
+            ctx,
+            prompt="Résume ce dossier en une phrase.",
+            task_type=MontyAITaskType.QUICK_SUMMARY,
+            settings=settings,
+            transport=fake_transport,
+        )
+        self.assertEqual(res["execution_mode"], "LOCAL_OPEN_SOURCE")
+        self.assertEqual(seen_models, ["qwen2.5:0.5b"])
+
     def test_automatic_failover_to_external_then_offline_tools(self) -> None:
         core = MontyAICore()
         base = load_settings()
