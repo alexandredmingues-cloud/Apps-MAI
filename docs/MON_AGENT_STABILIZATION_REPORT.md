@@ -1,41 +1,42 @@
-# Rapport de stabilisation MON-AGENT — 5 décembre 2026
+# Rapport de stabilisation MON-AGENT — validation réelle et préparation bêta
+
+Date de référence : 5 décembre 2026 (exécution : 7 décembre 2026)
+Dépôt : `alexandredmingues-cloud/Apps-MAI`
+Sous-projet : `monty-saas` (FastAPI + PostgreSQL/Redis + Next.js)
 
 ## 0. Périmètre, méthode et limites
 
-- Dépôt de référence : `alexandredmingues-cloud/Apps-MAI`.
-- Sous-projet applicatif : `monty-saas`.
 - Aucune Pull Request n'a été fusionnée, fermée ou réécrite.
-- Aucun déploiement production n'a été effectué.
-- Aucune base distante, aucun secret de production et aucune donnée réelle n'ont été modifiés.
-- Les tests PostgreSQL ont été exécutés sur la base locale de test `monty_test` (`127.0.0.1:5432`), pas sur Supabase ni sur une base de production.
-- Une fonctionnalité n'est déclarée validée que si une preuve reproductible est citée. Les affirmations des descriptions de PR ne sont pas reprises comme des preuves.
-- Les statuts utilisés sont exclusivement : `VALIDÉ`, `PARTIEL`, `SIMULÉ`, `NON TESTÉ`, `ÉCHEC`, `BLOQUÉ`.
+- Aucun déploiement en production, aucune migration de données réelle, aucun secret de production modifié.
+- Aucune base Supabase distante n'a été modifiée : le compte connecté ne retourne aucun projet accessible.
+- Les tests PostgreSQL locaux ont été exécutés sur `monty_test` (`127.0.0.1:5432`), avec le rôle runtime `monty_app`.
+- La pile Docker de test (`monty-saas-*`) utilise une base PostgreSQL et un Redis dédiés, distincts de la base locale de tests.
+- Une fonctionnalité n'est déclarée validée que si une preuve reproductible est citée. Les descriptions de PR ne sont pas prises comme preuves.
+- Statuts utilisés exclusivement : `VALIDÉ`, `PARTIEL`, `SIMULÉ`, `NON TESTÉ`, `ÉCHEC`, `BLOQUÉ`.
 
 ## 1. Audit GitHub : branches et Pull Requests
 
-42 Pull Requests étaient ouvertes au moment de l'audit final. Les PR citées par la mission et les PR directement liées sont résumées ci-dessous.
+État au 7 décembre 2026 : **42 PR ouvertes**, dont **40 en draft** et **10 en conflit**. Aucune n'est prête à une fusion automatique.
 
-| PR | Branche source → cible | Dernier état | Apport principal | Tests / CI | Risque | Décision recommandée |
+| PR | Branche source → cible | État | Apport | CI / tests | Risque | Décision |
 |---|---|---|---|---|---|---|
-| #2 | `brand/mon-agent-identity-2026` → `audit/production-readiness-2026-11` | Draft, `MERGEABLE`, MAJ 2026-12-04, 100 commits, 86 fichiers | Identité et expérience produit | CI de la branche en échec (runs 46023587670 et 46023575407) | Moyen : branche empilée, cible intermédiaire | Conserver, corriger la CI, ne pas fusionner en l'état |
-| #4 | `migration/flutter-multiplatform-2026-11` → `main` | Draft, `CONFLICTING`, MAJ 2026-11-29, 47 commits, 37 fichiers | Migration Flutter multiplateforme | CI Flutter/Tri-platform réussie le 2026-11-29 (runs 46248489892, 46248489815) | Élevé : conflits avec `main` | Conserver, résoudre les conflits sur branche dédiée |
-| #64 | `fix/site-completion-2026-12-02` → `integration/pr54-pr56-2026-12-01` | Draft, `MERGEABLE`, MAJ 2026-12-03, 26 commits, 61 fichiers | CRM, critères acquéreur/vendeur, persistance PostgreSQL | Workflow « MON-AGENT Web CRM Validation » réussi (run 47073063198) | Moyen : cible intermédiaire, pas `main` | Conserver comme candidat d'intégration |
-| #75 | `infra/coolify-migration-2026-12-03` → `fix/site-completion-2026-12-02` | Draft, `MERGEABLE`, MAJ 2026-12-03, 3 commits, 2 fichiers | Préparation Coolify | Aucun run CI distant sur cette branche ; stack locale testée antérieurement | Moyen : migration de données non faite | Conserver, compléter le plan de bascule |
-| #79 | `docs/master-progress-continuous-grok-2026-12-04-v7` → `main` | Draft, `MERGEABLE`, 1 commit, 1 fichier | Registre de pilotage | Run CI 47404913255 réussi | Faible : documentation | Conserver |
-| #80 | `docs/master-progress-continuous-grok-2026-12-06-v3` → `main` | Draft, `MERGEABLE`, 1 commit, 1 fichier | Registre de pilotage | Non vérifié dans cet audit | Faible : documentation | Conserver |
-| #58 | `integration/pr54-pr56-2026-12-01` → `main` | Draft, `MERGEABLE`, 100 commits, 82 fichiers | Garde-fous stockage/RLS, corrections tenant/lint | CI à revalider | Moyen : agrégat de plusieurs lots | Conserver comme candidat d'intégration |
-| #63 | `fix/interconnections-tenant-isolation-2026-12-02-v2` → `integration/pr54-pr56-2026-12-01` | Draft, `MERGEABLE`, 2 commits, 2 fichiers | Isolation tenant des interconnexions, documents, KPIs | Recoupe les corrections de ce rapport | Moyen : doublons possibles | Conserver, comparer avant intégration |
-| #59 | `migration/supabase-only-2026-12-01` → `main` | Draft, `MERGEABLE` | Plan de retrait Firebase / migration Supabase | Aucun test Supabase distant réalisé | Élevé : migration de données non exécutée | Conserver, ne pas exécuter sans sauvegarde |
-| #60 | `fix/supabase-rls-secret-provisioning-2026-12-01` → `main` | Draft, `MERGEABLE` | Provisionnement du secret RLS Supabase | Non testé sur Supabase distant | Moyen | Conserver |
-| #1, #54, #50, #26, #25, #22, #21, #20, #19 | Diverses → `main` | Draft ou `CONFLICTING` | Audits et lots antérieurs | Conflits avec `main` | Élevé | Ne pas fusionner ; revue d'archivage |
+| #2 | `brand/mon-agent-identity-2026` → `audit/production-readiness-2026-11` | Draft, `MERGEABLE`, 100 commits, 86 fichiers | Identité et expérience produit | Frontend/Firestore/Android OK ; **Backend FastAPI en échec** ; Supabase Preview ignoré | Moyen (empilée) | Conserver ; corriger le backend ; ne pas fusionner en l'état |
+| #4 | `migration/flutter-multiplatform-2026-11` → `main` | Draft, **`CONFLICTING`**, 47 commits, 37 fichiers | Migration Flutter multiplateforme | Flutter, backend, iOS, frontend et Kotlin OK au dernier run | Élevé (conflits avec `main`) | Conserver ; résoudre les conflits sur branche dédiée ; hors périmètre web |
+| #64 | `fix/site-completion-2026-12-02` → `integration/pr54-pr56-2026-12-01` | Draft, `MERGEABLE`, 26 commits, 61 fichiers | CRM acquéreur/vendeur, persistance PostgreSQL | Backend, frontend et Playwright OK ; runs annulés à côté | Moyen (cible intermédiaire) | Conserver comme candidat d'intégration |
+| #75 | `infra/coolify-migration-2026-12-03` → `fix/site-completion-2026-12-02` | Draft, `MERGEABLE`, 3 commits, 2 fichiers | Préparation Coolify | Pas de run backend dédié ; validation locale réalisée dans ce cycle | Moyen (pas de migration de données) | Conserver ; compléter par le runbook bêta |
+| #79 | `docs/master-progress-continuous-grok-2026-12-04-v7` → `main` | Draft, `MERGEABLE`, 1 commit | Registre de pilotage | Backend, Firestore, frontend, Android OK | Faible | Conserver |
+| #80 | `docs/master-progress-continuous-grok-2026-12-06-v3` → `main` | Draft, `MERGEABLE`, 1 commit | Registre de pilotage | Backend, Firestore, frontend, Android OK | Faible | Conserver |
+| #58 | `integration/pr54-pr56-2026-12-01` → `main` | Draft, `MERGEABLE`, 100 commits, 82 fichiers | Garde-fous stockage/RLS, corrections tenant/lint | Backend, Firestore, frontend, release Android OK ; **émulateur et tests Kotlin en échec** | Moyen (agrégat) | Conserver comme candidat ; ne pas fusionner avant revue |
+| #63 | `fix/interconnections-tenant-isolation-2026-12-02-v2` → `integration/pr54-pr56-2026-12-01` | Draft, `MERGEABLE`, 2 commits | Isolation tenant des interconnexions/documents/KPIs | Pas de run dédié | Moyen (recoupe #58/#64) | Comparer avant intégration |
+| #1, #11, #12, #13, #15, #16, #17 | Chaîne RLS/sécurité → branches empilées | Drafts, majoritairement `MERGEABLE` | Contexte RLS signé, gardes de rôles, preuves runtime | Tests unitaires/statiques présents ; pas de validation Supabase distante | Élevé si fusion en cascade | Ne pas fusionner en l'état ; ordre d'intégration à définir |
+| #19, #20, #21, #22, #25, #26, #50, #54, #56, #59, #60 | Diverses → `main` | Drafts ou `CONFLICTING` | Audits et lots antérieurs | Conflits ou CI partielle | Élevé | Ne pas fusionner ; revue d'archivage |
 
 Constats :
 
-- Les PR #2, #4, #64, #75, #79 et #80 sont toutes en draft ; aucune n'est prête à une fusion automatique.
-- #4 est explicitement en conflit avec `main`.
-- #64 et #75 sont empilées sur des branches d'intégration, pas sur `main`.
-- Plusieurs PR se recouvrent (isolation tenant, RLS, CRM). Une fusion en cascade créerait des doublons et des conflits ; aucune fusion n'a donc été tentée.
-- La branche locale de stabilisation n'a pas été poussée ; elle n'a pas de run CI distant.
+- Les PR #2, #4, #64, #75, #79 et #80 sont toutes en draft.
+- #4 est explicitement en conflit avec `main` ; #2, #64 et #75 sont empilées sur des branches intermédiaires.
+- Plusieurs PR se recouvrent (RLS, isolation tenant, CRM). Une fusion en cascade créerait des doublons et des conflits ; aucune fusion n'a été tentée.
+- La branche locale de stabilisation n'a pas été poussée ; elle n'a donc pas de run CI distant.
 
 ## 2. Version de référence
 
@@ -44,336 +45,250 @@ Constats :
 | Branche stable de référence | `stabilization/reference-2026-12-05` |
 | Commit de départ | `1d1ff331a6f1930926da57859e4c581f4751c190` |
 | Branche de travail | `fix/mon-agent-stabilization-2026-12-05` |
-| Commit correctifs infrastructure antérieurs | `366c60a` |
-| Commit correctifs backend/tests antérieurs | `b48274c` |
-| Commit final des correctifs de ce cycle | `e9447940cde065b7a81bfc83243105e808d97d7e` |
-| État final | Branche locale dédiée, non poussée, non fusionnée ; rapport versionné dans le commit de documentation suivant |
+| Commit correctifs IA/Coolify de ce cycle | `e468ef4` |
+| Commit de documentation | ce rapport (dernier commit de la branche) |
+| État | Branche locale dédiée, non poussée, non fusionnée, non déployée |
 
-Le commit de départ contient déjà les apports des lots d'infrastructure et de durcissement antérieurs. La version de référence n'a pas été reconstruite depuis zéro.
+La branche de travail est empilée sur `infra/coolify-migration-2026-12-03` (PR #75), elle-même empilée sur `fix/site-completion-2026-12-02` (PR #64). Ce n'est pas une branche basée directement sur `main` : c'est un candidat d'intégration, pas une version de production.
 
 ## 3. Registre fonctionnel de référence
 
-| Fonctionnalité | État | Preuve | Limite |
-|---|---|---|---|
-| Authentification agence / particulier | VALIDÉ | E2E Playwright : création d'agence, session JWT, création de compte particulier | Pas de test de récupération de mot de passe |
-| CRM : création/modification de contacts acquéreurs et vendeurs | VALIDÉ | E2E `crm-buyer-seller.spec.ts` : persistance après rechargement/déconnexion, création vendeur avec caractéristiques | Pas de test de suppression massive |
-| CRM : critères de recherche acquéreur | VALIDÉ | E2E : secteurs, types, pièces, chambres, surface, budget | Recherche plein texte non testée |
-| CRM : matching acquéreurs/biens | PARTIEL | Test PostgreSQL `test_buyer_creation_emits_match_notification_in_postgres` OK | Pas de parcours E2E complet du matching |
-| CRM : Kanban et suivi commercial | NON TESTÉ | Composants présents (`CrmCockpitPanel`) | Aucun test E2E dédié |
-| CRM : historique des actions | PARTIEL | Requêtes `audit_logs` scopées et testées par les gardes SQL | Pas de test E2E d'affichage |
-| Espace particulier : inscription, connexion, espace personnel | VALIDÉ | E2E `public-site.spec.ts` et création de compte particulier | — |
-| Espace particulier : favoris | VALIDÉ | E2E : `GET /api/v1/portal/favorites` 200 après inscription | — |
-| Espace particulier : documents | VALIDÉ | E2E : upload réel d'une pièce dans le coffre documentaire (201 puis 200) | Antivirus non testé |
-| Espace particulier : visites et offres | PARTIEL | Requêtes agenda/offres scopées et testées par gardes SQL | Pas de parcours E2E visites/offres |
-| Fiches biens et annonces | VALIDÉ | E2E pages publiques + API `marketplace/listings` 200 | — |
-| Estimations et simulateurs | PARTIEL | Pages `/simulateurs` construites ; tests backend de domaines | Pas de test E2E de chaque simulateur |
-| DVF, BAN, cadastre, PLU | PARTIEL | Connecteurs et tests unitaires présents | Appels externes réels non exécutés dans cet audit |
-| DPE / ADEME | PARTIEL | Contrat ADEME réparé (`dpe03existant`), 2 tests de contrat OK | Appel HTTP réel ADEME non exécuté |
-| Deal Score | NON TESTÉ | Code présent | Aucune preuve d'indication « données insuffisantes » en parcours réel |
-| AI Core : routage, fallback, PII, clés masquées | PARTIEL | 7 tests `test_monty_ai_core.py` OK | Aucune inférence LLM réelle |
-| AI Core : Ollama | NON TESTÉ | Aucun serveur Ollama installé ou joignable | Compatibilité réelle non prouvée ; seul le contrat HTTP a été simulé |
-| Chatbot connecté aux fonctions autorisées | PARTIEL | Route `/api/v1/monty-ai/chat` câblée côté frontend ; 401 sans jeton | Pas de test d'un chat complet avec outil autorisé |
-| Administration : agences, utilisateurs, permissions | PARTIEL | RBAC et isolation testés ; E2E multi-agences | Personnalisation visuelle des agences non testée |
-| Notifications | PARTIEL | Notification de matching persistée en PostgreSQL | Affichage UI non testé |
-| Flutter multiplateforme | PARTIEL | Preuve antérieure : 115 tests, `flutter analyze` 0 issue, build release réussi | Non réexécuté dans ce cycle ; APK non installé |
-| Coolify | PARTIEL | `docker compose config` OK ; images backend/frontend construites ; conteneurs smoke healthy/200 | Stack 5 services non relancée ce cycle ; pas de déploiement production |
-| Supabase distant | NON TESTÉ | `supabase_list_projects` retourne une liste vide pour ce compte | Migration et RLS Supabase non validées |
+| Domaine | État | Preuve | Problème / limite | Action |
+|---|---|---|---|---|
+| Authentification agence et particulier | VALIDÉ | Inscription agence et client réelles ; JWT ; E2E Playwright | Récupération de mot de passe non testée | Tester le reset avant bêta |
+| CRM : contacts vendeurs/acquéreurs, création/modification | VALIDÉ | 9/9 E2E sur la pile Docker ; persistance après rechargement/déconnexion | Suppression massive non testée | Ajouter un test de suppression |
+| CRM : critères de recherche acquéreur | VALIDÉ | E2E : secteurs, types, pièces, chambres, surface, budget | Recherche plein texte non testée | Ajouter un test |
+| CRM : matching acquéreurs/biens | PARTIEL | `POST /calculators/matching` → score 99, critères conformes | Pas de parcours E2E complet du matching | Ajouter un E2E matching |
+| CRM : Kanban / suivi commercial | NON TESTÉ | Onglets pipeline présents (`PortfolioMatchingPipelinePanel`) | Aucun composant Kanban explicite ni test dédié | Décider si le pipeline remplace le Kanban |
+| CRM : historique des actions | PARTIEL | `audit_logs` scopés et gardes SQL testés | Affichage UI non testé | Ajouter un E2E d'historique |
+| Espace particulier : inscription, connexion, espace personnel | VALIDÉ | E2E `public-site.spec.ts` ; `POST /auth/register-client` → 201 | — | — |
+| Espace particulier : favoris | VALIDÉ | API Docker : 0 → ajout 201 → 1 favori | Pas d'E2E UI favoris | Ajouter un E2E favoris |
+| Espace particulier : documents | VALIDÉ | E2E : upload réel PDF → 201 puis affichage | Antivirus non testé | Ajouter un scan antivirus |
+| Espace particulier : demandes de renseignements / leads | VALIDÉ | `POST /marketplace/public-leads` → 201, `status=NEW`, contact CRM créé | Pas d'E2E UI du formulaire complet | Ajouter un E2E lead |
+| Espace particulier : visites et offres | PARTIEL | Requêtes portfolio/agenda scopées et testées ; API antérieure | Pas de parcours E2E visites/offres | Ajouter un E2E |
+| Fiches biens et annonces | PARTIEL | `/annonces` 200, catalogue de démonstration signalé | Aucune annonce publique réelle dans la base Docker | Créer un jeu de données de démo |
+| Estimations et simulateurs | VALIDÉ | HCSF 200 ; matching 200 ; DVF 200 ; sale-timeline 200 | Pas d'E2E de chaque simulateur | Ajouter des E2E ciblés |
+| DVF : calcul sur comparables fournis | VALIDÉ | `POST /calculators/dvf` → fourchette 344–404 k€, score 35 | Échantillon < 15 → « Données DVF insuffisantes » | Conserver l'avertissement |
+| DVF : données live / cache | PARTIEL | `POST /price-index/evaluate` avec adresse → `DONNEES_INSUFFISANTES`, 0 comparable | Cache DVF non peuplé ; synchronisation non exécutée | Lancer le job de sync DVF avant bêta |
+| BAN | VALIDÉ | Autocomplete et reverse réels → 200, coordonnées Montpellier | — | — |
+| DPE / ADEME | VALIDÉ | Appel réel → `reachable:true`, 2 diagnostics Montpellier | Dépendance réseau externe | Surveiller la disponibilité |
+| Cadastre / PLU | NON TESTÉ | Aucun endpoint cadastre/PLU trouvé ; BAN indique « requiert cadastre IGN » | Fonctionnalité absente ou non exposée | Cadrer avant de la déclarer disponible |
+| Deal Score | PARTIEL | Price Index renvoie explicitement `DONNEES_INSUFFISANTES` quand l'échantillon manque | Pas de libellé « Deal Score » dans l'UI | Ajouter un libellé explicite et un test |
+| AI Core : routage, fallback, PII, clés masquées | VALIDÉ | Tests AI Core + fallback `TOOL_ASSISTED_OFFLINE` observé | — | — |
+| IA / Ollama réel | VALIDÉ | `POST /monty-ai/chat` → `LOCAL_OPEN_SOURCE`, « Paris », 5,6 s ; HCSF outil invoqué | Modèle 3b : fidélité insuffisante (a écrit 484 € au lieu de 350 484 €) | Utiliser `qwen2.5:7b-instruct` et ajouter une consigne de copie exacte |
+| IA : gestion des fournisseurs/clés | PARTIEL | `admin/engines` OK ; configuration clé refusée 403 pour un DIRECTOR non platform-admin | `PLATFORM_ADMIN_USER_IDS` non configuré : personne ne peut configurer une clé | Configurer un platform admin de test |
+| Administration : agences, utilisateurs, permissions | VALIDÉ | `/admin/overview` OK ; RBAC testé ; agent refusé sur `team:manage` | Personnalisation visuelle des agences non testée | Ajouter un test de personnalisation |
+| Notifications | PARTIEL | Notification de matching persistée ; compteur non lu | Affichage UI non testé | Ajouter un E2E notifications |
+| Flutter / Android | NON TESTÉ | Hors périmètre web de cette phase | Preuves antérieures seulement ; APK non réexécuté | Rejouer avant une bêta mobile |
+| Supabase distant | BLOQUÉ | `supabase_list_projects` → `[]` | Aucun projet accessible ; RLS Supabase non validée | Créer un projet de test avec autorisation |
+| Coolify | PARTIEL | Stack 6 services healthy ; frontend/back 200 ; compose valide | Pas de DNS/TLS public, pas de déploiement bêta réel | Déployer sur un hôte de test |
 
-## 4. Audit fonctionnel et preuves
+## 4. Sécurité et isolation multi-agences
 
-### 4.1 CRM
+### 4.1 Preuve SQL directe de la RLS
 
-Preuves E2E finales (9 tests Playwright réussis, 26,6 s) :
+Base Docker de test, rôle runtime `monty_app` (`rolsuper=false`, `rolbypassrls=false`) :
 
-- `persistance acquéreur après rechargement, déconnexion et modification` : OK.
-- `création vendeur avec caractéristiques du bien persistées` : OK.
-- `validation UI et contrôle d'accès du module CRM` : OK.
-- `erreur API 503 et jeton invalide : pas de faux succès, session nettoyée` : OK.
-- `une agence ne peut ni lire, ni modifier, ni annoter les contacts d'une autre` : OK.
-- `le suivi d'une tâche inconnue renvoie 403 sans révéler son existence` : OK.
+- sans jeton de contexte : `SELECT count(*) FROM crm_contacts` → **0** ;
+- avec jeton signé de l'agence A : **3** contacts visibles ;
+- avec jeton signé de l'agence B : **0** contact visible ;
+- avec jeton A falsifié (un caractère modifié) : **0** contact visible.
 
-Ces tests utilisent l'API réelle et une base PostgreSQL réelle. Ils ne sont pas des mocks.
+Après redémarrage du backend, l'API de l'agence A retourne **4** contacts (le 4e provient du lead public créé pendant les tests) ; l'agence B reste à 0. La RLS n'est donc pas seulement une garde applicative : elle est appliquée par PostgreSQL.
 
-Un run intermédiaire a produit 8/9 après l'exécution de la suite backend : le secret RLS de la base avait été laissé à une valeur de test par `test_web_crm_e2e_api`. Le défaut d'isolation a été corrigé (`tearDownClass` restaure le secret précédent), puis deux exécutions finales consécutives ont donné 9/9.
+Autres contrôles :
 
-### 4.2 Espace particulier
+- 51 tables `public`, dont **44 avec `relrowsecurity = true`**.
+- `monty_app` : `rolsuper=false`, `rolbypassrls=false`, `rolcanlogin=true`.
+- `monty_service` : `rolbypassrls=true` (rôle de service assumé, séparé).
+- `monty_auth` : `rolbypassrls=true`, `rolcanlogin=false`.
+- Cross-agency API : `PATCH` d'un contact de B avec le jeton A → **403**.
+- E2E : lecture, modification et annotation inter-agences refusées ; tâche inconnue → 403 sans révélation.
+- Tests PostgreSQL : persistance après reconnexion, écriture inter-agence bloquée, purge RGPD scopée.
 
-- Création de compte particulier : `POST /api/v1/auth/register-client` → 201.
-- Favoris : `GET /api/v1/portal/favorites` → 200.
-- Documents : `GET /api/v1/portal/documents` → 200, `POST /api/v1/portal/documents` → 201, upload de contenu → 200.
-- Pages publiques : navigation réelle, recherche d'annonces, catalogue de démonstration signalé.
-- Les nouveaux comptes particuliers sont rattachés à un tenant public explicite (`MON-AGENT Particuliers France` ou `Portugal`) et non à la première agence métier.
+### 4.2 Sauvegarde et restauration
 
-### 4.3 Immobilier et données
+Test local non destructif :
 
-- ADEME : dataset corrigé de `dpe-v2-logements-existants` vers `dpe03existant`, champs `numero_dpe`, `etiquette_dpe`, `code_postal_ban`, etc. Deux tests de contrat couvrent le nouveau format et l'ancien format en repli.
-- Les appels HTTP réels aux APIs externes (ADEME, DVF, BAN, cadastre, PLU) n'ont pas été exécutés dans cet audit ; ils restent à valider avec un environnement réseau autorisé.
+- `pg_dump` de `monty_saas` (base Docker de test) : **205 Ko**, sortie 0.
+- Restauration dans `monty_restore_test` : sortie 0.
+- Contrôles : **51 tables**, **7 contacts**, **12 agences**, **2 biens** dans la copie.
+- La base de restauration est une base scratch créée pour le test ; aucune donnée de production n'a été touchée.
 
-## 5. Sécurité et base de données
+### 4.3 Secrets et sessions
 
-### 5.1 RLS PostgreSQL
+- Aucun `.env`, `.pem`, `.key` ou keystore réel suivi par Git.
+- `dev_auth_enabled: false` sur la pile Docker de test.
+- `openai_configured: false` ; aucune clé fournisseur réelle dans l'environnement testé.
+- Les secrets RLS/JWT de test sont des valeurs explicites de test, jamais des secrets de production.
+- Les clés API sont masquées (`••••`) et la configuration est réservée aux platform admins.
 
-Preuves locales :
-
-- 44 tables `public` avec `relrowsecurity = true`.
-- `monty_app` : `rolsuper = false`, `rolbypassrls = false`, `rolcanlogin = true`.
-- `monty_service` : `rolbypassrls = true` (rôle de service assumé).
-- `monty_auth` : `rolbypassrls = true`, `rolcanlogin = false` (provisionnement hors ligne).
-- 495 tests backend exécutés avec `TEST_DATABASE_URL` pointant sur `monty_app`, 0 échec, 0 test ignoré.
-- 4 tests de persistance/isolation dans `test_postgres_persistence_integration.py` :
-  - `test_data_persists_across_reconnect_and_rls_isolates_agencies` : OK.
-  - `test_rls_blocks_cross_agency_write` : OK (l'écriture inter-agence lève bien une exception).
-  - `test_rgpd_purge_is_tenant_scoped` : OK.
-  - `test_buyer_creation_emits_match_notification_in_postgres` : OK.
-
-Point méthodologique important : un test RLS exécuté avec le rôle `postgres` (superuser) est un faux positif, car PostgreSQL bypass les policies pour les superusers. Les tests ci-dessus ont été relancés avec le rôle runtime `monty_app`, qui est `NOBYPASSRLS`. C'est cette exécution qui constitue la preuve.
-
-### 5.2 Isolation multi-agences et tenants publics
-
-- Migration `0037_public_client_tenant` : ajout de `agencies.is_public_client_tenant`, création de deux tenants publics FR/PT, réécriture de `monty_auth_register_client` et `monty_auth_firebase_resolve_client`.
-- Un compte particulier auto-inscrit ne rejoint plus la première agence métier. Test PostgreSQL : `test_client_signup_uses_public_tenant_without_joining_business_agency` OK ; test Portugal OK.
-- Le RPC `monty_client_document_notify` vérifie désormais le contexte RLS signé (`monty_current_agency_id`, `monty_current_user_id`), l'appartenance active et la propriété du document. Tests : document d'un autre propriétaire refusé, paramètres inter-tenant refusés.
-- Les leads publics refusent explicitement le tenant public comme agence cible (`test_public_lead_rejects_the_public_client_tenant`).
-- Le worker ARQ exclut les tenants publics de la découverte d'agences (`is_public_client_tenant = false`).
-- Test PostgreSQL : deux agences indépendantes, lecture croisée = 0 ligne, écriture croisée = exception.
-- E2E : une agence ne peut ni lire, ni modifier, ni annoter les contacts d'une autre.
-- E2E : une tâche inconnue renvoie 403 sans révéler son existence.
-
-### 5.3 Sauvegarde et restauration
-
-Test local réversible exécuté ce cycle :
-
-- `pg_dump` de `monty_test` au format custom : 274 Ko, SHA-256 `c17d3ce31e09e02eca3f6c28e5be81db35ba3489c7880ae9a526bd91595c55f8`.
-- Restauration dans `monty_restore_test` : OK.
-- Comparaison : 51 tables dans les deux bases ; 2 agences dans les deux bases.
-- Base de restauration et dump supprimés après le test.
-
-### 5.4 Secrets
-
-- Aucun fichier `.env` réel, `.pem`, `.key`, `.jks` ou `key.properties` suivi par Git.
-- Les fichiers suivis sont des `.env.example`.
-- Aucun motif de clé privée ou de jeton de production détecté dans les fichiers modifiés.
-- Les secrets de test RLS/JWT sont des valeurs de test explicitement définies dans les modules de test.
-
-## 6. Qualité et tests
+## 5. Qualité et tests
 
 | Contrôle | Résultat | Détail |
 |---|---|---|
-| Backend `unittest discover` | VALIDÉ | 495 tests exécutés, 495 réussis, 0 échec, 0 erreur, 0 ignoré (185,8 s) |
-| Backend `compileall` | VALIDÉ | Aucune erreur de compilation |
-| Migrations/RLS | VALIDÉ | Chaîne Alembic jusqu'à `0037_public_client_tenant`, tests d'intégration OK |
-| Persistance/RLS runtime | VALIDÉ | 4 tests avec `monty_app` |
-| ADEME DPE | VALIDÉ | 2 tests de contrat |
-| Gardes SQL interconnexions | VALIDÉ | 7 tests |
-| AI Core | VALIDÉ | 7 tests |
-| Worker ARQ réel | VALIDÉ | 1 test avec Redis local (`test_arq_worker_restart`) |
-| Vérification signature APK | VALIDÉ | 8 tests avec `apksigner` et `openssl` installés |
-| Frontend lint | VALIDÉ | `eslint . --max-warnings 0` |
-| Frontend typecheck | VALIDÉ | `tsc --noEmit` |
-| Frontend build | VALIDÉ | `next build`, 12 routes générées |
-| E2E Playwright | VALIDÉ | 9 tests réussis (26,6 s), deux exécutions finales consécutives |
-| Firestore rules | VALIDÉ | 13 tests réussis (exécution antérieure) |
-| Android Kotlin | VALIDÉ | 13 tests, build réussi (exécution antérieure) |
-| Flutter | PARTIEL | 115 tests, `flutter analyze` 0 issue, build release réussi (exécution antérieure, non réexécutée) |
-| APK release | PARTIEL | APK 50 Mo construit ; signature debug d'origine, re-signé avec une clé de test non-debug ; installation non testée |
-| Coolify compose | VALIDÉ | `docker compose config -q` OK |
-| Images Docker | VALIDÉ | backend et frontend construits |
-| Smoke backend conteneur | VALIDÉ | conteneur `healthy`, `GET /api/v1/health` 200, `rls_enforced: true` |
-| Smoke frontend conteneur | VALIDÉ | `GET /` 200, titre `MON-AGENT` |
+| Backend, suite complète avec intégration PostgreSQL | **VALIDÉ** | **487 réussis, 9 ignorés, 0 échec** en 4 min 14 s |
+| Test ARQ réel relancé séparément | **VALIDÉ** | 1 réussi (16,96 s) avec Redis local ; total exécuté : **488 réussis** |
+| Tests ignorés | 9 | 1 ARQ (variable `TEST_REDIS_URL` absente du run global) + 8 APK (`apksigner` absent) |
+| Frontend lint | **VALIDÉ** | `eslint . --max-warnings 0`, sortie 0 |
+| Frontend typecheck | **VALIDÉ** | `tsc --noEmit`, sortie 0 |
+| Frontend build | **VALIDÉ** | Build de production Docker réussi ; image servie sur `127.0.0.1:3200` |
+| E2E Playwright sur la pile Docker | **VALIDÉ** | **9/9 réussis en 11,0 s** |
+| Compose Coolify | **VALIDÉ** | `docker compose config -q` avec l'override de test, sortie 0 |
+| Santé des 6 services | **VALIDÉ** | backend, frontend, worker, PostgreSQL, Redis, Ollama : healthy |
+| Persistance après redémarrage | **VALIDÉ** | contacts API : 4 avant → 4 après redémarrage backend |
+| ADEME réel | **VALIDÉ** | HTTP 200, `reachable:true`, 2 enregistrements |
+| BAN réel | **VALIDÉ** | autocomplete et reverse 200 |
+| DVF live | **PARTIEL** | 0 comparable en cache → `DONNEES_INSUFFISANTES` explicite |
+| Supabase distant | **BLOQUÉ** | aucun projet accessible |
+| APK / Flutter | **NON TESTÉ** | hors périmètre web ; outils de signature absents |
 
-Le total backend de 495 tests inclut les tests précédemment ignorés : le test ARQ a été exécuté avec Redis local, et les 8 tests APK avec `apksigner`/`openssl`. Aucun test n'a été remplacé par un mock pour obtenir un résultat vert.
+Aucun test n'a été remplacé par un mock pour obtenir un résultat vert. Les 9 ignorés sont explicitement justifiés par des prérequis absents, pas par un échec masqué.
 
-### CI GitHub
-
-| Run | Branche | Conclusion | Observation |
-|---|---|---|---|
-| [47404913255](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/47404913255) | `docs/master-progress-continuous-grok-2026-12-04-v7` | Succès | Tri-platform |
-| [47073063198](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/47073063198) | `fix/site-completion-2026-12-02` | Succès | Web CRM Validation |
-| [46248489892](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/46248489892) | `migration/flutter-multiplatform-2026-11` | Succès | Flutter Multiplatform |
-| [46248489815](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/46248489815) | `migration/flutter-multiplatform-2026-11` | Succès | Tri-platform |
-| [46023587670](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/46023587670) | `brand/mon-agent-identity-2026` | Échec | Tri-platform |
-| [46023575407](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/46023575407) | `brand/mon-agent-identity-2026` | Échec | Tri-platform |
-
-La branche locale `fix/mon-agent-stabilization-2026-12-05` n'a pas été poussée ; elle n'a donc pas de run CI distant. Les résultats ci-dessus sont ceux de l'environnement local.
-
-## 7. Flutter et Android
-
-- Tests Flutter : 115 réussis (exécution antérieure).
-- `flutter analyze` : 0 issue (exécution antérieure).
-- Build release : réussi en 4 min 35 s (exécution antérieure).
-- APK produit : `app-release.apk`, 50 Mo, SHA-256 `0be43d3a8cee12e41c43ccfee2b63e4bba0761e9fc02097922d3357adf0370a7`.
-- Signature d'origine : `CN=Android Debug` (empreinte SHA-256 `f6a7023b...`). Cet APK ne doit pas être présenté comme une release de production.
-- Re-signature de contrôle avec une clé de test non-debug : `CN=MON-AGENT Test Release`, SHA-256 `3ee145e2...`, APK re-signé SHA-256 `653c7e3c...`. Cette clé est jetable et ne doit pas être utilisée en production.
-- Installation et exécution sur appareil/émulateur : NON TESTÉ, aucun `adb` ni émulateur disponible.
-- L'ancienne application Kotlin n'a pas été supprimée ; 13 tests Kotlin et le build Android restent valides.
-- Ce cycle n'a pas réexécuté Flutter ; les preuves ci-dessus sont antérieures et doivent être rejouées avant une beta mobile.
-
-## 8. IA et Ollama
-
-- 7 tests AI Core réussis : routage local prioritaire Ollama, fallback externe puis outils hors ligne, blocage des fournisseurs externes en mode confidentiel, file de validation humaine, masquage strict des clés API, redaction PII/RGPD, garde anti-injection.
-- Route `POST /api/v1/monty-ai/chat` : 401 sans jeton (`Authentification Bearer requise`), donc protection d'accès effective.
-- Aucun serveur Ollama installé ou joignable (`127.0.0.1:11434` refuse la connexion).
-- Aucune clé de fournisseur LLM configurée dans l'environnement de test (`openai_configured: false`).
-- Un stub HTTP local a validé le contrat de transport Ollama : `POST /api/chat`, `model` transmis, `stream: false`, messages `system` + `user`, réponse `message.content` correctement extraite. Ce test est une simulation de protocole, pas une inférence réelle.
-- Conclusion : le routage et les garde-fous sont testés ; l'inférence LLM réelle et la compatibilité Ollama réelle restent NON TESTÉES. Le chatbot ne peut pas être déclaré opérationnel de bout en bout.
-
-## 9. Infrastructure Coolify
+## 6. Infrastructure Coolify
 
 Preuves de ce cycle :
 
-- `docker compose -f coolify.compose.yml config -q` : OK.
-- Image backend `monty-backend-test:local` construite.
-- Image frontend `monty-frontend-test:local` construite.
-- Conteneur backend smoke : `Up (healthy)`, `GET /api/v1/health` → 200, `database_reachable: true`, `rls_enforced: true`, `storage_mode: postgresql_rls`.
-- Conteneur frontend smoke : `GET /` → 200, HTML contenant `MON-AGENT — Système d'exploitation immobilier multi-agences`.
-- Le worker ARQ a été validé séparément par `test_arq_worker_restart` avec Redis local.
+- `docker compose -f coolify.compose.yml -f /tmp/monty-compose-test.override.yml config -q` : OK.
+- 6 conteneurs `healthy` : `monty-saas-backend-1`, `monty-saas-frontend-1`, `monty-saas-worker-1`, `monty-saas-postgres-1`, `monty-saas-redis-1`, `ollama-test`.
+- Backend : `GET /api/v1/health` → 200, `version 2.0.0`, `environment production`, `database_reachable true`, `rls_enforced true`, `storage_mode postgresql_rls`, `storage_persistent true`, `redis_reachable true`, `dev_auth_enabled false`.
+- Frontend : `/`, `/site`, `/annonces`, `/mon-compte`, `/simulateurs`, `/actualites`, `/coproprietes`, `/publier`, `/telecharger`, `/pro/actualites` → 200. `/pro` → 404 : il n'existe pas de page racine `/pro` ; le cockpit professionnel est `/` et la page pro éditoriale est `/pro/actualites`.
+- Worker ARQ : 7 fonctions enregistrées ; logs de démarrage Redis OK ; test ARQ de redémarrage API/worker réussi.
+- Ollama : `qwen2.5:3b` disponible ; backend configuré via `OLLAMA_BASE_URL=http://host.docker.internal:11434` et `LOCAL_LLM_ALLOW_PRIVATE_HOSTS=true` dans l'override de test uniquement.
 
-Preuves antérieures (stack locale `monty-coolify-test-*`) :
+Limites : cette pile est un environnement de test local. Aucun DNS public, TLS Coolify, déploiement sur VPS, sauvegarde externe ou rollback réel n'a été testé. Aucune donnée Supabase/stockage réel n'a été migrée.
 
-| Service | État |
-|---|---|
-| backend | Up, healthy |
-| worker ARQ | Up, healthy |
-| frontend | Up, healthy |
-| PostgreSQL | Up, healthy |
-| Redis | Up, healthy |
+## 7. Corrections réalisées dans ce cycle
 
-Limites : ce déploiement est un environnement de test local. La stack complète 5 services n'a pas été relancée dans ce cycle. Aucune migration des données Supabase/stockage réel, aucun TLS public, aucune sauvegarde externe et aucun rollback réel n'ont été testés.
+1. `monty_ai_core.py` : le modèle Ollama configuré (`LOCAL_LLM_MODEL`) est désormais appliqué au moteur local avant l'appel ; sans cela, le modèle par défaut du registre pouvait différer du modèle réellement installé.
+2. Test `test_local_llm_model_setting_is_sent_to_ollama` : vérifie que `qwen2.5:0.5b` est bien transmis dans le payload Ollama.
+3. `coolify.compose.yml` : ajout de `OLLAMA_BASE_URL`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` et `LOCAL_LLM_ALLOW_PRIVATE_HOSTS` au backend et au worker.
+4. Documentation de déploiement complétée par un runbook bêta et les variables LLM.
+5. Aucune PR fusionnée, aucune branche supprimée, aucune donnée de production modifiée.
 
-## 10. Corrections réalisées
+## 8. Fichiers modifiés
 
-1. Migration `0037_public_client_tenant` : tenants publics FR/PT explicites, inscription client et Firebase rattachées à ces tenants, plus jamais à la première agence métier.
-2. `monty_client_document_notify` : vérification du contexte RLS signé, de l'appartenance active et de la propriété du document.
-3. `monty_submit_public_lead` : refus explicite du tenant public comme agence cible.
-4. `redis_tasks.py` : découverte d'agences limitée aux agences métier (`is_public_client_tenant = false`).
-5. Tests : migration statique, inscription FR/PT, isolation documentaire, lead public, restauration de mot de passe de rôle et de secret RLS.
-6. Branding frontend : remplacement des libellés utilisateur `Monty` par `MON-AGENT`, mise à jour du manifeste PWA et du titre global.
-7. Message d'erreur API frontend : suppression de la mention trompeuse de « mode démonstration local sécurisé » ; le message indique désormais que les données temps réel ne sont pas chargées.
-8. Installation locale de `apksigner` et `openssl` pour exécuter réellement les tests de signature APK.
-9. Aucune PR fusionnée, aucune branche supprimée, aucune donnée de production modifiée.
+- `monty-saas/backend/app/domain/monty_ai_core.py`
+- `monty-saas/backend/tests/test_monty_ai_core.py`
+- `monty-saas/coolify.compose.yml`
+- `monty-saas/backend/.env.example`
+- `docs/MON_AGENT_STABILIZATION_REPORT.md`
+- `monty-saas/docs/COOLIFY_MIGRATION.md`
+- `monty-saas/docs/BETA_RUNBOOK.md`
 
-## 11. Risques résiduels
+PR concernées et workflows :
+
+- PR #2 : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/2
+- PR #4 : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/4
+- PR #64 : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/64
+- PR #75 : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/75
+- PR #79 : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/79
+- Workflows : https://github.com/alexandredmingues-cloud/Apps-MAI/actions
+- La branche locale `fix/mon-agent-stabilization-2026-12-05` n'étant pas poussée, aucun workflow ne lui est associé à ce stade.
+
+## 9. Commandes exécutées (reproductibles, secrets redactés)
+
+```bash
+# Suite backend complète avec intégration PostgreSQL
+cd monty-saas/backend
+export ENVIRONMENT=development
+export DATABASE_URL='postgresql+asyncpg://monty_app:<app-password>@127.0.0.1:5432/monty_test'
+export DATABASE_URL_SYNC='postgresql+psycopg://monty:<admin-password>@127.0.0.1:5432/monty_test'
+export TEST_DATABASE_URL="$DATABASE_URL"
+export TEST_DATABASE_URL_SYNC="$DATABASE_URL_SYNC"
+export MONTY_TEST_DATABASE_URL_SYNC="$DATABASE_URL_SYNC"
+export MONTY_APP_PASSWORD='<app-password>'
+export JWT_SECRET='<test-jwt-secret>'
+export RLS_CONTEXT_SECRET='<test-rls-secret>'
+pytest -q -rs --disable-warnings
+
+# Test ARQ réel
+export TEST_REDIS_URL='redis://127.0.0.1:6379/0'
+pytest -q tests/test_arq_worker_restart.py
+
+# Frontend
+cd ../frontend
+npm run lint
+npm run typecheck
+E2E_BACKEND_PORT=8200 E2E_FRONTEND_PORT=3200 npx playwright test --reporter=list
+
+# Pile Docker de test
+cd ..
+docker compose --env-file /tmp/monty-coolify-test.env \
+  -f coolify.compose.yml -f /tmp/monty-compose-test.override.yml config -q
+curl http://127.0.0.1:8200/api/v1/health
+
+# Sauvegarde/restauration scratch
+docker exec monty-saas-postgres-1 pg_dump -U monty -d monty_saas --no-owner --no-privileges > /tmp/monty_backup_test.sql
+docker exec monty-saas-postgres-1 createdb -U monty monty_restore_test
+docker exec -i monty-saas-postgres-1 psql -U monty -d monty_restore_test < /tmp/monty_backup_test.sql
+```
+
+## 10. Risques résiduels
 
 | Risque | Niveau | Détail | Mitigation |
 |---|---|---|---|
-| APK release signé debug | Élevé | L'APK par défaut utilise `CN=Android Debug` | Fournir un keystore de production et une configuration Gradle de release |
-| IA non opérationnelle de bout en bout | Élevé | Pas d'Ollama, pas de clé fournisseur | Installer Ollama ou configurer un fournisseur, puis tester un chat réel |
-| Supabase non validé | Élevé | Aucun projet distant accessible | Créer un projet de test, appliquer les migrations, rejouer les tests RLS |
-| PR #4 en conflit | Moyen | Migration Flutter non fusionnable | Résoudre les conflits sur branche dédiée, sans toucher à `main` |
-| PR empilées (42 ouvertes) | Moyen | #64/#75/#63 dépendent de branches intermédiaires | Définir un ordre d'intégration et une branche d'intégration unique |
-| APIs externes non testées | Moyen | ADEME/DVF/BAN/cadastre/PLU | Tests d'intégration réseau contrôlés |
-| CI distante non exécutée sur la branche locale | Moyen | Pas de run GitHub pour `fix/mon-agent-stabilization-2026-12-05` | Pousser la branche et ouvrir une PR de validation (action humaine) |
-| Flutter non réexécuté | Moyen | Preuves antérieures seulement | Rejouer `flutter analyze`, `flutter test`, build release |
-| Sauvegarde/restauration seulement locale | Moyen | Pas de test sur la base de production | Répéter le test sur une copie de préproduction |
-| Stack Coolify complète non relancée | Faible | Images et smoke tests OK, stack 5 services non relancée | Relancer la stack de test avant beta |
-| 1 run E2E transitoire 8/9 | Faible | Pollution du secret RLS par un test backend | Corrigé par restauration du secret en `tearDownClass` ; 9/9 sur deux runs finaux |
+| Supabase distant non validé | Élevé | Aucun projet accessible ; RLS Supabase non prouvée | Créer un projet de test et rejouer migrations + tests RLS |
+| IA 3b peu fidèle | Élevé | Réponse HCSF a déformé 350 484 € en 484 € | Utiliser `qwen2.5:7b-instruct`, température basse, consigne de copie exacte, test de non-régression |
+| DVF live vide | Moyen | 0 comparable en cache ; Price Index en `DONNEES_INSUFFISANTES` | Lancer `run_dvf_sync_job` avant bêta et vérifier le cache |
+| Cadastre/PLU absents | Moyen | Pas d'endpoint exposé | Cadrer la fonctionnalité avant de la promettre |
+| Pas de déploiement bêta réel | Élevé | Seulement une pile Docker locale | Déployer sur un hôte Coolify de test avec DNS/TLS |
+| PR #4 en conflit | Moyen | Migration Flutter non fusionnable | Résoudre les conflits sur branche dédiée |
+| 42 PR ouvertes / empilées | Moyen | Risque de doublons et conflits | Définir un ordre d'intégration unique |
+| CI distante absente sur la branche locale | Moyen | Branche non poussée | Pousser et ouvrir une PR de validation (autorisation humaine) |
+| APK non testé | Faible pour le web | `apksigner` absent ; hors périmètre web | Rejouer avant bêta mobile |
+| `/pro` racine en 404 | Faible | Le cockpit est `/`, la page pro est `/pro/actualites` | Décider si une redirection `/pro` est souhaitée |
 
-## 12. Actions nécessitant une intervention humaine
+## 11. Actions nécessitant une intervention humaine
 
-1. Valider la création d'un keystore de release et l'ajout de la configuration Gradle signée (ne pas committer le keystore).
-2. Installer Ollama ou fournir une clé de fournisseur LLM dans un environnement de test, puis exécuter un chat réel.
-3. Créer un projet Supabase de test et rejouer les migrations + tests RLS avant toute migration de données.
-4. Décider de l'ordre d'intégration des PR #2, #4, #58, #63, #64, #75, #79, #80 ; aucune fusion n'a été faite.
-5. Autoriser le push de la branche `fix/mon-agent-stabilization-2026-12-05` et l'ouverture d'une PR de validation si souhaité.
-6. Planifier un test de restauration sur une copie de préproduction.
-7. Rejouer les tests Flutter et installer l'APK sur un appareil/émulateur avant toute beta mobile.
+1. Autoriser et préparer un hôte Coolify de bêta (DNS, TLS, secrets, volume, sauvegarde externe), puis exécuter `monty-saas/docs/BETA_RUNBOOK.md`.
+2. Créer un projet Supabase de test (coût/accès à valider) et rejouer les migrations + tests RLS, ou acter officiellement un déploiement PostgreSQL-only.
+3. Décider de l'ordre d'intégration des PR #2, #4, #58, #63, #64, #75, #79, #80 ; aucune fusion n'a été faite.
+4. Autoriser le push de `fix/mon-agent-stabilization-2026-12-05` et l'ouverture d'une PR de validation si souhaité.
+5. Installer `qwen2.5:7b-instruct` sur l'Ollama de bêta et configurer `PLATFORM_ADMIN_USER_IDS` pour la gestion des clés.
+6. Lancer le job de synchronisation DVF et vérifier le cache avant d'annoncer les estimations automatiques.
 
-## 13. Commandes exécutées (extraits reproductibles)
+## 12. Synthèse finale
 
-```bash
-# Backend : suite complète avec le rôle runtime, Redis et les outils APK
-cd monty-saas/backend
-export ENVIRONMENT=development ENABLE_DEV_AUTH=true
-export MONTY_TEST_DATABASE_URL_SYNC=postgresql+psycopg://monty:<mot-de-passe-admin>@127.0.0.1:5432/monty_test
-export TEST_DATABASE_URL=postgresql+asyncpg://monty_app:<mot-de-passe-app>@127.0.0.1:5432/monty_test
-export TEST_DATABASE_URL_SYNC=postgresql+psycopg://monty:<mot-de-passe-admin>@127.0.0.1:5432/monty_test
-export TEST_REDIS_URL=redis://127.0.0.1:6379/0
-export MONTY_APP_PASSWORD=<mot-de-passe-app>
-python -m unittest discover -s tests -v
+### Ce qui fonctionne réellement
 
-# Frontend
-cd monty-saas/frontend
-npm run lint
-npm run typecheck
-npm run build
-E2E_BACKEND_PORT=8100 E2E_FRONTEND_PORT=3100 npx playwright test --reporter=list
+- Backend : 488 tests réussis (487 dans la suite + 1 ARQ), 0 échec, 8 ignorés APK justifiés.
+- Frontend : lint, typecheck, build de production et 9/9 E2E sur la pile Docker.
+- CRM : contacts acquéreurs/vendeurs, persistance, contrôle d'accès, isolation inter-agences.
+- Portail : inscription, favoris, documents, lead public avec création de contact CRM.
+- RLS PostgreSQL : preuve SQL directe, jeton falsifié rejeté, 44 tables protégées.
+- Pile Docker/Coolify de test : 6 services healthy, redémarrage sans perte de données.
+- IA locale : Ollama réel, chat et outil HCSF invoqués.
+- APIs externes : BAN et ADEME réellement joignables.
+- Sauvegarde/restauration PostgreSQL : test scratch réussi.
 
-# Coolify
-cd monty-saas
-docker compose -f coolify.compose.yml config -q
-docker build -t monty-backend-test:local ./backend
-docker build -t monty-frontend-test:local ./frontend
-docker run -d --name monty-backend-smoke --network host -e PORT=8200 ... monty-backend-test:local
-curl http://127.0.0.1:8200/api/v1/health
+### Ce qui reste partiel ou simulé
 
-# Sauvegarde/restauration locale
-docker exec monty-pg pg_dump -U monty -d monty_test -Fc -f /tmp/monty_test_backup.dump
-docker exec monty-pg psql -U monty -d postgres -c "CREATE DATABASE monty_restore_test"
-docker exec monty-pg pg_restore -U monty -d monty_restore_test --no-owner /tmp/restore.dump
-```
+- Matching E2E, Kanban, visites/offres, notifications UI, Deal Score.
+- DVF live/cache, cadastre, PLU.
+- Gestion des clés fournisseurs (platform admin non configuré).
+- Flutter/APK (hors périmètre web, non réexécuté).
+- Coolify : validation locale seulement, pas de bêta publique.
 
-## 14. Synthèse finale
+### Ce qui ne fonctionne pas ou n'est pas prouvé
 
-### 1. Ce qui fonctionne réellement
+- Supabase distant : aucun projet accessible.
+- APK release de production : non réexécuté, outils absents.
+- Cadastre/PLU : non exposés.
+- Déploiement bêta réel : non réalisé.
 
-- Backend : 495 tests exécutés, 495 réussis, 0 échec, 0 ignoré.
-- Frontend : lint, typecheck, build et 9 tests E2E réussis.
-- CRM : création/modification de contacts acquéreurs et vendeurs, persistance, contrôle d'accès, isolation inter-agences.
-- Espace particulier : inscription, favoris, documents, rattachement à un tenant public.
-- RLS PostgreSQL : 44 tables protégées, rôle runtime `monty_app` sans bypass, écriture inter-agence bloquée.
-- Coolify local : images construites, compose valide, backend healthy et frontend 200.
-- Sauvegarde/restauration locale : 51 tables et comptages identiques.
+### Preuves principales
 
-### 2. Ce qui reste partiel ou simulé
+- `487 passed, 9 skipped` puis `1 passed` ARQ.
+- `9 passed (11.0s)` Playwright sur `127.0.0.1:3200` + `127.0.0.1:8200`.
+- RLS SQL : A=3, B=0, aucun contexte=0, jeton falsifié=0.
+- `/api/v1/health` : `rls_enforced:true`, `storage_persistent:true`, `dev_auth_enabled:false`.
+- ADEME : HTTP 200, `reachable:true`.
+- BAN : autocomplete et reverse 200.
+- `POST /monty-ai/chat` : `LOCAL_OPEN_SOURCE`, outil `compute_hcsf_borrowing_capacity`.
 
-- Matching CRM complet, Kanban, visites/offres, notifications UI, Deal Score.
-- Connecteurs externes ADEME/DVF/BAN/cadastre/PLU (contrats unitaires, pas d'appels réels).
-- IA : routage et garde-fous validés, inférence réelle non testée ; contrat Ollama simulé.
-- Flutter : preuves antérieures, non réexécuté ce cycle ; APK non installé.
-- Coolify : stack 5 services non relancée ce cycle.
-- CI distante : pas de run sur la branche locale.
+### Trois prochaines actions prioritaires
 
-### 3. Ce qui ne fonctionne pas ou n'est pas prouvé
-
-- Ollama : aucun serveur disponible, compatibilité réelle non prouvée.
-- Supabase distant : aucun projet accessible, RLS Supabase non validée.
-- APK release de production : signature debug par défaut, keystore de production absent.
-- APIs externes réelles : non exécutées dans cet audit.
-- Flutter : non réexécuté ce cycle.
-
-### 4. Ce qui a été corrigé
-
-- Isolation des comptes particuliers dans des tenants publics explicites.
-- Vérification du contexte signé pour les notifications documentaires.
-- Refus du tenant public dans le routage des leads publics.
-- Exclusion des tenants publics de la découverte d'agences du worker.
-- Tests de migration, d'isolation et de contrat.
-- Isolation des tests (mot de passe de rôle et secret RLS restaurés).
-- Branding frontend MON-AGENT et message d'erreur API non trompeur.
-
-### 5. Preuves obtenues
-
-- Logs backend : `Ran 495 tests ... OK`.
-- E2E : `9 passed (26.6s)` sur deux exécutions finales.
-- Frontend : `Compiled successfully`, 12 routes, lint/typecheck 0.
-- Docker : images backend/frontend construites ; backend `healthy`, frontend 200.
-- RLS : 44 tables, `monty_app` `rolsuper=false`/`rolbypassrls=false`, tests de persistance OK.
-- Sauvegarde/restauration : 51 tables, 2 agences dans les deux bases.
-- APK : 8 tests de signature OK avec `apksigner`/`openssl`.
-- ARQ : 1 test réel OK avec Redis local.
-
-### 6. Risques restants
-
-- Signature APK de production absente.
-- IA réelle non testée.
-- Supabase distant non validé.
-- PR #4 conflictuelle et 42 PR ouvertes.
-- APIs externes non testées.
-- Flutter non réexécuté.
-- Pas de run CI distant sur la branche locale.
-
-### 7. Trois prochaines actions prioritaires
-
-1. Fournir un keystore de release (hors Git) et configurer la signature Gradle, puis reconstruire, vérifier et installer l'APK.
-2. Installer Ollama ou configurer un fournisseur LLM de test et exécuter un chat réel avec un outil autorisé.
-3. Créer un projet Supabase de test, appliquer les migrations et rejouer les tests RLS multi-agences avant toute migration de données.
+1. Déployer la pile sur un Coolify de bêta avec DNS/TLS et exécuter le runbook, sans migrer les données réelles.
+2. Installer `qwen2.5:7b-instruct`, configurer un platform admin et rejouer les tests IA + HCSF avec contrôle de fidélité.
+3. Créer un projet Supabase de test et rejouer migrations/RLS, puis décider de l'ordre d'intégration des PR.
