@@ -21,6 +21,9 @@ test.describe("Site public", () => {
 
     await page.getByRole("link", { name: "Mon Espace", exact: true }).first().click();
     await expect(page).toHaveURL(/\/mon-compte$/);
+
+    await page.goto("/pro");
+    await expect(page).toHaveURL(/\/pro\/actualites$/);
   });
 
   test("la recherche d'annonces affiche le catalogue de démonstration signalé", async ({ page }) => {

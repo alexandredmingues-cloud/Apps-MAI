@@ -106,6 +106,8 @@ class ArqWorkerRestartIntegrationTests(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls) -> None:
         cls._previous_rls_secret = os.environ.get("RLS_CONTEXT_SECRET")
         cls._previous_jwt_secret = os.environ.get("JWT_SECRET")
+        cls._previous_database_url = os.environ.get("DATABASE_URL")
+        os.environ.setdefault("DATABASE_URL", _TEST_DB_URL)
         cls._previous_db_secret = _read_rls_secret()
         _provision_rls_secret()
 
@@ -115,6 +117,7 @@ class ArqWorkerRestartIntegrationTests(unittest.IsolatedAsyncioTestCase):
         for name, previous in (
             ("RLS_CONTEXT_SECRET", cls._previous_rls_secret),
             ("JWT_SECRET", cls._previous_jwt_secret),
+            ("DATABASE_URL", cls._previous_database_url),
         ):
             if previous is None:
                 os.environ.pop(name, None)

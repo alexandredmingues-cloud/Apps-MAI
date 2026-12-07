@@ -324,6 +324,8 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         finally:
             await engine.dispose()
 
+
+@unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test PostgreSQL réel ignoré.")
 class PostgresBuyerMatchNotificationTests(unittest.IsolatedAsyncioTestCase):
     """P0-1 : en mode PostgreSQL, la création d'un acquéreur émet BUYER_MATCH_FOUND."""
 

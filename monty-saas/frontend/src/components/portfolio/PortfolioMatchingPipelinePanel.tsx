@@ -254,6 +254,7 @@ export function PortfolioMatchingPipelinePanel({
         bedrooms: selectedProp.bedrooms,
         rooms: selectedProp.rooms,
         dpe: selectedProp.dpe,
+        buyer_budget_min: criteria.min_budget_euro ?? 0,
         buyer_budget_max: budgetMax,
         buyer_sectors: criteria.sectors?.length ? criteria.sectors : [],
         buyer_property_type: criteria.property_types?.[0] ?? "",
@@ -262,7 +263,9 @@ export function PortfolioMatchingPipelinePanel({
         buyer_max_surface: criteria.max_surface_m2,
         buyer_min_rooms: criteria.min_rooms ?? 0,
         buyer_max_rooms: criteria.max_rooms,
-        buyer_essential_criteria: [],
+        buyer_min_bedrooms: criteria.min_bedrooms ?? 0,
+        buyer_max_bedrooms: criteria.max_bedrooms,
+        buyer_essential_criteria: criteria.essential_criteria ?? [],
       });
       setMatchResult(res);
     } catch (err) {
@@ -650,8 +653,8 @@ export function PortfolioMatchingPipelinePanel({
                   <p>Secteurs : {selectedBuyer.search_criteria?.sectors?.join(", ") || "Non précisés"}</p>
                   <p>Types : {selectedBuyer.search_criteria?.property_types?.join(", ") || "Non précisés"}</p>
                   <p>Surface min. : {selectedBuyer.search_criteria?.min_surface_m2 ?? "—"} m²</p>
+                  <p>Pièces : {selectedBuyer.search_criteria?.min_rooms ?? "—"} à {selectedBuyer.search_criteria?.max_rooms ?? "—"} · Chambres : {selectedBuyer.search_criteria?.min_bedrooms ?? "—"} à {selectedBuyer.search_criteria?.max_bedrooms ?? "—"}</p>
                   <p>Budget max. : {(selectedBuyer.search_criteria?.max_budget_euro ?? selectedBuyer.budget_euro).toLocaleString("fr-FR")} €</p>
-                  {selectedBuyer.search_criteria?.min_rooms ? <p className="mt-1 text-amber-800">Critère pièces ({selectedBuyer.search_criteria.min_rooms}) non comparé : le portefeuille ne stocke pas encore le nombre total de pièces.</p> : null}
                 </>
               ) : (
                 <p className="text-slateMuted">Aucun acquéreur sélectionné. Créez ou sélectionnez un acquéreur dans le CRM.</p>
