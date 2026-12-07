@@ -109,7 +109,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "",
     region_name: "National",
     title: "France : Taux de crédit immobilier autour de 3,25 % à 3,40 % et règle HCSF des 35 %",
-    seo_meta_title: "Taux immobilier France 2026 : capacité d'emprunt HCSF | Monty",
+    seo_meta_title: "Taux immobilier France 2026 : capacité d'emprunt HCSF | MON-AGENT",
     seo_meta_description:
       "Analyse nationale des taux de crédit immobilier en France et calcul de capacité d'emprunt sous la règle HCSF des 35 %.",
     public_summary:
@@ -148,7 +148,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "69",
     region_name: "Auvergne-Rhône-Alpes",
     title: "Métropoles françaises (Paris, Lyon, Bordeaux, Nantes, Montpellier) : reprise sélective et prime aux DPE A–C",
-    seo_meta_title: "Tendances prix immobilier France et métropoles 2026 | Monty",
+    seo_meta_title: "Tendances prix immobilier France et métropoles 2026 | MON-AGENT",
     seo_meta_description:
       "Tendances nationales des transactions immobilières en France : écarts de délais selon le DPE et le positionnement prix DVF.",
     public_summary:
@@ -186,7 +186,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "",
     region_name: "National",
     title: "France — DPE et location : facteur de conversion électrique et calendrier d'interdiction F & G",
-    seo_meta_title: "DPE France 2026 et interdiction de location F et G | Monty",
+    seo_meta_title: "DPE France 2026 et interdiction de location F et G | MON-AGENT",
     seo_meta_description:
       "Comprendre les règles françaises du DPE, l'interdiction locative des logements G (2025) et F (2028) et la valeur verte.",
     public_summary:
@@ -224,7 +224,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "",
     region_name: "National",
     title: "France — Loi Le Meur & meublé touristique : nouveaux seuils micro-BIC, DPE et pouvoirs des communes",
-    seo_meta_title: "Loi Le Meur France : fiscalité meublée et location | Monty",
+    seo_meta_title: "Loi Le Meur France : fiscalité meublée et location | MON-AGENT",
     seo_meta_description:
       "Décryptage des règles françaises sur les meublés touristiques, les abattements micro-BIC et les obligations en copropriété.",
     public_summary:
@@ -260,7 +260,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "75",
     region_name: "Île-de-France",
     title: "France — Frais de notaire (DMTO départementaux) et PTZ élargi : optimiser votre budget d'achat",
-    seo_meta_title: "Frais de notaire anciens vs neufs et PTZ France | Monty",
+    seo_meta_title: "Frais de notaire anciens vs neufs et PTZ France | MON-AGENT",
     seo_meta_description:
       "Comprendre la composition des frais de notaire en France par département (ancien vs neuf) et l'apport du PTZ.",
     public_summary:
@@ -304,7 +304,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
       "Briefing réservé aux conseillers France : un mandat exclusif couplé à un dossier pré-ALUR complet et au matching acquéreurs HCSF réduit le délai médian de commercialisation de 14 à 19 jours.",
     pro_commercial_arguments: [
       "Appuyez la stratégie de prix sur les ventes notariées DVF réelles.",
-      "Mettez en avant les acquéreurs financés immédiatement identifiés dans le CRM Monty.",
+      "Mettez en avant les acquéreurs financés immédiatement identifiés dans le CRM MON-AGENT.",
     ],
     pro_key_metrics: { "Impact surcote +10 %": "+14 à +28 j", "Dossier complet": "-6 j", Exclusivité: "-8 j" },
     ai_dual_generated: false,
@@ -328,7 +328,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "",
     region_name: "National",
     title: "France — Rétrospective 2025 : atterrissage des prix et normalisation progressive du crédit",
-    seo_meta_title: "Historique marché immobilier France 2025 | Monty",
+    seo_meta_title: "Historique marché immobilier France 2025 | MON-AGENT",
     seo_meta_description: "Archive analytique des transactions immobilières et des taux en France en 2025.",
     public_summary:
       "Archive de référence sur l'évolution du marché immobilier français et des conditions d'emprunt fin 2025.",
@@ -358,7 +358,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "11",
     region_name: "Área Metropolitana de Lisboa",
     title: "Portugal — Regras Banco de Portugal: limites de taxa de esforço (DSTI), LTV e prazos por idade",
-    seo_meta_title: "Crédito Habitação Portugal : regras DSTI e LTV Banco de Portugal | Monty",
+    seo_meta_title: "Crédito Habitação Portugal : regras DSTI e LTV Banco de Portugal | MON-AGENT",
     seo_meta_description:
       "Guia claro das regras macroprudenciais do Banco de Portugal para crédito habitação: DSTI, maturidade por idade e LTV.",
     public_summary:
@@ -366,7 +366,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     public_takeaways: [
       "Para HPP, o financiamento bancário pode ir até 90 % do menor valor entre compra e avaliação.",
       "Idade ≤ 30 anos : prazo até 40 anos; 30–35 anos : até 37 anos; > 35 anos : até 35 anos.",
-      "Simule o IMT e o Imposto do Selo no módulo Portugal Monty (isolado das regras francesas).",
+      "Simule o IMT e o Imposto do Selo no módulo Portugal MON-AGENT (isolado das regras francesas).",
     ],
     pro_analysis:
       "Análise Pro Portugal : validar o rácio DSTI com margem de stress Euribor e antecipar a avaliação bancária prévia antes do CPCV.",
@@ -396,7 +396,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "13",
     region_name: "Norte (Porto / Braga)",
     title: "Portugal — IMT Jovem e Imposto do Selo: impacto real no orçamento de compra até 35 anos",
-    seo_meta_title: "IMT Jovem e Imposto do Selo em Portugal | Monty",
+    seo_meta_title: "IMT Jovem e Imposto do Selo em Portugal | MON-AGENT",
     seo_meta_description:
       "Como funciona a isenção de IMT e Imposto do Selo na compra da primeira habitação própria permanente em Portugal.",
     public_summary:
@@ -408,7 +408,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     pro_analysis:
       "Alavanca relevante nos segmentos T1/T2 em Lisboa, Porto e Braga ao reduzir significativamente o capital próprio à escritura.",
     pro_commercial_arguments: [
-      "Simular lado a lado compra com e sem IMT Jovem no calculador Portugal Monty.",
+      "Simular lado a lado compra com e sem IMT Jovem no calculador Portugal MON-AGENT.",
     ],
     pro_key_metrics: { "Teto isenção 100 %": "316 772 €", "IS Aquisição": "0,8 % (isento)", Regime: "HPP ≤ 35 anos" },
     ai_dual_generated: false,
@@ -432,7 +432,7 @@ export const SEEDED_ARTICLES: ProNewsArticle[] = [
     department_code: "",
     region_name: "Nacional",
     title: "Portugal — Certificado Energético ADENE (A+ a F): obrigação de publicação e impacto no valor",
-    seo_meta_title: "Certificado Energético ADENE em Portugal | Monty",
+    seo_meta_title: "Certificado Energético ADENE em Portugal | MON-AGENT",
     seo_meta_description:
       "Entenda a escala energética portuguesa (A+ a F), obrigatória em todos os anúncios e escrituras de venda ou arrendamento.",
     public_summary:

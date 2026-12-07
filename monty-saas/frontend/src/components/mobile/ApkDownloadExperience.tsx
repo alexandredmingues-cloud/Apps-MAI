@@ -55,7 +55,7 @@ export function ApkDownloadExperience() {
           <div className="flex items-center gap-3">
             <Image
               src="/icon-monty.svg"
-              alt="Logo Monty Immobilier"
+              alt="Logo MON-AGENT Immobilier"
               width={56}
               height={56}
               priority
@@ -66,13 +66,13 @@ export function ApkDownloadExperience() {
                 Application Mobile Android Officielle
               </span>
               <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight">
-                Télécharger l&apos;application Monty
+                Télécharger l&apos;application MON-AGENT
               </h1>
             </div>
           </div>
 
           <p className="text-sm sm:text-base text-ivoryWarm/85 leading-relaxed">
-            Emportez tout l&apos;écosystème Monty sur le terrain : recherche par temps de trajet, Monty Price Index,
+            Emportez tout l&apos;écosystème MON-AGENT sur le terrain : recherche par temps de trajet, MON-AGENT Price Index,
             fiches copropriétés RNIC, estimation DVF, CRM agence hors-ligne et alertes temps réel.
           </p>
 
@@ -148,13 +148,13 @@ export function ApkDownloadExperience() {
             <div className="h-1.5 w-14 mx-auto rounded-full bg-ivoryWarm/20" />
             <div className="rounded-2xl bg-ivoryWarm text-obsidianInk p-3.5 space-y-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-emeraldDeep">MONTY MOBILE</span>
+                <span className="font-display font-bold text-emeraldDeep">MON-AGENT MOBILE</span>
                 <span className="px-2 py-0.5 rounded-full bg-emeraldDeep text-goldChampagne text-[10px] font-bold">
                   Kotlin Compose
                 </span>
               </div>
               <div className="rounded-xl bg-emeraldDeep text-ivoryWarm p-3 space-y-1">
-                <p className="text-[10px] text-goldChampagne font-semibold">MONTY PRICE INDEX</p>
+                <p className="text-[10px] text-goldChampagne font-semibold">MON-AGENT PRICE INDEX</p>
                 <p className="font-bold text-sm">T3 Lyon Part-Dieu • -8,4%</p>
                 <span className="inline-block px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-bold">
                   Bonne affaire • Fiabilité élevée
@@ -180,7 +180,7 @@ export function ApkDownloadExperience() {
         <section className="rounded-2xl bg-ivoryCard border border-borderSubtle p-6 space-y-4">
           <h2 className="font-display text-xl font-bold text-emeraldDeep flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-goldAntique" />
-            Fonctionnalités embarquées dans Monty Android
+            Fonctionnalités embarquées dans MON-AGENT Android
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             {[
@@ -241,7 +241,7 @@ export function ApkDownloadExperience() {
               <div>
                 <p className="font-bold">Installez puis vérifiez l&apos;empreinte SHA-256 si besoin</p>
                 <p className="text-slateMuted">
-                  Appuyez sur « Installer », puis connectez-vous avec votre compte Monty Particulier ou Pro.
+                  Appuyez sur « Installer », puis connectez-vous avec votre compte MON-AGENT Particulier ou Pro.
                 </p>
               </div>
             </li>

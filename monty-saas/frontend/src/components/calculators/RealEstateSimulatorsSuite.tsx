@@ -350,7 +350,7 @@ export function RealEstateSimulatorsSuite({ initialCountry = "FR" }: Props) {
             Juridiction active : {pack.name_fr} ({pack.country_code}) • {pack.regulation_jurisdiction}
           </p>
           <h2 className="mt-1 font-display text-2xl font-bold">
-            6 Simulateurs Immobiliers Monty
+            6 Simulateurs Immobiliers MON-AGENT
           </h2>
           <p className="mt-1 text-xs text-ivoryWarm/80">
             Régulateur crédit : {pack.credit_regulator} • Fiscalité : {pack.tax_system_label}

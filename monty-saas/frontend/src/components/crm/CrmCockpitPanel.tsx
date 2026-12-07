@@ -242,7 +242,7 @@ export function CrmCockpitPanel({
       setLeadKeywords((prev) => [created, ...prev]);
       setKwText("");
     } catch (err) {
-      setApiWarning(err instanceof Error ? err.message : "Impossible d'ajouter ce mot-clé Monty Leads.");
+      setApiWarning(err instanceof Error ? err.message : "Impossible d'ajouter ce mot-clé MON-AGENT Leads.");
     }
   }
 
@@ -610,7 +610,7 @@ export function CrmCockpitPanel({
           retention_until: contact.retention_until,
         },
         exchanges: exchangesByContact[contact.id] ?? [],
-        security_guarantee: "Notes privées internes exclues de cet export conformément au cloisonnement Monty.",
+        security_guarantee: "Notes privées internes exclues de cet export conformément au cloisonnement MON-AGENT.",
       };
       setRgpdJsonPreview(JSON.stringify(dump, null, 2));
     }
@@ -1126,12 +1126,12 @@ export function CrmCockpitPanel({
 
       {tab === "web_leads" && (
         <section className="space-y-5">
-          {/* Règles Mots-Clés Monty Leads */}
+          {/* Règles Mots-Clés MON-AGENT Leads */}
           <div className="rounded-2xl bg-ivoryCard border border-borderSubtle p-5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-base font-bold text-emeraldDeep">
-                  Monty Leads • Règles de détection &amp; scoring 0–100
+                  MON-AGENT Leads • Règles de détection &amp; scoring 0–100
                 </h3>
                 <p className="text-slateMuted">
                   Mots-clés métier actifs sur les leads entrants (Vendeurs, Acquéreurs, Investisseurs, Bailleurs + zone géo).

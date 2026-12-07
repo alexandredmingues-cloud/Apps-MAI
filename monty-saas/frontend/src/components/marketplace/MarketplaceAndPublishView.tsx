@@ -168,7 +168,7 @@ export function MarketplaceAndPublishView({
   const [visitFeedback, setVisitFeedback] = useState<string | null>(null);
   const [visitError, setVisitError] = useState<string | null>(null);
 
-  const isProView = audienceLabel.includes("Monty Pro");
+  const isProView = audienceLabel.includes("MON-AGENT Pro");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -554,7 +554,7 @@ export function MarketplaceAndPublishView({
     setValuationError(null);
     setValuationRequested(false);
     if (!hasInMemoryAccessToken()) {
-      setPublishError("Connectez-vous via /mon-compte ou votre espace Monty Pro pour publier et sauvegarder une annonce.");
+      setPublishError("Connectez-vous via /mon-compte ou votre espace MON-AGENT Pro pour publier et sauvegarder une annonce.");
       return;
     }
     setPublishBusy(true);
@@ -591,7 +591,7 @@ export function MarketplaceAndPublishView({
       if (created.moderation_status === "A_VERIFIER") {
         setPublishNotice(
           `Annonce « ${created.title} » enregistrée en attente de modération (A_VERIFIER)${
-            pubState.wantProAccompaniment ? " avec demande d'accompagnement conseiller Monty Pro" : ""
+            pubState.wantProAccompaniment ? " avec demande d'accompagnement conseiller MON-AGENT Pro" : ""
           }.`
         );
       } else {
@@ -619,7 +619,7 @@ export function MarketplaceAndPublishView({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-widest text-goldChampagne">
-              Monty Place de Marché • {audienceLabel}
+              MON-AGENT Place de Marché • {audienceLabel}
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold">
               {activeTab === "search"
@@ -755,7 +755,7 @@ export function MarketplaceAndPublishView({
                       checked={valuationRgpd}
                       onChange={(e) => setValuationRgpd(e.target.checked)}
                     />
-                    <span>Accord RGPD conseiller Monty</span>
+                    <span>Accord RGPD conseiller MON-AGENT</span>
                   </label>
                   <button
                     type="button"
@@ -1037,7 +1037,7 @@ export function MarketplaceAndPublishView({
 
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 <select
-                  aria-label="Filtrer par Monty Price Index"
+                  aria-label="Filtrer par MON-AGENT Price Index"
                   value={priceIndexFilter}
                   onChange={(e) => setPriceIndexFilter(e.target.value)}
                   className="rounded-xl border border-borderSubtle bg-ivoryWarm px-2.5 py-2 font-semibold text-obsidianInk"
@@ -1130,7 +1130,7 @@ export function MarketplaceAndPublishView({
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold text-goldChampagne flex items-center gap-2">
                   <GitCompare className="w-5 h-5" />
-                  Comparateur Transparent Monty ({comparedHits.length}/3 biens)
+                  Comparateur Transparent MON-AGENT ({comparedHits.length}/3 biens)
                 </h3>
                 <button
                   type="button"
@@ -1305,7 +1305,7 @@ export function MarketplaceAndPublishView({
                           }}
                           className="text-[11px] font-bold text-emeraldDeep underline hover:opacity-80"
                         >
-                          Calculer le Monty Price Index
+                          Calculer le MON-AGENT Price Index
                         </button>
                       )}
 

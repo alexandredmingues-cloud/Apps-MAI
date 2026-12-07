@@ -572,7 +572,7 @@ export const montyApi = {
       body: JSON.stringify(payload),
     }),
 
-  // V2 — Équipe, Abonnement, DVF Score Monty, Matching, Pré-État Daté L.721-2 & 11 Agents
+  // V2 — Équipe, Abonnement, DVF Score MON-AGENT, Matching, Pré-État Daté L.721-2 & 11 Agents
   listTeamMembers: () =>
     requestJson<{ count: number; members: TeamMemberInfo[] }>("/api/v1/team/members"),
 
@@ -1065,7 +1065,7 @@ export const montyApi = {
       body: JSON.stringify(payload),
     }),
 
-  // Monty Leads : Mots-clés
+  // MON-AGENT Leads : Mots-clés
   listLeadKeywords: () =>
     requestJson<{ count: number; keywords: LeadKeywordRule[] }>("/api/v1/crm/leads/keywords"),
 
@@ -1106,7 +1106,7 @@ export const montyApi = {
   adminModuleFlagHistory: () =>
     requestJson<{ count: number; history: ModuleFlagHistoryEntry[] }>("/api/v1/admin/module-flags/history"),
 
-  // Phase 27 — Monty AI Core
+  // Phase 27 — MON-AGENT AI Core
   montyAiChat: (payload: {
     prompt: string;
     task_type?: MontyAITaskType;
@@ -1218,7 +1218,7 @@ export const montyApi = {
       body: JSON.stringify(payload),
     }),
 
-  // Phase 29 — Monty Price Index & ADEME Open Data DPE
+  // Phase 29 — MON-AGENT Price Index & ADEME Open Data DPE
   lookupAdemeDpe: (params: { postal_code?: string; city?: string; dpe_number?: string; limit?: number }) => {
     const q = new URLSearchParams();
     if (params.postal_code) q.set("postal_code", params.postal_code);

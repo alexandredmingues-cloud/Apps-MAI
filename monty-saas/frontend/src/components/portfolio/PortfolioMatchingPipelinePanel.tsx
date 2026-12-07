@@ -65,7 +65,7 @@ export function PortfolioMatchingPipelinePanel({
   const [newPropDpe, setNewPropDpe] = useState("NC");
   const [newPropMandate, setNewPropMandate] = useState<"EXCLUSIF" | "SIMPLE">("EXCLUSIF");
 
-  // DVF V2, Monty Price Index & Délai de vente
+  // DVF V2, MON-AGENT Price Index & Délai de vente
   const [dvfResult, setDvfResult] = useState<DvfValuationResult | null>(null);
   const [priceIndexResult, setPriceIndexResult] = useState<MontyPriceIndexResult | null>(null);
   const [timelineResult, setTimelineResult] = useState<(SaleTimelineEstimate & { warnings?: string[] }) | null>(null);
@@ -225,7 +225,7 @@ export function PortfolioMatchingPipelinePanel({
       });
       setPriceIndexResult(pi);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Connectez une session Pro pour calculer le Score Monty DVF.");
+      setErrorMsg(err instanceof Error ? err.message : "Connectez une session Pro pour calculer le Score MON-AGENT DVF.");
     } finally {
       setLoading(false);
     }
@@ -365,7 +365,7 @@ export function PortfolioMatchingPipelinePanel({
       <div className="rounded-2xl bg-emeraldDeep text-ivoryWarm p-5 border border-goldAntique/40 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-widest text-goldChampagne font-semibold">
-            Portefeuille Biens • Score Monty DVF V2 • Matching • Visites • Transactions (
+            Portefeuille Biens • Score MON-AGENT DVF V2 • Matching • Visites • Transactions (
             {storageMode !== "api"
               ? "Non connecté — aucune donnée affichée"
               : persistence === "postgresql"
@@ -381,7 +381,7 @@ export function PortfolioMatchingPipelinePanel({
         <div className="flex flex-wrap gap-2 text-xs">
           {(
             [
-              ["properties", "Biens & Score Monty", Building2],
+              ["properties", "Biens & Score MON-AGENT", Building2],
               ["matching", "Matching", GitCompareArrows],
               ["visits", "Visites", CalendarCheck],
               ["transactions", "Transactions", Handshake],
@@ -569,7 +569,7 @@ export function PortfolioMatchingPipelinePanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-display font-bold text-base text-emeraldDeep flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-goldAntique" />
-              Score Monty DVF V2 — {selectedProp.title}
+              Score MON-AGENT DVF V2 — {selectedProp.title}
             </h3>
             <button
               type="button"
@@ -577,7 +577,7 @@ export function PortfolioMatchingPipelinePanel({
               onClick={handleRunScoreMonty}
               className="px-4 py-2.5 min-h-[44px] rounded-xl bg-emeraldDeep text-goldChampagne text-xs font-bold hover:bg-emeraldMid disabled:opacity-50"
             >
-              {loading ? "Analyse DVF..." : "Calculer Score Monty DVF V2"}
+              {loading ? "Analyse DVF..." : "Calculer Score MON-AGENT DVF V2"}
             </button>
           </div>
 
