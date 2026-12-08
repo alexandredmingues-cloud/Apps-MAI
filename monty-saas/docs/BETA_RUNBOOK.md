@@ -7,6 +7,7 @@ Ce runbook décrit un déploiement **de test** de la pile web MON-AGENT. Il ne m
 - Un hôte Linux avec Docker et Coolify, accessible en SSH par clé.
 - Deux noms DNS de test, par exemple `beta-app.example.test` et `beta-api.example.test`.
 - Un volume de stockage suffisant et une sauvegarde externe au VPS.
+- Dimensionnement : un VPS à 7 €/mois (souvent 2 vCPU / 4 Go) est généralement insuffisant pour builder Next.js et faire tourner PostgreSQL, Redis, l'API, le worker et un Ollama 7B. Prévoir 8 Go de RAM ou plus, ou un Ollama externe, puis valider par un test de charge.
 - Le dépôt `alexandredmingues-cloud/Apps-MAI`, branche de validation, chemin Compose `monty-saas/coolify.compose.yml`.
 - Un secret par variable ci-dessous, créé dans Coolify, jamais dans Git.
 
@@ -48,6 +49,7 @@ Variables IA recommandées :
 4. Ne publier aucun port `5432` ou `6379`.
 5. Déployer **une seule réplique backend** pendant la première mise en service : les migrations Alembic s'exécutent au démarrage.
 6. Attendre que les healthchecks passent.
+7. Vérifier le rôle runtime et le secret RLS avec `backend/scripts/preflight_db_roles.sql` après la première migration.
 
 ## 4. Vérifications après démarrage
 
@@ -128,9 +130,9 @@ Go si :
 
 - les 6 services sont healthy ;
 - health `rls_enforced:true`, `storage_persistent:true`, `dev_auth_enabled:false` ;
-- 9/9 E2E passent sur l'URL de bêta ;
+- 12/12 E2E passent sur l'URL de bêta ;
 - l'isolation inter-agences renvoie 403/0 ligne ;
-- un chat Ollama réel répond et un outil autorisé est invoqué ;
+- un chat Ollama réel répond, un outil autorisé est invoqué et les montants HCSF recopiés sont exacts ;
 - une sauvegarde/restauration scratch est vérifiée.
 
 No-go si :
@@ -141,7 +143,16 @@ No-go si :
 - la restauration n'a pas été testée ;
 - les migrations ne sont pas reproductibles depuis une base vierge.
 
-## 10. Limites connues
+## 10. Preuves locales déjà obtenues
+
+- Backend : 496 tests, 488 réussis, 0 échec, 8 ignorés (APK).
+- E2E : 12/12 sur backend 8100 / frontend 3100.
+- IA : `qwen2.5:7b-instruct`, outil `compute_hcsf_borrowing_capacity`, montants 1 820 / 350 484 / 362 230 € exacts.
+- Migrations : base vierge → `0037_public_client_tenant`, 51 tables, preflight OK.
+- Sauvegarde/restauration : dump/restore scratch, 51 tables, preflight OK.
+- Captures : `monty-saas/docs/evidence/`.
+
+## 11. Limites connues
 
 - Supabase distant n'est pas validé : aucun projet accessible dans cet environnement.
 - Le cache DVF peut être vide : les estimations doivent afficher `DONNEES_INSUFFISANTES` plutôt qu'un faux prix.

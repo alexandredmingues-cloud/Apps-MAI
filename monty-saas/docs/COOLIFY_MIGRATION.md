@@ -69,17 +69,19 @@ Variables LLM local (backend et worker) :
 
 `LOCAL_LLM_ALLOW_PRIVATE_HOSTS=true` n'autorise pas les endpoints de métadonnées cloud ni la plage link-local. Sans cette variable, une URL Ollama privée est refusée par la protection anti-SSRF.
 
-## Validation locale déjà réalisée
+## Validation locale déjà réalisée (8 décembre 2026)
 
 La pile a été construite et démarrée en local avec un override de test (`127.0.0.1:8200` backend, `127.0.0.1:3200` frontend) :
 
 - 6 services `healthy` : backend, frontend, worker ARQ, PostgreSQL, Redis, Ollama ;
 - health backend : `environment=production`, `database_reachable=true`, `rls_enforced=true`, `storage_persistent=true`, `redis_reachable=true`, `dev_auth_enabled=false` ;
-- 9/9 tests Playwright réussis contre cette pile ;
+- 9/9 tests Playwright réussis contre cette pile lors du cycle précédent ; le cycle du 8 décembre a rejoué **12/12** E2E sur le backend/frontend de développement local, dont matching, visite, offre/compromis, notification et isolation UI ;
 - redémarrage backend sans perte de données (contacts 4 → 4) ;
 - RLS PostgreSQL prouvée avec le rôle `monty_app` : agence A visible, agence B à 0, jeton falsifié à 0.
 
 Cette validation ne remplace pas un déploiement Coolify réel : DNS, TLS, pare-feu, sauvegarde externe et rollback restent à tester. Voir `docs/BETA_RUNBOOK.md`.
+
+Le Compose a été validé par `docker compose config -q` (services `postgres`, `redis`, `backend`, `frontend`, `worker`) mais n'a pas été déployé. Un VPS à 7 €/mois (2 vCPU/4 Go) est généralement insuffisant pour la pile complète et un Ollama 7B ; prévoir 8 Go de RAM ou plus, ou un Ollama externe.
 
 ## Points de contrôle bloquants avant production
 
