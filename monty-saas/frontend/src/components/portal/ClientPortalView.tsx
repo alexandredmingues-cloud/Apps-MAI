@@ -282,7 +282,7 @@ export function ClientPortalView() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-widest text-goldChampagne">
-              Portail Particulier &amp; Vendeur • Monty Immobilier
+              Portail Particulier &amp; Vendeur • MON-AGENT Immobilier
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold">
               Mon Espace Acquéreur / Vendeur

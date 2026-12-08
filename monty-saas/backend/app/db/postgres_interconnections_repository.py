@@ -76,12 +76,15 @@ class PostgresInterconnectionsRepository:
             SELECT id, agency_id, event_type, severity, title, detail, link_section,
                    target_id, is_read, created_at
             FROM agency_notifications
+            WHERE agency_id = CAST(:aid AS uuid)
         """
         if unread_only:
-            sql += " WHERE is_read = false"
+            sql += " AND is_read = false"
         sql += " ORDER BY created_at DESC LIMIT 80"
         async with self._open_tenant_session(ctx) as session:
-            rows = (await session.execute(self._text(sql))).mappings().all()
+            rows = (
+                await session.execute(self._text(sql), {"aid": ctx.agency_id})
+            ).mappings().all()
             return [
                 AgencyNotificationRecord(
                     id=str(r["id"]),
@@ -107,12 +110,12 @@ class PostgresInterconnectionsRepository:
                         """
                         UPDATE agency_notifications
                         SET is_read = true
-                        WHERE id = CAST(:nid AS uuid)
+                        WHERE id = CAST(:nid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         RETURNING id, agency_id, event_type, severity, title, detail,
                                   link_section, target_id, is_read, created_at
                         """
                     ),
-                    {"nid": notification_id},
+                    {"nid": notification_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if row is None:
@@ -142,12 +145,13 @@ class PostgresInterconnectionsRepository:
                         SELECT v.id, COALESCE(NULLIF(v.property_title, ''), p.title, 'Bien') AS property_title,
                                v.buyer_name, v.date_label, v.visit_date, v.status
                         FROM visits v
-                        LEFT JOIN properties p ON p.id = v.property_id
-                        WHERE v.status <> 'ANNULEE'
+                        LEFT JOIN properties p ON p.id = v.property_id AND p.agency_id = v.agency_id
+                        WHERE v.agency_id = CAST(:aid AS uuid) AND v.status <> 'ANNULEE'
                         ORDER BY v.visit_date ASC, v.created_at DESC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in v_rows:
@@ -171,11 +175,13 @@ class PostgresInterconnectionsRepository:
                         """
                         SELECT id, title, contact_name, reason, due_at, priority, status
                         FROM follow_up_tasks
-                        WHERE status IN ('OPEN', 'À faire', 'En cours')
+                        WHERE agency_id = CAST(:aid AS uuid)
+                          AND status IN ('OPEN', 'À faire', 'En cours')
                         ORDER BY due_at ASC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in t_rows:
@@ -201,12 +207,13 @@ class PostgresInterconnectionsRepository:
                         SELECT o.id, COALESCE(NULLIF(o.property_title, ''), p.title, 'Bien') AS property_title,
                                o.buyer_name, o.stage, o.notary_target_date, o.offered_price
                         FROM offers o
-                        LEFT JOIN properties p ON p.id = o.property_id
-                        WHERE o.notary_target_date IS NOT NULL
+                        LEFT JOIN properties p ON p.id = o.property_id AND p.agency_id = o.agency_id
+                        WHERE o.agency_id = CAST(:aid AS uuid) AND o.notary_target_date IS NOT NULL
                         ORDER BY o.notary_target_date ASC
                         LIMIT 40
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             for r in o_rows:
@@ -237,12 +244,12 @@ class PostgresInterconnectionsRepository:
                         """
                         SELECT id, agency_id, user_id, listing_id, listing_snapshot, created_at
                         FROM client_portal_favorites
-                        WHERE user_id = CAST(:uid AS uuid)
+                        WHERE agency_id = CAST(:aid AS uuid) AND user_id = CAST(:uid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT 100
                         """
                     ),
-                    {"uid": ctx.user_id},
+                    {"uid": ctx.user_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             out: list[ClientFavoriteRecord] = []
@@ -315,10 +322,12 @@ class PostgresInterconnectionsRepository:
                 self._text(
                     """
                     DELETE FROM client_portal_favorites
-                    WHERE user_id = CAST(:uid AS uuid) AND listing_id = :lid
+                    WHERE agency_id = CAST(:aid AS uuid)
+                      AND user_id = CAST(:uid AS uuid)
+                      AND listing_id = :lid
                     """
                 ),
-                {"uid": ctx.user_id, "lid": listing_id},
+                {"uid": ctx.user_id, "lid": listing_id, "aid": ctx.agency_id},
             )
             return (res.rowcount or 0) > 0
 
@@ -333,10 +342,12 @@ class PostgresInterconnectionsRepository:
                             SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
                                    mime_type, file_size_bytes, notes, status, created_at
                             FROM client_documents
+                            WHERE agency_id = CAST(:aid AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 120
                             """
-                        )
+                        ),
+                        {"aid": ctx.agency_id},
                     )
                 ).mappings().all()
             else:
@@ -347,12 +358,13 @@ class PostgresInterconnectionsRepository:
                             SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
                                    mime_type, file_size_bytes, notes, status, created_at
                             FROM client_documents
-                            WHERE owner_user_id = CAST(:uid AS uuid)
+                            WHERE agency_id = CAST(:aid AS uuid)
+                              AND owner_user_id = CAST(:uid AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 120
                             """
                         ),
-                        {"uid": ctx.user_id},
+                        {"uid": ctx.user_id, "aid": ctx.agency_id},
                     )
                 ).mappings().all()
             return [
@@ -375,7 +387,7 @@ class PostgresInterconnectionsRepository:
     async def get_client_document(self, ctx: TenantContext, document_id: str) -> ClientDocumentRecord | None:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
-            params = {"did": document_id}
+            params = {"did": document_id, "aid": ctx.agency_id}
             owner_clause = ""
             if not ctx.has_permission(Permission.PROPERTY_READ):
                 owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
@@ -387,7 +399,9 @@ class PostgresInterconnectionsRepository:
                         SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
                                mime_type, file_size_bytes, notes, status, created_at
                         FROM client_documents
-                        WHERE id = CAST(:did AS uuid) {owner_clause}
+                        WHERE id = CAST(:did AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
+                          {owner_clause}
                         """
                     ),
                     params,
@@ -412,7 +426,7 @@ class PostgresInterconnectionsRepository:
     async def delete_client_document(self, ctx: TenantContext, document_id: str) -> bool:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
-            params = {"did": document_id}
+            params = {"did": document_id, "aid": ctx.agency_id}
             owner_clause = ""
             if not ctx.has_permission(Permission.PROPERTY_READ):
                 owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
@@ -420,7 +434,13 @@ class PostgresInterconnectionsRepository:
             row = (
                 await session.execute(
                     self._text(
-                        f"DELETE FROM client_documents WHERE id = CAST(:did AS uuid) {owner_clause} RETURNING id"
+                        f"""
+                        DELETE FROM client_documents
+                        WHERE id = CAST(:did AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
+                          {owner_clause}
+                        RETURNING id
+                        """
                     ),
                     params,
                 )
@@ -512,10 +532,12 @@ class PostgresInterconnectionsRepository:
                             SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
                                    dpe, publication_status, moderation_note, created_at
                             FROM properties
+                            WHERE agency_id = CAST(:aid AS uuid)
                             ORDER BY created_at DESC
                             LIMIT 60
                             """
-                        )
+                        ),
+                        {"aid": ctx.agency_id},
                     )
                 ).mappings().all()
             else:
@@ -526,12 +548,16 @@ class PostgresInterconnectionsRepository:
                             SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
                                    dpe, publication_status, moderation_note, created_at
                             FROM properties
-                            WHERE seller_user_id = CAST(:uid AS uuid) OR assigned_agent_id = CAST(:uid AS uuid)
+                            WHERE agency_id = CAST(:aid AS uuid)
+                              AND (
+                                seller_user_id = CAST(:uid AS uuid)
+                                OR assigned_agent_id = CAST(:uid AS uuid)
+                              )
                             ORDER BY created_at DESC
                             LIMIT 60
                             """
                         ),
-                        {"uid": ctx.user_id},
+                        {"uid": ctx.user_id, "aid": ctx.agency_id},
                     )
                 ).mappings().all()
             return [
@@ -555,33 +581,60 @@ class PostgresInterconnectionsRepository:
     # --- PILOTAGE PRO & GOUVERNANCE ADMIN ---
     async def get_admin_overview(self, ctx: TenantContext) -> dict[str, Any]:
         ctx.require_permission(Permission.PROPERTY_READ)
+        params = {"aid": ctx.agency_id}
         async with self._open_tenant_session(ctx) as session:
             props_count = int(
-                (await session.execute(self._text("SELECT COUNT(*) FROM properties"))).scalar() or 0
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM properties WHERE agency_id = CAST(:aid AS uuid)"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
             )
             contacts_count = int(
                 (
                     await session.execute(
-                        self._text("SELECT COUNT(*) FROM crm_contacts WHERE archived = false AND is_anonymized = false")
+                        self._text(
+                            "SELECT COUNT(*) FROM crm_contacts WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND archived = false AND is_anonymized = false"
+                        ),
+                        params,
                     )
                 ).scalar()
                 or 0
             )
             visits_count = int(
                 (
-                    await session.execute(self._text("SELECT COUNT(*) FROM visits WHERE status <> 'ANNULEE'"))
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM visits WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status <> 'ANNULEE'"
+                        ),
+                        params,
+                    )
                 ).scalar()
                 or 0
             )
             tx_row = (
                 await session.execute(
-                    self._text("SELECT COUNT(*) AS cnt, COALESCE(SUM(offered_price), 0) AS vol FROM offers")
+                    self._text(
+                        "SELECT COUNT(*) AS cnt, COALESCE(SUM(offered_price), 0) AS vol "
+                        "FROM offers WHERE agency_id = CAST(:aid AS uuid)"
+                    ),
+                    params,
                 )
             ).mappings().one()
             open_tasks = int(
                 (
                     await session.execute(
-                        self._text("SELECT COUNT(*) FROM follow_up_tasks WHERE status IN ('OPEN', 'À faire', 'En cours')")
+                        self._text(
+                            "SELECT COUNT(*) FROM follow_up_tasks WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status IN ('OPEN', 'À faire', 'En cours')"
+                        ),
+                        params,
                     )
                 ).scalar()
                 or 0
@@ -589,7 +642,11 @@ class PostgresInterconnectionsRepository:
             new_leads = int(
                 (
                     await session.execute(
-                        self._text("SELECT COUNT(*) FROM public_inbound_leads WHERE status = 'NEW'")
+                        self._text(
+                            "SELECT COUNT(*) FROM public_inbound_leads WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status = 'NEW'"
+                        ),
+                        params,
                     )
                 ).scalar()
                 or 0
@@ -597,7 +654,11 @@ class PostgresInterconnectionsRepository:
             unread_notifs = int(
                 (
                     await session.execute(
-                        self._text("SELECT COUNT(*) FROM agency_notifications WHERE is_read = false")
+                        self._text(
+                            "SELECT COUNT(*) FROM agency_notifications WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND is_read = false"
+                        ),
+                        params,
                     )
                 ).scalar()
                 or 0
@@ -606,8 +667,11 @@ class PostgresInterconnectionsRepository:
                 (
                     await session.execute(
                         self._text(
-                            "SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs WHERE created_at >= date_trunc('day', now())"
-                        )
+                            "SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs "
+                            "WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND created_at >= date_trunc('day', now())"
+                        ),
+                        params,
                     )
                 ).scalar()
                 or 0.0
@@ -635,11 +699,12 @@ class PostgresInterconnectionsRepository:
                         SELECT id, agency_id, actor_user_id, actor_role, action_type,
                                target_type, target_id, detail, created_at
                         FROM audit_logs
+                        WHERE agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         LIMIT :lim
                         """
                     ),
-                    {"lim": max(1, min(120, limit))},
+                    {"lim": max(1, min(120, limit)), "aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [

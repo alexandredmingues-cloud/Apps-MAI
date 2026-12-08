@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
+import path from "node:path";
 import { DEFAULT_PASSWORD, uniqueSuffix } from "./helpers";
+
+async function captureEvidence(page: import("@playwright/test").Page, name: string) {
+  if (process.env.CAPTURE_EVIDENCE !== "1") return;
+  await page.screenshot({ path: path.resolve(process.cwd(), "../docs/evidence", name), fullPage: true });
+}
 
 test.describe("Site public", () => {
   test("les pages publiques principales sont accessibles et navigables", async ({ page }) => {
@@ -21,6 +27,9 @@ test.describe("Site public", () => {
 
     await page.getByRole("link", { name: "Mon Espace", exact: true }).first().click();
     await expect(page).toHaveURL(/\/mon-compte$/);
+
+    await page.goto("/pro");
+    await expect(page).toHaveURL(/\/pro\/actualites$/);
   });
 
   test("la recherche d'annonces affiche le catalogue de démonstration signalé", async ({ page }) => {
@@ -50,6 +59,12 @@ test.describe("Site public", () => {
     await page.getByRole("button", { name: "Ajouter au coffre" }).click();
 
     await expect(page.getByText(/et fichier transférés dans votre coffre/)).toBeVisible();
+    await expect(page.getByText("Accord de principe", { exact: true })).toBeVisible();
+    await expect(page.getByText(/accord\.pdf/)).toBeVisible();
+    await captureEvidence(page, "portal-document-vault.png");
+
+    await page.reload();
+    await page.getByRole("button", { name: /Coffre Documentaire/ }).click();
     await expect(page.getByText("Accord de principe", { exact: true })).toBeVisible();
     await expect(page.getByText(/accord\.pdf/)).toBeVisible();
   });

@@ -42,7 +42,9 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0036_global_no_runtime_delete"
+HEAD_REVISION = "0037_public_client_tenant"
+PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
+PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
 AGENCY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 AGENCY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -54,8 +56,8 @@ USER_BUYER = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
 USER_BUYER2 = "b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2"
 
 TEST_RLS_SECRET = "monty-test-rls-context-secret-0123456789abcdef"
-os.environ.setdefault("RLS_CONTEXT_SECRET", TEST_RLS_SECRET)
-os.environ.setdefault("JWT_SECRET", "monty-test-jwt-secret-0123456789abcdefghij")
+os.environ["RLS_CONTEXT_SECRET"] = TEST_RLS_SECRET
+os.environ["JWT_SECRET"] = "monty-test-jwt-secret-0123456789abcdefghij"
 
 INVITE_B_CODE = "INV-B-1-plaintext-code"
 INVITE_DIRECTOR_CODE = "INV-DIR-A-1-plaintext-code"
@@ -355,8 +357,16 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
         self._alembic("upgrade", "head")
         (version,) = self._fetchall("SELECT version_num FROM alembic_version")[0]
         self.assertEqual(version, HEAD_REVISION)
-        (agencies,) = self._fetchall("SELECT count(*) FROM agencies", as_super_admin=True)[0]
+        agencies = self._fetchall(
+            "SELECT count(*) FROM agencies WHERE is_public_client_tenant = false",
+            as_super_admin=True,
+        )[0][0]
         self.assertEqual(agencies, 2, "les données existantes doivent survivre à la migration")
+        public_tenants = self._fetchall(
+            "SELECT count(*) FROM agencies WHERE is_public_client_tenant = true",
+            as_super_admin=True,
+        )[0][0]
+        self.assertEqual(public_tenants, 2, "les deux tenants publics doivent être provisionnés")
 
     def test_upgrade_from_existing_database_at_short_0012_reaches_head(self) -> None:
         self._alembic("upgrade", "0012_v3_seller_orders")
@@ -473,7 +483,7 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
                 " 1, 1, 'TRAM', 30, '', '', '', false)"
             )
 
-    def test_client_signup_attaches_to_existing_agency(self) -> None:
+    def test_client_signup_uses_public_tenant_without_joining_business_agency(self) -> None:
         self._execute(
             "SELECT user_id FROM monty_auth_register_agency("
             "'Agence Client', 'agence-client', 'Lyon', 'FR', 'boss@client.fr', 'hash', 'Boss')"
@@ -483,8 +493,26 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
             "'client@test.fr', 'hash', 'Client Test', 'BUYER', 'FR')"
         )
         self.assertEqual(len(rows), 1)
-        (count,) = self._fetchall("SELECT count(*) FROM agencies", as_super_admin=True)[0]
-        self.assertEqual(count, 1, "l'inscription client ne doit pas créer une agence en double")
+        user_id, agency_id = rows[0]
+        self.assertEqual(str(agency_id), PUBLIC_AGENCY_FR)
+        memberships = self._fetchall(
+            "SELECT agency_id::text FROM agency_memberships WHERE user_id = %(u)s",
+            {"u": user_id},
+            as_super_admin=True,
+        )
+        self.assertEqual(memberships, [(PUBLIC_AGENCY_FR,)])
+        business_count = self._fetchall(
+            "SELECT count(*) FROM agencies WHERE is_public_client_tenant = false",
+            as_super_admin=True,
+        )[0][0]
+        self.assertEqual(business_count, 1, "l'inscription client ne doit pas créer une agence métier")
+
+    def test_portugal_client_uses_the_portugal_public_tenant(self) -> None:
+        rows = self._execute(
+            "SELECT agency_id FROM monty_auth_register_client("
+            "'client.pt@test.fr', 'hash', 'Client PT', 'SELLER', 'PT')"
+        )
+        self.assertEqual(str(rows[0][0]), PUBLIC_AGENCY_PT)
 
 
 class WorkerRlsContextTests(PostgresIntegrationBase):
@@ -1818,13 +1846,21 @@ class FirebaseClientIdentityTests(RlsHarness):
         self.assertEqual(len(rows), 1)
         user_id, agency_id, agency_name, role = rows[0]
         self.assertEqual(role, "BUYER")
-        self.assertEqual(agency_name, "Agence A")
+        self.assertEqual(agency_name, "MON-AGENT Particuliers France")
+        self.assertEqual(str(agency_id), PUBLIC_AGENCY_FR)
         uuid.UUID(str(user_id))
         uuid.UUID(str(agency_id))
         stored = self._fetchall(
             "SELECT firebase_uid FROM users WHERE id = %(u)s", {"u": str(user_id)}
         )
         self.assertEqual(stored, [("firebase-new-client",)])
+        business_memberships = self._fetchall(
+            "SELECT count(*) FROM agency_memberships WHERE user_id = %(u)s "
+            "AND agency_id IN (%(a)s, %(b)s)",
+            {"u": str(user_id), "a": AGENCY_A, "b": AGENCY_B},
+            as_super_admin=True,
+        )[0][0]
+        self.assertEqual(business_memberships, 0)
 
     def test_existing_email_is_never_linked_to_a_new_firebase_uid(self) -> None:
         rows, _ = self._run_as(
@@ -1861,6 +1897,99 @@ class FirebaseClientIdentityTests(RlsHarness):
         )
         self.assertEqual(str(context[0][0]), user_id)
         self.assertEqual(str(context[0][1]), agency_id)
+
+
+class PublicClientTenantSecurityTests(RlsHarness):
+    """[P0] Les comptes particuliers et leurs documents restent isolés des agences."""
+
+    def _insert_document(self, agency_id: str, owner_id: str, title: str) -> str:
+        rows = self._execute(
+            """
+            INSERT INTO client_documents (agency_id, owner_user_id, title, file_name)
+            VALUES (%(a)s, %(u)s, %(t)s, 'piece.pdf')
+            RETURNING id::text
+            """,
+            {"a": agency_id, "u": owner_id, "t": title},
+            as_super_admin=True,
+        )
+        return str(rows[0][0])
+
+    def test_client_cannot_escalate_its_own_membership_role(self) -> None:
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'DIRECTOR' "
+            "WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_BUYER, "a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+            commit=True,
+        )
+        self.assertEqual(rowcount, 0)
+        stored = self._fetchall(
+            "SELECT role, status FROM agency_memberships "
+            "WHERE user_id = %(u)s AND agency_id = %(a)s",
+            {"u": USER_BUYER, "a": AGENCY_A},
+            as_super_admin=True,
+        )
+        self.assertEqual(stored, [("BUYER", "ACTIVE")])
+
+    def test_client_cannot_read_another_agency_document(self) -> None:
+        self._insert_document(AGENCY_A, USER_BUYER, "Document A")
+        self._insert_document(AGENCY_B, USER_B, "Document B")
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT title FROM client_documents ORDER BY title",
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+        )
+        self.assertEqual(rows, [("Document A",)])
+
+    def test_document_notification_rejects_another_owners_document(self) -> None:
+        own_doc = self._insert_document(AGENCY_A, USER_BUYER, "Own document")
+        other_doc = self._insert_document(AGENCY_B, USER_B, "Other document")
+        self._run_as(
+            APP_ROLE,
+            "SELECT monty_client_document_notify(%(a)s, %(u)s, %(d)s::text, 't', 'f.pdf')",
+            {"a": AGENCY_A, "u": USER_BUYER, "d": own_doc},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+            commit=True,
+        )
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                "SELECT monty_client_document_notify(%(a)s, %(u)s, %(d)s::text, 't', 'f.pdf')",
+                {"a": AGENCY_A, "u": USER_BUYER, "d": other_doc},
+                agency=AGENCY_A,
+                user=USER_BUYER,
+                role="BUYER",
+                commit=True,
+            )
+
+    def test_document_notification_rejects_cross_tenant_parameters(self) -> None:
+        doc_b = self._insert_document(AGENCY_B, USER_B, "Document B")
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                "SELECT monty_client_document_notify(%(a)s, %(u)s, %(d)s::text, 't', 'f.pdf')",
+                {"a": AGENCY_B, "u": USER_B, "d": doc_b},
+                agency=AGENCY_A,
+                user=USER_BUYER,
+                role="BUYER",
+                commit=True,
+            )
+
+    def test_public_lead_rejects_the_public_client_tenant(self) -> None:
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._execute(
+                "SELECT lead_id FROM monty_submit_public_lead("
+                "%(a)s, 'BUYER_CONCIERGE', 'FR', 'Public Tenant', 'public@test.fr', '', 'Lyon',"
+                " 100000, 1, 'TRAM', 30, '', '', '', true)",
+                {"a": PUBLIC_AGENCY_FR},
+            )
 
 
 class FirebaseRpcTrustTests(RlsHarness):
@@ -2312,6 +2441,13 @@ class RuntimeRoleGuardTests(PostgresIntegrationBase):
         super().setUp()
         self._alembic("upgrade", "head")
         self._execute(f"ALTER ROLE {APP_ROLE} PASSWORD 'monty_app_test'")
+
+    def tearDown(self) -> None:
+        restore = os.environ.get("MONTY_APP_PASSWORD", "").strip()
+        if restore:
+            escaped = restore.replace("'", "''")
+            self._execute(f"ALTER ROLE {APP_ROLE} PASSWORD '{escaped}'")
+        super().tearDown()
 
     def _settings(self, **overrides):
         from app.core.config import Settings

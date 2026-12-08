@@ -677,3 +677,46 @@ class GlobalTableDeleteMigrationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.module.downgrade()
         self.assertIn("forward-only", str(raised.exception))
+
+
+class PublicClientTenantMigrationTests(unittest.TestCase):
+    """0037 : les particuliers ne rejoignent jamais la première agence métier."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0037_public_client_tenant.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0037_public_client_tenant.py")
+
+    def test_revision_chains_after_0036(self) -> None:
+        self.assertEqual(self.module.revision, "0037_public_client_tenant")
+        self.assertEqual(self.module.down_revision, "0036_global_no_runtime_delete")
+
+    def test_public_tenants_are_explicit_and_flag_guarded(self) -> None:
+        self.assertIn("is_public_client_tenant", self.sql)
+        self.assertIn("00000000-0000-0000-0000-0000000000c1", self.sql)
+        self.assertIn("00000000-0000-0000-0000-0000000000c2", self.sql)
+
+    def test_client_registration_does_not_select_the_first_agency(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_register_client(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_register_client")]
+        self.assertIn("is_public_client_tenant", body)
+        self.assertNotIn("ORDER BY a.created_at ASC", body)
+        self.assertNotIn("FROM agencies a", body)
+
+    def test_firebase_client_creation_does_not_select_the_first_agency(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_resolve_client(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_resolve_client")]
+        self.assertIn("is_public_client_tenant", body)
+        self.assertNotIn("ORDER BY a.created_at ASC", body)
+        self.assertNotIn("FROM public.agencies AS a\n  WHERE a.country_code", body)
+
+    def test_document_notification_is_bound_to_signed_context(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_client_document_notify(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_client_document_notify")]
+        self.assertIn("monty_current_agency_id()", body)
+        self.assertIn("monty_current_user_id()", body)
+        self.assertIn("d.owner_user_id = p_user_id", body)
+
+    def test_downgrade_refuses_to_restore_implicit_attachment(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))

@@ -117,7 +117,7 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
       <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-center gap-2">
         <Info className="w-4 h-4 shrink-0 text-slate-500" />
         <span>
-          Monty Price Index non affiché : données comparables insuffisantes ({result.comparables.comparables_retained_count}{" "}
+          MON-AGENT Price Index non affiché : données comparables insuffisantes ({result.comparables.comparables_retained_count}{" "}
           références).
         </span>
       </div>
@@ -165,7 +165,7 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
             type="button"
             onClick={() => setExpanded(true)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${style.badgeBg} hover:opacity-95 transition`}
-            title="Cliquer pour ouvrir la jauge Monty Price Index"
+            title="Cliquer pour ouvrir la jauge MON-AGENT Price Index"
           >
             {result.gap_percent <= 0 ? (
               <TrendingDown className="w-3 h-3" />
@@ -185,7 +185,7 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          aria-label="Afficher le détail Monty Price Index"
+          aria-label="Afficher le détail MON-AGENT Price Index"
           className="w-full relative h-2 rounded-full overflow-hidden flex bg-slate-200"
         >
           {ZONES.map((z) => (
@@ -219,7 +219,7 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
             </span>
           </div>
           <p className={`font-bold text-sm pt-1 ${style.text}`}>
-            Monty Price Index : {result.gap_percent > 0 ? `+${result.gap_percent}%` : `${result.gap_percent}%`} (
+            MON-AGENT Price Index : {result.gap_percent > 0 ? `+${result.gap_percent}%` : `${result.gap_percent}%`} (
             {result.gap_euro > 0
               ? `+${result.gap_euro.toLocaleString("fr-FR")} €`
               : `${result.gap_euro.toLocaleString("fr-FR")} €`}{" "}
@@ -388,7 +388,7 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
               onClick={() => onAskAiExplain(result)}
               className="px-2.5 py-1 rounded-lg bg-emeraldDeep text-goldChampagne font-bold hover:bg-emeraldMid"
             >
-              Demander un argumentaire Monty AI
+              Demander un argumentaire MON-AGENT AI
             </button>
           )}
         </div>

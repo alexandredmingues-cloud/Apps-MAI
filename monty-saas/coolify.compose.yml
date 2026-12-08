@@ -64,6 +64,10 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5:7b-instruct}
+      LOCAL_LLM_ALLOW_PRIVATE_HOSTS: ${LOCAL_LLM_ALLOW_PRIVATE_HOSTS:-false}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
       SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-monty-vault}
@@ -72,6 +76,10 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_REGION: ${S3_REGION:-eu-west-3}
+      # Volume monté ci-dessous : nécessaire au démarrage production quand aucun
+      # stockage objet (Supabase/S3) n'est configuré.
+      STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-/app/storage}
+      STORAGE_LOCAL_ROOT_PERSISTENT: ${STORAGE_LOCAL_ROOT_PERSISTENT:-true}
       APK_SIGNING_CERT_SHA256: ${APK_SIGNING_CERT_SHA256:-}
       APKSIGNER_BIN: ${APKSIGNER_BIN:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -120,6 +128,10 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5:7b-instruct}
+      LOCAL_LLM_ALLOW_PRIVATE_HOSTS: ${LOCAL_LLM_ALLOW_PRIVATE_HOSTS:-false}
       AI_DAILY_BUDGET_EURO: ${AI_DAILY_BUDGET_EURO:-15.0}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
@@ -141,6 +153,18 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_REGION: ${S3_REGION:-eu-west-3}
+      STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-/app/storage}
+      STORAGE_LOCAL_ROOT_PERSISTENT: ${STORAGE_LOCAL_ROOT_PERSISTENT:-true}
+    volumes:
+      - monty_backend_storage:/app/storage
+    # Le HEALTHCHECK du Dockerfile cible l'API HTTP (port 8000) : inadapté au worker.
+    # `arq --check` interroge réellement le worker via Redis.
+    healthcheck:
+      test: ["CMD-SHELL", "arq --check app.workers.redis_tasks.WorkerSettings"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
     depends_on:
       postgres:
         condition: service_healthy

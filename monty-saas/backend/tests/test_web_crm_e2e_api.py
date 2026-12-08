@@ -68,6 +68,16 @@ class WebCrmApiE2ETests(unittest.TestCase):
         from app.db.session import _cached_session_factory
 
         _cached_session_factory.cache_clear()
+        previous_secret = cls._previous_env.get("RLS_CONTEXT_SECRET") or cls._previous_env.get("JWT_SECRET")
+        if previous_secret:
+            with psycopg.connect(
+                _sync_url().replace("postgresql+psycopg://", "postgresql://", 1)
+            ) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
+                    if cur.fetchone()[0] is not None:
+                        cur.execute("SELECT monty_set_rls_context_secret(%s)", (previous_secret,))
+                conn.commit()
         for key, value in cls._previous_env.items():
             if value is None:
                 os.environ.pop(key, None)

@@ -57,14 +57,40 @@ Utiliser des secrets alphanumériques compatibles URL pour les mots de passe int
 
 Variables optionnelles : clés IA, Stripe, SMTP/Resend, Sentry, Supabase ou S3 selon les fonctionnalités réellement activées. Les variables de stockage doivent rester cohérentes entre API et worker.
 
+Variables LLM local (backend et worker) :
+
+| Variable | Usage |
+|---|---|
+| `OLLAMA_BASE_URL` | URL du serveur Ollama, par exemple `http://ollama:11434` |
+| `LOCAL_LLM_BASE_URL` | alias de secours si `OLLAMA_BASE_URL` est absent |
+| `LOCAL_LLM_MODEL` | modèle réellement installé, par exemple `qwen2.5:7b-instruct` |
+| `LOCAL_LLM_ALLOW_PRIVATE_HOSTS` | `true` uniquement pour un Ollama sur réseau privé maîtrisé |
+| `PLATFORM_ADMIN_USER_IDS` | UUID(s) autorisés à configurer les clés fournisseurs |
+
+`LOCAL_LLM_ALLOW_PRIVATE_HOSTS=true` n'autorise pas les endpoints de métadonnées cloud ni la plage link-local. Sans cette variable, une URL Ollama privée est refusée par la protection anti-SSRF.
+
+## Validation locale déjà réalisée (8 décembre 2026)
+
+La pile a été construite et démarrée en local avec un override de test (`127.0.0.1:8200` backend, `127.0.0.1:3200` frontend) :
+
+- 6 services `healthy` : backend, frontend, worker ARQ, PostgreSQL, Redis, Ollama ;
+- health backend : `environment=production`, `database_reachable=true`, `rls_enforced=true`, `storage_persistent=true`, `redis_reachable=true`, `dev_auth_enabled=false` ;
+- 9/9 tests Playwright réussis contre cette pile lors du cycle précédent ; le cycle du 8 décembre a rejoué **12/12** E2E sur le backend/frontend de développement local, dont matching, visite, offre/compromis, notification et isolation UI ;
+- redémarrage backend sans perte de données (contacts 4 → 4) ;
+- RLS PostgreSQL prouvée avec le rôle `monty_app` : agence A visible, agence B à 0, jeton falsifié à 0.
+
+Cette validation ne remplace pas un déploiement Coolify réel : DNS, TLS, pare-feu, sauvegarde externe et rollback restent à tester. Voir `docs/BETA_RUNBOOK.md`.
+
+Le Compose a été validé par `docker compose config -q` (services `postgres`, `redis`, `backend`, `frontend`, `worker`) mais n'a pas été déployé. Un VPS à 7 €/mois (2 vCPU/4 Go) est généralement insuffisant pour la pile complète et un Ollama 7B ; prévoir 8 Go de RAM ou plus, ou un Ollama externe.
+
 ## Points de contrôle bloquants avant production
 
 - **Migration PostgreSQL non faite** : le volume Coolify est une base neuve. Faire un dump cohérent de la base source, restaurer sur une cible de préproduction, comparer schéma, migrations Alembic, volumes et comptages métier. Ne jamais démarrer une base vide en pensant qu'elle contient les données existantes.
-- **Stockage documentaire non certifié** : le volume `monty_backend_storage` ne migre pas les objets Supabase Storage/S3 existants. Auditer le backend storage et transférer les fichiers avec contrôle des checksums avant bascule.
+- **Stockage documentaire non certifié** : le volume `monty_backend_storage` ne migre pas les objets Supabase Storage/S3 existants. Auditer le backend storage et transférer les fichiers avec contrôle des checksums avant bascule. Si aucun stockage objet n'est configuré, le Compose active `STORAGE_LOCAL_ROOT=/app/storage` et `STORAGE_LOCAL_ROOT_PERSISTENT=true` sur le volume monté ; ces deux variables sont obligatoires pour que l'API démarre en mode production.
 - **Sauvegardes** : configurer des sauvegardes PostgreSQL quotidiennes vers un stockage externe au VPS, chiffrées, avec rétention et test de restauration. Le volume Docker seul n'est pas une sauvegarde.
 - **Migrations Alembic** : le Dockerfile backend exécute actuellement `alembic upgrade head` au démarrage de l'API. Garder une seule réplique API pendant la première mise en service pour éviter les migrations concurrentes. À terme, déplacer la migration dans une tâche de release unique.
 - **RLS** : vérifier après restauration que `monty_app` est NOSUPERUSER et NOBYPASSRLS, que `monty_service` est isolé, et exécuter les tests d'isolation inter-agences contre la base restaurée.
-- **APK** : le Dockerfile backend doit être vérifié pour la présence réelle de `apksigner` avant de considérer les uploads/validations APK opérationnels. Le build Render installait explicitement cet outil ; le Dockerfile actuel ne le fait pas.
+- **APK** : le Dockerfile backend installe désormais `apksigner` et `openssl` (avec le JRE requis par apksigner). Vérifier au démarrage que `which apksigner` répond dans le conteneur, et renseigner `APK_SIGNING_CERT_SHA256` avec l'empreinte du certificat de signature attendu. Sans cette empreinte, les uploads APK restent refusés (fail-closed).
 - **Réseau et sécurité** : TLS via le proxy Coolify, firewall restrictif, SSH par clés, mises à jour, accès admin Coolify protégé, aucun port DB/cache public.
 - **Observabilité** : vérifier logs, alertes disque, redémarrage, healthchecks, sauvegardes et procédure de rollback.
 

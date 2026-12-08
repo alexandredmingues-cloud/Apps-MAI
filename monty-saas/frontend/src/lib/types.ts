@@ -433,7 +433,7 @@ export interface CopywritingResponse {
   photo_tip: string;
 }
 
-// V2 — Équipe, Abonnement, DVF Score Monty, Matching, Pré-État Daté L.721-2 & 11 Agents IA
+// V2 — Équipe, Abonnement, DVF Score MON-AGENT, Matching, Pré-État Daté L.721-2 & 11 Agents IA
 export interface TeamMemberInfo {
   user_id: string;
   email: string;
@@ -964,7 +964,7 @@ export interface AddressSuggestion {
   entities: GeoEntitiesDistinction;
 }
 
-// Phase 9 & 12 — Monty Leads Mots-clés & Module Feature Flags centralisés
+// Phase 9 & 12 — MON-AGENT Leads Mots-clés & Module Feature Flags centralisés
 export interface LeadKeywordRule {
   id: string;
   agency_id: string;
@@ -997,7 +997,7 @@ export interface ModuleFlagHistoryEntry {
   updated_at: string;
 }
 
-// Phase 27 — Monty AI Core
+// Phase 27 — MON-AGENT AI Core
 export type MontyAITaskType =
   | "CONVERSATION"
   | "QUICK_SUMMARY"
@@ -1133,7 +1133,7 @@ export interface LatestMobileReleaseResponse {
   release: MobileAppRelease | null;
 }
 
-// Phase 29 — Monty Price Index & ADEME Open Data DPE
+// Phase 29 — MON-AGENT Price Index & ADEME Open Data DPE
 export type PriceIndexCategory =
   | "EXCELLENTE_AFFAIRE"
   | "TRES_BONNE_AFFAIRE"

@@ -350,6 +350,14 @@ class AIModelRegistry:
     def get(self, engine_id: str) -> AIEngineConfig | None:
         return self._engines.get(engine_id)
 
+    def configure_local_model(self, model_name: str) -> None:
+        clean = model_name.strip()
+        if not clean:
+            return
+        for engine in self._engines.values():
+            if engine.provider == "ollama" and engine.is_default:
+                engine.model_name = clean
+
 
 class AITaskRouter:
     """Sélectionne l'ordre optimal des moteurs selon la tâche, le mode confidentiel et la disponibilité."""
@@ -943,6 +951,7 @@ class MontyAICore:
                     }
                 self._semantic_cache.pop(cache_key, None)
 
+        self.registry.configure_local_model(settings.local_llm_model)
         memories = self.memory_manager.list_memories(ctx)
         system_prompt, user_prompt = AIContextManager.build_system_and_user_prompt(
             task_type=task_type,

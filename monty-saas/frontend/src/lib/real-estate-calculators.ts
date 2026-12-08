@@ -250,7 +250,7 @@ export function computeIndicativeEstimationLocal(params: {
     estimated_high_euro: Math.round((mid * 1.07) / 500) * 500,
     market_tension: sec.tension,
     disclaimer:
-      "Fourchette indicative nationale basée sur les repères Monty. Ne remplace pas une expertise locale sur comparables DVF.",
+      "Fourchette indicative nationale basée sur les repères MON-AGENT. Ne remplace pas une expertise locale sur comparables DVF.",
   };
 }
 
