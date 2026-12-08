@@ -1,20 +1,20 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-06 17:07 CET  
-**SHA main de référence :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
+**Date du cycle :** 2026-12-08 09:15 CET  
+**SHA main de référence :** `44a1286d020ec2e699366ec5687126d5311b35b8`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
-**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
+**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (mergeable_state: dirty, conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
 
 ## 1. État réel du projet
 
 Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) tri-plateforme :
 
 - **Android** : Kotlin / Jetpack Compose + Room hors-ligne + Firebase (Firestore + Auth + App Check + AI Logic) + convergence SaaS via MontySaasApiClient.
-- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0029 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet.
-- **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
-- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING.
+- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0029 sur main, 45 fichiers de versions) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet.
+- **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK. Pages principales : annonces, copropriétés, mon-compte, simulateurs, actualités, etc.
+- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable_state: dirty (conflits).
 
-**Évolution depuis audit précédent (2026-12-06 15:10 CET sur branche docs/master-progress-continuous-grok-2026-12-06-v1) :** Confirmation de l'état. Main stable avec CI Monty CI verte (dernier run sur merge PR #40). Nombreuses PRs draft ouvertes (~20+ visibles). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement effectué.
+**Évolution depuis audit précédent (2026-12-06 17:07 CET) :** Main stable (SHA 44a1286). CI Monty CI verte sur main. Nombreuses PRs draft ouvertes (~30+). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) ouverte. PR #4 Flutter intacte avec conflits (dernière mise à jour 2026-11-29). Aucune fusion ni déploiement effectué. Workflows sur main limités à monty-ci.yml ; autres workflows (web-crm, android-instrumented, flutter) sur branches dédiées.
 
 **Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées » tant que les preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés ne sont pas démontrés de manière reproductible. Aucune déclaration de 100 %.
 
@@ -28,13 +28,13 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds autorisés + RLS. |
 | Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | billing_router.py présent. Signature webhook, idempotence, isolation multi-agences à confirmer par tests reproductibles. |
 | Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Architecture multi-moteurs présente. Mémoire contrôlée, protection données, gestion coûts, réponses vérifiables à durcir. |
-| DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider (issue #46). |
+| DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider. |
 | DPE / Diagnostics ADEME | Partiellement fonctionnel | Connecteur présent. |
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
 | Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation tenant en cours (PR #63). |
 | Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Code Android + backend. Non vérifié bout-en-bout. |
 | Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées. Migrations RLS jusqu'à 0029. PRs sécurité ouvertes. |
-| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits avec main). Parité métier non démontrée. |
+| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits avec main, mergeable_state dirty). Parité métier non démontrée. |
 | Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser. |
 | Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée sur branches récentes (PR #64). |
 
@@ -53,7 +53,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - `/api/v1/interconnect/*`
 - `/api/v1/legal-agents/*`
 
-Statut : code présent, tests unitaires/API partiels, isolation multi-agences à confirmer.
+Statut : code présent (routers listés), tests unitaires/API partiels, isolation multi-agences à confirmer.
 
 ## 4. Modèles de données & Migrations
 
@@ -65,8 +65,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 ## 5. Interfaces & Workflows
 
 - Android Compose UI (advisor, buyer, seller, auth, map, etc.).
-- Next.js frontend (pro + public : annonces, coproprietes, mon-compte, etc.).
-- Workflows GitHub : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules). Autres : web-crm-validation, android-instrumented, flutter-multiplatform, monty-audit.
+- Next.js frontend (pro + public : annonces, copropriétés, mon-compte, etc.).
+- Workflows GitHub sur main : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules). Autres workflows (web-crm-validation, android-instrumented, flutter-multiplatform, monty-audit) présents sur branches dédiées.
 - Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité.
 
 ## 6. Dépendances
@@ -78,15 +78,15 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 7. Branches et PRs
 
-- Nombreuses PRs ouvertes, majoritairement draft (~20+ listées récemment).
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés.
+- Nombreuses PRs ouvertes, majoritairement draft (~30+ listées).
+- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. mergeable_state: dirty (conflits). Dernière activité 2026-11-29.
 - Actives notables : #64 (CRM web, CI verte), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, #77 UX identité, #78 CI brand, etc.
 - Branches docs/master-progress-* multiples pour audits continus.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
 
-- Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 423+ à 474 tests).
+- Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 423+ à 474 tests). 27 fichiers de tests sur main.
 - Frontend : typecheck + lint + build verts.
 - Firestore rules : tests emulator verts.
 - Android unit : verts. Instrumented : à surveiller.
@@ -119,7 +119,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-06 17:07 (ce cycle)** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
+- **2026-12-08 09:15 (ce cycle)** : Audit complet actualisé depuis clone local + API GitHub. Confirmation structure (routers, 45 migrations, 27 tests backend, pages frontend). CI main verte. Issue #74 ouverte. PR #4 vérifiée intacte (draft, dirty). Comparaison à audit 2026-12-06 17:07. Document mis à jour sur branche dédiée. Aucune modification métier destructive.
+- **2026-12-06 17:07** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
 - **2026-12-06 15:10** : Premier cycle Grok sur main — registre créé, inventaire initial, priorités sécurité/stabilisation.
 - **2026-12-04 20:05** : Cycles précédents ont mis à jour le registre (non encore fusionné sur main).
 - Comparaison : Progression continue sur branches, main stable. Flutter #4 préservée. Aucun progrès « 100 % » déclaré.
