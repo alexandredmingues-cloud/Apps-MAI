@@ -1,9 +1,9 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-06 17:07 CET  
-**SHA main de référence :** `2b982ecc70a1844a4eb93dfc57726e9de31bc4ea`  
+**Date du cycle :** 2026-12-09 13:15 CET  
+**SHA main de référence :** `44a1286d020ec2e699366ec5687126d5311b35b8`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
-**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
+**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés, mergeable_state: dirty), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
 
 ## 1. État réel du projet
 
@@ -12,9 +12,9 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - **Android** : Kotlin / Jetpack Compose + Room hors-ligne + Firebase (Firestore + Auth + App Check + AI Logic) + convergence SaaS via MontySaasApiClient.
 - **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0029 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet.
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
-- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING.
+- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: dirty (conflits avec main).
 
-**Évolution depuis audit précédent (2026-12-06 15:10 CET sur branche docs/master-progress-continuous-grok-2026-12-06-v1) :** Confirmation de l'état. Main stable avec CI Monty CI verte (dernier run sur merge PR #40). Nombreuses PRs draft ouvertes (~20+ visibles). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement effectué.
+**Évolution depuis audit précédent (2026-12-06 17:07 CET sur main) :** Main inchangé depuis le 2026-12-07 (SHA `44a1286d` via fusion PR #80 docs). CI Monty CI verte sur main. Vérification quotidienne issue #29 (2026-12-09 07:01 UTC) confirme : aucune nouvelle violation, PR #4 intacte (head `aed6a550`, draft, open, non merged), branches agents inchangées. Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) toujours ouverte. Nombreuses PRs draft ouvertes. Aucune fusion ni déploiement effectué dans ce cycle.
 
 **Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées » tant que les preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés ne sont pas démontrés de manière reproductible. Aucune déclaration de 100 %.
 
@@ -34,7 +34,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation tenant en cours (PR #63). |
 | Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Code Android + backend. Non vérifié bout-en-bout. |
 | Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées. Migrations RLS jusqu'à 0029. PRs sécurité ouvertes. |
-| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits avec main). Parité métier non démontrée. |
+| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits avec main, mergeable_state dirty). Parité métier non démontrée. |
 | Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser. |
 | Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée sur branches récentes (PR #64). |
 
@@ -79,9 +79,10 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 ## 7. Branches et PRs
 
 - Nombreuses PRs ouvertes, majoritairement draft (~20+ listées récemment).
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés.
-- Actives notables : #64 (CRM web, CI verte), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, #77 UX identité, #78 CI brand, etc.
+- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés (mergeable_state: dirty). Head: `migration/flutter-multiplatform-2026-11` @ `aed6a550`.
+- Actives notables : #64 (CRM web, CI verte), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, #77 UX identité, #78 CI brand, #81 (stabilisation web draft), etc.
 - Branches docs/master-progress-* multiples pour audits continus.
+- Vérification quotidienne #29 confirme état stable, aucune nouvelle violation.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
@@ -119,7 +120,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-06 17:07 (ce cycle)** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
+- **2026-12-09 13:15 (ce cycle)** : Audit complet actualisé. Main stable SHA `44a1286d` (CI verte). Vérification quotidienne #29 confirme aucune nouvelle violation, PR #4 intacte (draft, open, non merged, dirty). Comparaison à audit 2026-12-06. Document mis à jour. Aucune modification métier destructive. Open issues et PRs listées.
+- **2026-12-06 17:07** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
 - **2026-12-06 15:10** : Premier cycle Grok sur main — registre créé, inventaire initial, priorités sécurité/stabilisation.
 - **2026-12-04 20:05** : Cycles précédents ont mis à jour le registre (non encore fusionné sur main).
 - Comparaison : Progression continue sur branches, main stable. Flutter #4 préservée. Aucun progrès « 100 % » déclaré.
