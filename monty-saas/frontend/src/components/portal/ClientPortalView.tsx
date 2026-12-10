@@ -107,8 +107,12 @@ export function ClientPortalView() {
       setFavorites(favRes.favorites);
       setDocuments(docRes.documents);
       setSellerListings(sellRes.listings);
-    } catch {
-      // Session expirée ou API hors ligne
+    } catch (err) {
+      setPortalError(
+        err instanceof Error
+          ? `Impossible de charger votre espace : ${err.message}`
+          : "Impossible de charger votre espace. Vérifiez votre connexion puis rechargez la page."
+      );
     }
   }, []);
 
@@ -124,6 +128,7 @@ export function ClientPortalView() {
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthError(null);
+    setPortalError(null);
     const cleanEmail = authEmail.trim();
     if (!EMAIL_RE.test(cleanEmail)) {
       setAuthError("Veuillez saisir une adresse e-mail valide.");
@@ -173,19 +178,24 @@ export function ClientPortalView() {
 
   async function handleRemoveFavorite(listingId: string) {
     setPortalError(null);
+    if (session) {
+      try {
+        await montyApi.removePortalFavorite(listingId);
+        setFavorites((prev) => prev.filter((f) => f.listing_id !== listingId));
+      } catch (err) {
+        setPortalError(
+          err instanceof Error
+            ? `Le favori n'a pas pu être retiré de votre compte : ${err.message}`
+            : "Le favori n'a pas pu être retiré de votre compte. Réessayez."
+        );
+        return;
+      }
+    }
     const nextLocal = localFavorites.filter((f) => f.listing_id !== listingId);
     setLocalFavorites(nextLocal);
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(nextLocal));
-      } catch {
-        // Ignore
-      }
-    }
-    if (session) {
-      try {
-        await montyApi.removePortalFavorite(listingId);
-        setFavorites((prev) => prev.filter((f) => f.listing_id !== listingId));
       } catch {
         // Ignore
       }
