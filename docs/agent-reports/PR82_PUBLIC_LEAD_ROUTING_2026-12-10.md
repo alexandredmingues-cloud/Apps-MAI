@@ -5,6 +5,7 @@ Branche : `fix/public-lead-routing-security-2026-12-10`
 PR : [#82](https://github.com/alexandredmingues-cloud/Apps-MAI/pull/82), brouillon, base `fix/mon-agent-stabilization-2026-12-05`
 SHA de départ : `8b3339bb7ce28779673b0a133d1e51aec9bac920`
 SHA de code : `2077f3815103f838ab6e10b398c975407d59ae10`
+SHA de déploiement : `54ee8d68434525b6c5b153b05b9e32629473df63`
 SHA de documentation : HEAD de la branche après ce fichier
 
 ## 1. Objet
@@ -22,6 +23,7 @@ La PR #82 corrige un défaut de sécurité du formulaire public : une agence cib
 - Le dépôt PostgreSQL traduit les erreurs métier de la fonction `SECURITY DEFINER` en refus contrôlé, sans exposer le SQL.
 - La fonction `monty_submit_public_lead` exige `accepts_public_leads = true` et exclut les agences `CANCELED`.
 - Le workflow `MON-AGENT Web CRM Validation` se déclenche aussi sur les PR empilées vers `fix/**`.
+- Le profil Coolify fait confiance à `X-Forwarded-For` uniquement parce que le backend n'est pas publié et reste derrière le reverse proxy ; la limite par IP ne s'effondre plus en une limite globale.
 - En-tête public responsive : plus de débordement horizontal desktop/mobile ; test Playwright ajouté.
 
 ## 3. Preuves exécutées
