@@ -53,6 +53,8 @@ services:
       RLS_CONTEXT_SECRET: ${RLS_CONTEXT_SECRET:?Configure a distinct RLS_CONTEXT_SECRET of at least 32 characters}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set the exact public frontend origin}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      # Le backend n'est pas publié : seul le reverse proxy Coolify peut fournir X-Forwarded-For.
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       PLATFORM_ADMIN_USER_IDS: ${PLATFORM_ADMIN_USER_IDS:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
