@@ -6,9 +6,12 @@ from datetime import date, datetime, timezone
 from typing import Any, Callable
 import uuid
 
+from sqlalchemy.exc import DBAPIError
+
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import redact_direct_pii_for_ai
 from app.core.security import InputSanitizer
+from app.db.session import get_service_session_factory
 from app.domain.country_packs import CountryCode
 from app.domain.real_estate_engines import BuyerMatchInput, PropertyMatchInput, compute_compatibility
 from app.domain.portfolio_and_leads_service import (
@@ -782,8 +785,8 @@ class PostgresPortfolioLeadsRepository:
         if agency_id and agency_id.strip():
             try:
                 target_uuid = str(uuid.UUID(agency_id.strip()))
-            except ValueError:
-                target_uuid = None
+            except ValueError as exc:
+                raise ValueError("Identifiant d'agence invalide.") from exc
 
         display_name = InputSanitizer.sanitize_text(full_name, 140) or clean_email.split("@")[0]
         clean_phone = InputSanitizer.sanitize_text(phone, 40)
@@ -797,49 +800,57 @@ class PostgresPortfolioLeadsRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                row = (
-                    await session.execute(
-                        self._text(
-                            """
-                            SELECT lead_id, agency_id, crm_contact_id, created_at
-                            FROM monty_submit_public_lead(
-                              CAST(:aid AS uuid),
-                              :lead_kind,
-                              :cc,
-                              :full_name,
-                              :email,
-                              :phone,
-                              :city,
-                              :budget,
-                              :rooms,
-                              :mode,
-                              :minutes,
-                              :horizon,
-                              :prop_title,
-                              :notes,
-                              :consent
-                            )
-                            """
-                        ),
-                        {
-                            "aid": target_uuid,
-                            "lead_kind": lead_kind.value,
-                            "cc": country_code.value,
-                            "full_name": display_name,
-                            "email": clean_email,
-                            "phone": clean_phone,
-                            "city": clean_city,
-                            "budget": max(0, budget_euro),
-                            "rooms": safe_rooms,
-                            "mode": clean_mode,
-                            "minutes": safe_minutes,
-                            "horizon": clean_horizon,
-                            "prop_title": clean_prop_title,
-                            "notes": clean_notes,
-                            "consent": True,
-                        },
-                    )
-                ).mappings().one()
+                try:
+                    row = (
+                        await session.execute(
+                            self._text(
+                                """
+                                SELECT lead_id, agency_id, crm_contact_id, created_at
+                                FROM monty_submit_public_lead(
+                                  CAST(:aid AS uuid),
+                                  :lead_kind,
+                                  :cc,
+                                  :full_name,
+                                  :email,
+                                  :phone,
+                                  :city,
+                                  :budget,
+                                  :rooms,
+                                  :mode,
+                                  :minutes,
+                                  :horizon,
+                                  :prop_title,
+                                  :notes,
+                                  :consent
+                                )
+                                """
+                            ),
+                            {
+                                "aid": target_uuid,
+                                "lead_kind": lead_kind.value,
+                                "cc": country_code.value,
+                                "full_name": display_name,
+                                "email": clean_email,
+                                "phone": clean_phone,
+                                "city": clean_city,
+                                "budget": max(0, budget_euro),
+                                "rooms": safe_rooms,
+                                "mode": clean_mode,
+                                "minutes": safe_minutes,
+                                "horizon": clean_horizon,
+                                "prop_title": clean_prop_title,
+                                "notes": clean_notes,
+                                "consent": True,
+                            },
+                        )
+                    ).mappings().one()
+                except DBAPIError as exc:
+                    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+                    if sqlstate in {"22023", "P0001"}:
+                        raise ValueError(
+                            "Agence cible invalide, inexistante ou non autorisée."
+                        ) from exc
+                    raise
 
         created_val = row.get("created_at") or datetime.now(timezone.utc)
         created_iso = created_val.isoformat() if hasattr(created_val, "isoformat") else str(created_val)
@@ -913,6 +924,94 @@ class PostgresPortfolioLeadsRepository:
                     )
                 ).mappings().all()
             return [self._row_to_lead(r) for r in rows]
+
+    async def list_neutral_public_leads(self) -> list[PublicInboundLead]:
+        """Demandes publiques non routées, visibles uniquement par un admin plateforme."""
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
+            rows = (
+                await session.execute(
+                    self._text(
+                        """
+                        SELECT id, agency_id, crm_contact_id, lead_kind, country_code,
+                               full_name, email::text AS email, phone, city, budget_euro,
+                               min_rooms, search_transport_mode, max_travel_minutes,
+                               horizon, property_title, notes, rgpd_consent_granted,
+                               rgpd_consent_at, status, created_at
+                        FROM public_inbound_leads
+                        WHERE agency_id IS NULL
+                        ORDER BY created_at DESC
+                        LIMIT 200
+                        """
+                    )
+                )
+            ).mappings().all()
+        return [self._row_to_lead(row) for row in rows]
+
+    async def list_public_lead_eligible_agencies(self) -> list[dict[str, str]]:
+        """Agences ayant explicitement accepté les prospects publics."""
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
+            rows = (
+                await session.execute(
+                    self._text(
+                        """
+                        SELECT id::text AS id, name, city, country_code
+                        FROM agencies
+                        WHERE is_public_client_tenant = false
+                          AND accepts_public_leads = true
+                          AND subscription_status <> 'CANCELED'
+                        ORDER BY name ASC
+                        LIMIT 200
+                        """
+                    )
+                )
+            ).mappings().all()
+        return [dict(row) for row in rows]
+
+    async def assign_neutral_public_lead(
+        self,
+        ctx: TenantContext,
+        *,
+        lead_id: str,
+        agency_id: str,
+    ) -> PublicInboundLead:
+        """Attribution explicite d'une demande neutre par un admin plateforme."""
+        service_sf = get_service_session_factory(self._sf) or self._sf
+        async with service_sf() as session:
+            async with session.begin():
+                assigned = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT assigned_lead_id::text AS lead_id
+                            FROM public.monty_assign_neutral_public_lead(
+                              CAST(:lid AS uuid), CAST(:aid AS uuid), CAST(:uid AS uuid)
+                            )
+                            """
+                        ),
+                        {"lid": lead_id, "aid": agency_id, "uid": ctx.user_id},
+                    )
+                ).mappings().first()
+                if assigned is None:
+                    raise ValueError("Attribution impossible pour cette demande publique.")
+                row = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT id, agency_id, crm_contact_id, lead_kind, country_code,
+                                   full_name, email::text AS email, phone, city, budget_euro,
+                                   min_rooms, search_transport_mode, max_travel_minutes,
+                                   horizon, property_title, notes, rgpd_consent_granted,
+                                   rgpd_consent_at, status, created_at
+                            FROM public_inbound_leads
+                            WHERE id = CAST(:lid AS uuid)
+                            """
+                        ),
+                        {"lid": lead_id},
+                    )
+                ).mappings().one()
+        return self._row_to_lead(row)
 
     async def update_public_lead_status(
         self,

@@ -394,6 +394,7 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
             )
 
         lead = self.svc.submit_public_lead(
+            agency_id="agency-france-reseau",
             lead_kind=LeadKind.BUYER_CONCIERGE,
             country_code=CountryCode.FR,
             email="marie.dubois@exemple.fr",
@@ -419,6 +420,35 @@ class PortfolioAndPublicLeadsTests(unittest.TestCase):
             self.dir_a, lead_id=lead.id, status=LeadStatus.CONTACTED
         )
         self.assertEqual(updated.status, LeadStatus.CONTACTED)
+
+    def test_public_lead_without_agency_stays_neutral(self) -> None:
+        lead = self.svc.submit_public_lead(
+            lead_kind=LeadKind.BUYER_CONCIERGE,
+            email="neutre@exemple.fr",
+            city="Lyon",
+            rgpd_consent_granted=True,
+        )
+        self.assertIsNone(lead.agency_id)
+        self.assertIsNone(lead.crm_contact_id)
+        self.assertEqual(self.svc.list_public_leads(self.dir_a), [])
+        self.assertEqual(self.svc.list_public_leads(self.dir_b), [])
+
+    def test_public_lead_rejects_malformed_agency_id(self) -> None:
+        store = _FakeStore()
+
+        def sf():
+            return _FakeSession(store)
+
+        repo = PostgresPortfolioLeadsRepository(sf, text_fn=lambda s: s)
+        with self.assertRaises(ValueError):
+            asyncio.run(
+                repo.submit_public_lead(
+                    agency_id="not-a-uuid",
+                    lead_kind=LeadKind.BUYER_CONCIERGE,
+                    email="invalide@exemple.fr",
+                    rgpd_consent_granted=True,
+                )
+            )
 
     def test_postgres_repository_rls_and_security_definer(self) -> None:
         store = _FakeStore()

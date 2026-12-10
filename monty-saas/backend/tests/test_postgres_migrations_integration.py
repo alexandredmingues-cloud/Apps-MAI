@@ -42,7 +42,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0037_public_client_tenant"
+HEAD_REVISION = "0039_neutral_lead_assign"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
@@ -442,14 +442,21 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
         self.assertEqual(counts, (1, 1))
 
     def test_public_lead_ingestion_creates_lead_contact_task_and_notification(self) -> None:
-        self._execute(
-            "SELECT user_id FROM monty_auth_register_agency("
+        agency_rows = self._execute(
+            "SELECT user_id, agency_id FROM monty_auth_register_agency("
             "'Agence Lead', 'agence-lead', 'Lyon', 'FR', 'boss@lead.fr', 'hash', 'Boss')"
+        )
+        agency_id = agency_rows[0][1]
+        self._execute(
+            "UPDATE agencies SET accepts_public_leads = true WHERE id = %(a)s",
+            {"a": agency_id},
+            as_super_admin=True,
         )
         rows = self._execute(
             "SELECT lead_id, agency_id FROM monty_submit_public_lead("
-            "NULL, 'SELLER_VALUATION', 'FR', 'Marie Vendeur', 'marie@test.fr', '0600000000',"
-            " 'Lyon', 250000, 2, 'TRAM', 30, '', '', '', true)"
+            "%(a)s, 'SELLER_VALUATION', 'FR', 'Marie Vendeur', 'marie@test.fr', '0600000000',"
+            " 'Lyon', 250000, 2, 'TRAM', 30, '', '', '', true)",
+            {"a": agency_id},
         )
         self.assertEqual(len(rows), 1)
         counts = self._fetchall(
@@ -464,16 +471,70 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
         self.assertEqual(counts, (1, 1, 1, 1))
 
     def test_public_lead_supports_visit_request_kind(self) -> None:
-        self._execute(
-            "SELECT user_id FROM monty_auth_register_agency("
+        agency_rows = self._execute(
+            "SELECT user_id, agency_id FROM monty_auth_register_agency("
             "'Agence Visite', 'agence-visite', 'Lyon', 'FR', 'boss@visite.fr', 'hash', 'Boss')"
+        )
+        agency_id = agency_rows[0][1]
+        self._execute(
+            "UPDATE agencies SET accepts_public_leads = true WHERE id = %(a)s",
+            {"a": agency_id},
+            as_super_admin=True,
         )
         rows = self._execute(
             "SELECT lead_id FROM monty_submit_public_lead("
-            "NULL, 'VISIT_REQUEST', 'FR', 'Paul Visite', 'paul@test.fr', '', 'Lyon',"
-            " 200000, 1, 'TRAM', 30, '', 'Appartement Bellecour', '', true)"
+            "%(a)s, 'VISIT_REQUEST', 'FR', 'Paul Visite', 'paul@test.fr', '', 'Lyon',"
+            " 200000, 1, 'TRAM', 30, '', 'Appartement Bellecour', '', true)",
+            {"a": agency_id},
         )
         self.assertEqual(len(rows), 1)
+
+    def test_public_lead_without_target_stays_unassigned(self) -> None:
+        self._execute(
+            "SELECT user_id FROM monty_auth_register_agency("
+            "'Agence Non Ciblee', 'agence-non-ciblee', 'Lyon', 'FR', 'boss@neutral.fr', 'hash', 'Boss')"
+        )
+        rows = self._execute(
+            "SELECT lead_id, agency_id, crm_contact_id FROM monty_submit_public_lead("
+            "NULL, 'BUYER_CONCIERGE', 'FR', 'Prospect Neutre', 'neutral@test.fr', '', 'Lyon',"
+            " 200000, 2, 'TRAM', 30, '', '', '', true)"
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0][1])
+        self.assertIsNone(rows[0][2])
+
+    def test_public_lead_rejects_non_opted_in_agency(self) -> None:
+        agency_rows = self._execute(
+            "SELECT agency_id FROM monty_auth_register_agency("
+            "'Agence Refus', 'agence-refus', 'Lyon', 'FR', 'boss@refus.fr', 'hash', 'Boss')"
+        )
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._execute(
+                "SELECT lead_id FROM monty_submit_public_lead("
+                "%(a)s, 'BUYER_CONCIERGE', 'FR', 'Prospect', 'refus@test.fr', '', 'Lyon',"
+                " 200000, 2, 'TRAM', 30, '', '', '', true)",
+                {"a": agency_rows[0][0]},
+            )
+
+    def test_public_lead_rejects_canceled_agency(self) -> None:
+        agency_rows = self._execute(
+            "SELECT agency_id FROM monty_auth_register_agency("
+            "'Agence Annulee', 'agence-annulee', 'Lyon', 'FR', 'boss@annulee.fr', 'hash', 'Boss')"
+        )
+        agency_id = agency_rows[0][0]
+        self._execute(
+            "UPDATE agencies SET accepts_public_leads = true, subscription_status = 'CANCELED' "
+            "WHERE id = %(a)s",
+            {"a": agency_id},
+            as_super_admin=True,
+        )
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._execute(
+                "SELECT lead_id FROM monty_submit_public_lead("
+                "%(a)s, 'BUYER_CONCIERGE', 'FR', 'Prospect Annule', 'annule@test.fr', '', 'Lyon',"
+                " 200000, 2, 'TRAM', 30, '', '', '', true)",
+                {"a": agency_id},
+            )
 
     def test_public_lead_requires_explicit_consent(self) -> None:
         with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):

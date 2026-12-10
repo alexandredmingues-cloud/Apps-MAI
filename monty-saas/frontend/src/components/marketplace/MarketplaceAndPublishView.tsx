@@ -158,6 +158,7 @@ export function MarketplaceAndPublishView({
 
   // Favoris & Demande de visite (VISIT_REQUEST RGPD -> CRM Pro)
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [favoriteError, setFavoriteError] = useState<string | null>(null);
   const [visitTarget, setVisitTarget] = useState<MarketplaceListing | null>(null);
   const [visitName, setVisitName] = useState("");
   const [visitEmail, setVisitEmail] = useState("");
@@ -195,6 +196,7 @@ export function MarketplaceAndPublishView({
   }, []);
 
   async function toggleFavorite(listing: MarketplaceListing) {
+    setFavoriteError(null);
     const exists = favoriteIds.includes(listing.id);
     const nextIds = exists ? favoriteIds.filter((id) => id !== listing.id) : [listing.id, ...favoriteIds];
     setFavoriteIds(nextIds);
@@ -237,8 +239,40 @@ export function MarketplaceAndPublishView({
             },
           });
         }
-      } catch {
-        // Ignore
+      } catch (err) {
+        if (exists) {
+          setFavoriteIds(favoriteIds);
+          if (typeof window !== "undefined") {
+            try {
+              const raw = window.localStorage.getItem("monty_favorites_v1");
+              const prev = raw ? (JSON.parse(raw) as Record<string, unknown>[]) : [];
+              const filtered = Array.isArray(prev) ? prev.filter((item) => item.listing_id !== listing.id) : [];
+              window.localStorage.setItem(
+                "monty_favorites_v1",
+                JSON.stringify([
+                  {
+                    listing_id: listing.id,
+                    title: listing.title,
+                    city: listing.city,
+                    price_euro: listing.price_euro,
+                    surface_m2: listing.surface_m2,
+                    rooms: listing.rooms,
+                  },
+                  ...filtered,
+                ])
+              );
+            } catch {
+              // Ignore
+            }
+          }
+        }
+        setFavoriteError(
+          `${
+            exists
+              ? "Le retrait n'a pas été synchronisé avec votre compte ; le favori reste enregistré côté serveur"
+              : "Favori conservé sur cet appareil uniquement ; la synchronisation avec votre compte a échoué"
+          }${err instanceof Error ? ` (${err.message})` : ""}.`
+        );
       }
     }
   }
@@ -258,7 +292,7 @@ export function MarketplaceAndPublishView({
     }
     setVisitBusy(true);
     try {
-      await montyApi.submitPublicLead({
+      const lead = await montyApi.submitPublicLead({
         agency_id: visitTarget.agency_id || undefined,
         lead_kind: "VISIT_REQUEST",
         country_code: countryCode,
@@ -271,7 +305,11 @@ export function MarketplaceAndPublishView({
         notes: `Créneau souhaité : ${visitSlot.trim()} — Bien #${visitTarget.id}`,
         rgpd_consent_granted: true,
       });
-      setVisitFeedback(`Demande de visite envoyée pour « ${visitTarget.title} ». Le conseiller de l'agence vous recontacte.`);
+      setVisitFeedback(
+        lead.agency_id
+          ? `Demande de visite envoyée à l'agence en charge de « ${visitTarget.title} ». Elle vous recontacte pour confirmer le créneau.`
+          : `Demande de visite enregistrée pour « ${visitTarget.title} » dans la file de traitement MON-AGENT.`
+      );
       setVisitTarget(null);
       setVisitName("");
       setVisitEmail("");
@@ -1373,6 +1411,12 @@ export function MarketplaceAndPublishView({
             </div>
           )}
 
+          {favoriteError && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-950">
+              {favoriteError}
+            </div>
+          )}
+
           {visitFeedback && (
             <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs text-emerald-950 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -1385,7 +1429,7 @@ export function MarketplaceAndPublishView({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] uppercase tracking-widest text-goldChampagne font-bold">
-                    Prise de Rendez-vous Directe (CRM Agence)
+                    Demande de Visite (traitement MON-AGENT)
                   </p>
                   <h4 className="font-display text-lg font-bold">
                     Demander une visite : {visitTarget.title} ({visitTarget.city})
@@ -1441,7 +1485,7 @@ export function MarketplaceAndPublishView({
                     onChange={(e) => setVisitRgpd(e.target.checked)}
                   />
                   <span>
-                    J&apos;accepte que mes coordonnées soient transmises à l&apos;agence en charge de ce bien pour organiser la visite (Art. 6.1.a RGPD).
+                    J&apos;accepte que mes coordonnées soient transmises à MON-AGENT et, le cas échéant, à l&apos;agence en charge de ce bien pour organiser la visite (Art. 6.1.a RGPD).
                   </span>
                 </label>
                 <button
