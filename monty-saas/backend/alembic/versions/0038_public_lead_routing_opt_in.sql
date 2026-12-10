@@ -50,7 +50,8 @@ BEGIN
     FROM public.agencies AS a
     WHERE a.id = p_agency_id
       AND a.is_public_client_tenant = false
-      AND a.accepts_public_leads = true;
+      AND a.accepts_public_leads = true
+      AND a.subscription_status <> 'CANCELED';
     IF v_agency_id IS NULL THEN
       RAISE EXCEPTION 'Agence cible inconnue ou non habilitée à recevoir des prospects publics.'
         USING ERRCODE = '22023';

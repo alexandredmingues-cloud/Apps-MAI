@@ -43,7 +43,7 @@ _leads_service = PortfolioAndLeadsService(_crm, interconnections_service)
 
 
 def _public_lead_dto(lead) -> dict:
-    qual = _leads_service.qualify_lead(lead.agency_id or "agency-france-reseau", lead)
+    qual = _leads_service.qualify_lead(lead.agency_id or "", lead)
     return {
         "id": lead.id,
         "agency_id": lead.agency_id,

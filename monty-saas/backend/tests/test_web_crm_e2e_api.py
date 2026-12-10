@@ -126,6 +126,40 @@ class WebCrmApiE2ETests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_public_lead_rejects_unknown_agency_and_keeps_neutral(self) -> None:
+        from app.api.v1 import deps
+        from app.core.security import SlidingWindowRateLimiter
+
+        original_limiter = deps._rate_limiter
+        deps._rate_limiter = SlidingWindowRateLimiter(clock=lambda: 1000.0)
+        base = {
+            "lead_kind": "BUYER_CONCIERGE",
+            "full_name": "Prospect Public",
+            "email": "prospect.public@monty-test.fr",
+            "city": "Lyon",
+            "rgpd_consent_granted": True,
+        }
+        try:
+            malformed = self.client.post(
+                "/api/v1/marketplace/public-leads",
+                json={**base, "agency_id": "not-a-uuid"},
+            )
+            self.assertEqual(malformed.status_code, 400, malformed.text)
+
+            unknown = self.client.post(
+                "/api/v1/marketplace/public-leads",
+                json={**base, "agency_id": str(uuid.uuid4())},
+            )
+            self.assertEqual(unknown.status_code, 400, unknown.text)
+
+            neutral = self.client.post("/api/v1/marketplace/public-leads", json=base)
+            self.assertEqual(neutral.status_code, 201, neutral.text)
+            body = neutral.json()
+            self.assertIsNone(body["agency_id"])
+            self.assertIsNone(body["crm_contact_id"])
+        finally:
+            deps._rate_limiter = original_limiter
+
     def test_jwt_is_revoked_after_account_deactivation(self) -> None:
         payload = self._register("Revoke")
         headers = self._headers(payload["access_token"])

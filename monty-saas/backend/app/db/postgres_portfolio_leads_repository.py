@@ -6,6 +6,8 @@ from datetime import date, datetime, timezone
 from typing import Any, Callable
 import uuid
 
+from sqlalchemy.exc import DBAPIError
+
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import redact_direct_pii_for_ai
 from app.core.security import InputSanitizer
@@ -782,8 +784,8 @@ class PostgresPortfolioLeadsRepository:
         if agency_id and agency_id.strip():
             try:
                 target_uuid = str(uuid.UUID(agency_id.strip()))
-            except ValueError:
-                target_uuid = None
+            except ValueError as exc:
+                raise ValueError("Identifiant d'agence invalide.") from exc
 
         display_name = InputSanitizer.sanitize_text(full_name, 140) or clean_email.split("@")[0]
         clean_phone = InputSanitizer.sanitize_text(phone, 40)
@@ -797,49 +799,57 @@ class PostgresPortfolioLeadsRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                row = (
-                    await session.execute(
-                        self._text(
-                            """
-                            SELECT lead_id, agency_id, crm_contact_id, created_at
-                            FROM monty_submit_public_lead(
-                              CAST(:aid AS uuid),
-                              :lead_kind,
-                              :cc,
-                              :full_name,
-                              :email,
-                              :phone,
-                              :city,
-                              :budget,
-                              :rooms,
-                              :mode,
-                              :minutes,
-                              :horizon,
-                              :prop_title,
-                              :notes,
-                              :consent
-                            )
-                            """
-                        ),
-                        {
-                            "aid": target_uuid,
-                            "lead_kind": lead_kind.value,
-                            "cc": country_code.value,
-                            "full_name": display_name,
-                            "email": clean_email,
-                            "phone": clean_phone,
-                            "city": clean_city,
-                            "budget": max(0, budget_euro),
-                            "rooms": safe_rooms,
-                            "mode": clean_mode,
-                            "minutes": safe_minutes,
-                            "horizon": clean_horizon,
-                            "prop_title": clean_prop_title,
-                            "notes": clean_notes,
-                            "consent": True,
-                        },
-                    )
-                ).mappings().one()
+                try:
+                    row = (
+                        await session.execute(
+                            self._text(
+                                """
+                                SELECT lead_id, agency_id, crm_contact_id, created_at
+                                FROM monty_submit_public_lead(
+                                  CAST(:aid AS uuid),
+                                  :lead_kind,
+                                  :cc,
+                                  :full_name,
+                                  :email,
+                                  :phone,
+                                  :city,
+                                  :budget,
+                                  :rooms,
+                                  :mode,
+                                  :minutes,
+                                  :horizon,
+                                  :prop_title,
+                                  :notes,
+                                  :consent
+                                )
+                                """
+                            ),
+                            {
+                                "aid": target_uuid,
+                                "lead_kind": lead_kind.value,
+                                "cc": country_code.value,
+                                "full_name": display_name,
+                                "email": clean_email,
+                                "phone": clean_phone,
+                                "city": clean_city,
+                                "budget": max(0, budget_euro),
+                                "rooms": safe_rooms,
+                                "mode": clean_mode,
+                                "minutes": safe_minutes,
+                                "horizon": clean_horizon,
+                                "prop_title": clean_prop_title,
+                                "notes": clean_notes,
+                                "consent": True,
+                            },
+                        )
+                    ).mappings().one()
+                except DBAPIError as exc:
+                    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+                    if sqlstate in {"22023", "P0001"}:
+                        raise ValueError(
+                            "Agence cible invalide, inexistante ou non autorisée."
+                        ) from exc
+                    raise
 
         created_val = row.get("created_at") or datetime.now(timezone.utc)
         created_iso = created_val.isoformat() if hasattr(created_val, "isoformat") else str(created_val)

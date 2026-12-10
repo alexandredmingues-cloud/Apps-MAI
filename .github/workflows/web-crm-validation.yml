@@ -12,6 +12,7 @@ on:
       - main
       - develop
       - "integration/**"
+      - "fix/**"
     types:
       - opened
       - synchronize

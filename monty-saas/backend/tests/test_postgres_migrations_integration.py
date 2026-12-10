@@ -516,6 +516,26 @@ class SecurityDefinerFunctionTests(PostgresIntegrationBase):
                 {"a": agency_rows[0][0]},
             )
 
+    def test_public_lead_rejects_canceled_agency(self) -> None:
+        agency_rows = self._execute(
+            "SELECT agency_id FROM monty_auth_register_agency("
+            "'Agence Annulee', 'agence-annulee', 'Lyon', 'FR', 'boss@annulee.fr', 'hash', 'Boss')"
+        )
+        agency_id = agency_rows[0][0]
+        self._execute(
+            "UPDATE agencies SET accepts_public_leads = true, subscription_status = 'CANCELED' "
+            "WHERE id = %(a)s",
+            {"a": agency_id},
+            as_super_admin=True,
+        )
+        with self.assertRaises(psycopg.errors.InvalidParameterValue):
+            self._execute(
+                "SELECT lead_id FROM monty_submit_public_lead("
+                "%(a)s, 'BUYER_CONCIERGE', 'FR', 'Prospect Annule', 'annule@test.fr', '', 'Lyon',"
+                " 200000, 2, 'TRAM', 30, '', '', '', true)",
+                {"a": agency_id},
+            )
+
     def test_public_lead_requires_explicit_consent(self) -> None:
         with self.assertRaises((psycopg.errors.RaiseException, psycopg.errors.InvalidParameterValue)):
             self._execute(
