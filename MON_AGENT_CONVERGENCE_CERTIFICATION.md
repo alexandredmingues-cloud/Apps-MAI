@@ -183,6 +183,20 @@ monty_restore : tables=51 policies=62 version=0039_neutral_lead_assign
 
 Restauration identique à la source, politiques RLS comprises.
 
+### CI GitHub sur le candidat
+
+Workflow `MON-AGENT Web CRM Validation`, déclenché manuellement sur `f3bba73`
+(run 48764799423) :
+
+| Job | Résultat |
+|---|---|
+| Backend tests with PostgreSQL 16 | **success** |
+| Frontend lint, typecheck and production build | **success** |
+| Playwright E2E (CRM acquéreur/vendeur) | **success** |
+
+Le SHA `f3bba73` est donc identique en local et en CI. Les commits suivants sur cette branche
+ne touchent que de la documentation.
+
 ### Incident rencontré et expliqué
 
 Premier passage : **1 erreur** sur `test_api_and_worker_restart_during_arq_import`

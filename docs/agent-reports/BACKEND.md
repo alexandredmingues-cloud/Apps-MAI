@@ -1423,3 +1423,25 @@ Les chiffres locaux sont identiques à ceux de la CI (474 / 0 skip).
    Aucune fusion effectuée par moi.
 5. `mergeable_state: unstable` tant que Vercel reste en échec ; `mergeable: true` sur le plan du code.
 
+
+---
+
+## 18. Mission convergence web (2026-12-11)
+
+Livrable complet : `MON_AGENT_CONVERGENCE_CERTIFICATION.md` (racine du dépôt).
+
+Résumé vérifié :
+
+- branche candidate `integration/web-candidate-2026-12-10` (code = `f3bba73`), construite sur la
+  pile `#58 → #64 → #75 → #81 → #82` + `main` (`44a1286`) ;
+- 42 PR ouvertes inventoriées ; doublon `#63` prouvé par exécution de ses tests contre le
+  candidat (7/7 OK) — non intégré ;
+- migrations `0001 → 0039` sur base PostgreSQL vierge, tête unique, 51 tables, 62 politiques RLS ;
+- backend **506 tests OK**, Playwright **21 passed**, lint et build frontend OK,
+  sauvegarde/restauration identique (51 tables / 62 politiques / `0039`) ;
+- CI `MON-AGENT Web CRM Validation` verte sur `f3bba73` (Backend, Frontend, Playwright) ;
+- `main` intacte, aucune fusion, aucun déploiement, aucune migration distante.
+
+Décision : **NO-GO production, GO bêta contrôlée**. Blocages détaillés au §8 du certificat
+(interface des prospects neutres absente, projet Vercel mal configuré, Supabase non validé,
+`main` non protégée).
