@@ -2,15 +2,18 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import router as v1_router
 from app.core.config import load_settings
 from app.core.http_hardening import SecurityHeadersMiddleware
 from app.core.observability import StructuredObservabilityMiddleware, configure_json_logging, init_sentry
+from app.core.storage import StorageUnavailableError
 from app.db.runtime_guard import verify_runtime_role
+from app.db.session import verify_database_connectivity
 
 
 def create_app() -> FastAPI:
@@ -18,8 +21,13 @@ def create_app() -> FastAPI:
     logger = configure_json_logging()
     init_sentry(settings)
 
+    # Fail-fast synchrone : aucune production ne démarre sans PostgreSQL configuré.
+    settings.assert_production_ready()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if settings.is_production:
+            await verify_database_connectivity(settings)
         report = await verify_runtime_role(settings)
         logger.info("db_runtime_role_checked", extra={"db_role": report})
         yield
@@ -31,6 +39,15 @@ def create_app() -> FastAPI:
         redoc_url=None if settings.is_production else "/redoc",
         lifespan=lifespan,
     )
+
+    @app.exception_handler(StorageUnavailableError)
+    async def _storage_unavailable(_request: Request, exc: StorageUnavailableError) -> JSONResponse:
+        logger.error(
+            "storage_unavailable",
+            extra={"extra_fields": {"event": "storage_unavailable", "error": str(exc)}},
+        )
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
     app.add_middleware(SecurityHeadersMiddleware,
         is_production=settings.is_production,
         trust_proxy_headers=settings.trust_proxy_headers,

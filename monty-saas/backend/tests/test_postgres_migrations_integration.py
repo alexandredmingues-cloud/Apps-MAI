@@ -2124,7 +2124,8 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
             "name": email.split("@")[0],
             "aud": self.PROJECT_ID,
             "iss": f"https://securetoken.google.com/{self.PROJECT_ID}",
-            "exp": str(int(time.time()) + 3600),
+            "iat": str(int(time.time()) - 60),
+            "exp": str(int(time.time()) + 3540),
         }
         base.update(extra)
         return base
