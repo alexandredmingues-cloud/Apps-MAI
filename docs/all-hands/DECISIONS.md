@@ -28,6 +28,11 @@ Décideur : MON-AGENT 00. Les PR #89, #90 et #91 ne sont ni éditées, ni fusion
 ### D-2026-12-12-05 — Aucune correction du job CI Android par l'agent
 Décideur : MON-AGENT 00. La cause est un secret (`GOOGLE_SERVICES_JSON_BASE64`) et Android est hors périmètre produit. Décision escaladée à l'humain (B-003) plutôt que contournée.
 
+### D-2026-12-12-06 — PR #89 : ne pas fusionner en l'état
+Décideur : MON-AGENT 00, sur la base de la revue indépendante de l'agent 08 (commentaire sur la PR #89, 2026-12-12T23:57:41Z).
+Motif : avec Starlette 1.10.0 et sentry-sdk 2.19.2, `import app.main` échoue si `SENTRY_DSN` est défini (`ImportError: jinja2 must be installed to use Jinja2Templates` via `sentry_sdk.integrations.starlette.patch_templates`). Le correctif de vulnérabilités est réel (`pip-audit` : 0 vulnérabilité connue) mais la régression est bloquante.
+Conditions avant fusion : corriger la régression (sentry-sdk 2.78.0 testé, ou jinja2, ou try/except autour de `sentry_sdk.init`), ajouter un test couvrant `create_app()` avec `SENTRY_DSN`, relancer `pip-audit`, `pip check` et la suite backend, puis revue humaine.
+
 ## Décisions non prises (en attente humaine)
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
 - vérification ou activation de la protection de `main` (B-002, issue #66) ;

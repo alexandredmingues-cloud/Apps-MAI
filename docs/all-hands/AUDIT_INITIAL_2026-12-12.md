@@ -11,7 +11,8 @@ Portée : état de `main`, CI, déploiements, PR, branches, issues. Android/Flut
 | Dépôt | `alexandredmingues-cloud/Apps-MAI`, public, non archivé |
 | Branche par défaut | `main` |
 | HEAD `main` | `09770f588a72093a0914ce1dffc3ea4078099ea1` — 2026-12-12T23:47:56Z |
-| Dernier commit | `Merge PR #88 — intégration finale web (#81 + #82 + #85)` |
+| Dernier commit (à l'audit) | `Merge PR #88 — intégration finale web (#81 + #82 + #85)` |
+| HEAD `main` en fin de cycle | `f623fbc492` — 2026-12-12T23:55:37Z, commit documentaire d'un agent (`docs: rapport de convergence bêta et état validé du tip main`), parent `09770f588a` ; aucun nouveau déploiement observé |
 
 Fusions dans `main` le 2026-12-12 entre 23:25Z et 23:48Z : #58 (`bff78cc1fe`), #63 (`1301408761`), #64 (`1ac6f52b9c`), #75 (`0ebfdd1079`), #60 (`8341224a90`), #81 (`653cebca84`), #82 (`73faa406e6`), #88 (`09770f588a`). Ces fusions sont antérieures à ce cycle ; elles n'ont pas été faites par cet agent.
 
@@ -83,6 +84,7 @@ Conclusion prudente : aucune règle de protection n'est visible par ce jeton ; l
 | A-04 | P1 | Job CI Android « Inject real google-services.json » en échec | Log job `150848920744`, `base64 -d` exit 4 | Vérifié |
 | A-05 | P2 | Dette de backlog : 38 PR ouvertes, 34 inactives, 257 branches | API GitHub | Vérifié |
 | A-06 | P2 | Registres `docs/all-hands` antérieurs décrivaient un état périmé | Comparaison STATUS.md / réalité | Corrigé par ce cycle |
+| A-07 | P1 | PR #89 (montée de version FastAPI/Starlette) provoque un crash au démarrage si `SENTRY_DSN` est défini | Revue indépendante agent 08, commentaire du 2026-12-12T23:57:41Z sur #89, reproduction `ImportError: jinja2 must be installed` | Vérifié (revue indépendante) |
 
 ## 8. Non vérifié dans ce cycle
 

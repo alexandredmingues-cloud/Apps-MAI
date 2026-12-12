@@ -8,7 +8,7 @@ Exécution 24/7 : **non activée / non vérifiée**. Aucun scheduler ni déclenc
 | Élément | État | Preuve |
 |---|---|---|
 | Branche par défaut | `main` | API `/repos` |
-| HEAD `main` | `09770f588a` (2026-12-12T23:47:56Z) | API `/commits/main` |
+| HEAD `main` | `f623fbc492` (2026-12-12T23:55:37Z, documentaire) — audit fait sur `09770f588a` | API `/commits/main` |
 | CI `main` — Frontend, Firestore, Release guard | verts | Run `49042122113` |
 | CI `main` — Backend FastAPI/PostgreSQL | vert sur HEAD `09770f588a` | Run `49042122113` |
 | CI `main` — Android Kotlin / google-services | **rouge** (seul job en échec) | Job `150848920744`, `base64 -d` exit 4 |
@@ -48,4 +48,5 @@ Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 2
 | A-03 | P0 | Séparer fusion `main` et déploiement production | 10 DevOps | À lancer |
 | A-04 | P1 | Rétablir le job CI Android (secret `GOOGLE_SERVICES_JSON_B64`) | Humain | Bloqué : secret |
 | A-05 | P2 | Réduire la dette : 38 PR, 257 branches | 00 + 12 | À lancer |
-| A-06 | P1 | Revue indépendante #89 / #90 / #91 | 08, 09 | En cours |
+| A-06 | P1 | Revue indépendante #89 / #90 / #91 | 08, 09 | #89 revue rendue : **réserves, ne pas fusionner** (régression Sentry) ; #90/#91 à faire |
+| A-07 | P1 | Corriger la régression Sentry de #89 (sentry-sdk 2.78.0 ou jinja2 ou try/except) + test de non-régression | Auteur de #89 | À lancer |

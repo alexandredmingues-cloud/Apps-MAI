@@ -14,7 +14,7 @@ Agent : MON-AGENT 00. Branche : `docs/all-hands-mon-agent-team-2026-12-13` (PR #
 ### Actions réalisées
 - Lecture de `docs/all-hands/README.md`, `AGENTS.md`, `24-7-autonomous-operations.md`, `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`, `WORK_LOG.md`.
 - `gh` non authentifié → audit via API REST GitHub avec `$GITHUB_TOKEN` (GET uniquement).
-- Audit de `main` : HEAD `09770f588a` (2026-12-12T23:47:56Z), 8 fusions le 2026-12-12 entre 23:25Z et 23:48Z.
+- Audit de `main` : HEAD `09770f588a` (2026-12-12T23:47:56Z), 8 fusions le 2026-12-12 entre 23:25Z et 23:48Z. En fin de cycle, `main` a avancé à `f623fbc492` (2026-12-12T23:55:37Z, commit documentaire d'un agent), sans nouveau déploiement observé.
 - Audit CI : run `49042122113` — Frontend, Firestore, Release guard et Backend verts ; job « Android Kotlin Unit Tests & Firebase Config Check » en échec.
 - Audit déploiements : `monty-site` et `monty-saas-web` verts ; `monty-saas-api` en échec sur 9 déploiements consécutifs depuis 2026-11-30, dernier succès `341a4816e8` (2026-11-27).
 - Audit PR : 38 ouvertes (36 brouillons), 24 vers `main`, 34 inactives depuis plus de 2 jours. PR #4 conforme (open, draft, non fusionnée, tête inchangée).
@@ -34,6 +34,8 @@ Agent : MON-AGENT 00. Branche : `docs/all-hands-mon-agent-team-2026-12-13` (PR #
 
 ### Délégation
 - Agent 08 (cybersécurité) : revue indépendante en lecture seule de la PR #89 (montée de version FastAPI/Starlette/python-multipart). Aucun code modifié, aucune fusion autorisée.
+- Résultat rendu le 2026-12-12T23:57:41Z (conversation `356228613f9442c4ad8be9d81605cf4f`) : verdict **RÉSERVES**. Le correctif de vulnérabilités est réel (`pip-audit` : 0 vulnérabilité connue, 533 tests OK), mais la PR casse le démarrage quand `SENTRY_DSN` est défini (`ImportError: jinja2 must be installed`, Starlette 1.10.0 + sentry-sdk 2.19.2). Décision D-2026-12-12-06 : ne pas fusionner en l'état.
+- Preuve : https://github.com/alexandredmingues-cloud/Apps-MAI/pull/89#issuecomment-7662395357 (commentaire de revue de l'agent 08).
 
 ### Statuts
 - Réalisé : audit, registres, rapport d'issue.
