@@ -1166,6 +1166,33 @@ export interface AdemeDpeLookupResponse {
   warning?: string;
 }
 
+export interface DealScoreComponentResult {
+  key: string;
+  label: string;
+  score: number | null;
+  weight: number;
+  reasons: string[];
+  alerts: string[];
+}
+
+export interface DealScoreResult {
+  agency_id?: string;
+  score: number;
+  grade: string;
+  confidence: number;
+  confidence_label: string;
+  is_reliable: boolean;
+  matched: boolean;
+  threshold: number;
+  components: DealScoreComponentResult[];
+  reasons: string[];
+  alerts: string[];
+  missing_data: string[];
+  price_per_m2: number | null;
+  market_price_per_m2: number | null;
+  price_gap_percent: number | null;
+}
+
 export interface MontyPriceIndexResult {
   display_badge: boolean;
   category: PriceIndexCategory;

@@ -23,6 +23,7 @@ import type {
   CrmContact,
   CrmSearchCriteria,
   CsvImportSummary,
+  DealScoreResult,
   DualBriefingResponse,
   DvfComparableInput,
   DvfValuationResult,
@@ -667,6 +668,46 @@ export const montyApi = {
     search_transport_mode?: TransportMode;
   }) =>
     requestJson<MatchingCalculationResult>("/api/v1/calculators/matching", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  computeDealScore: (payload: {
+    budget_max: number;
+    budget_min?: number;
+    sectors?: string[];
+    property_types?: string[];
+    min_surface?: number;
+    max_surface?: number;
+    min_rooms?: number;
+    max_rooms?: number;
+    min_bedrooms?: number;
+    max_bedrooms?: number;
+    essential_criteria?: string[];
+    financing?: string;
+    maturity?: string;
+    price: number;
+    estimated_works?: number;
+    surface: number;
+    rooms: number;
+    bedrooms: number;
+    property_type?: string;
+    sector?: string;
+    city?: string;
+    dpe?: string;
+    exterior?: string;
+    parking?: string;
+    environment?: string;
+    transports?: string;
+    floor?: string;
+    market_median_price_m2?: number;
+    market_comparables?: number;
+    market_data_is_live?: boolean;
+    market_is_synthetic?: boolean;
+    market_freshness_days?: number;
+    market_source?: string;
+  }) =>
+    requestJson<DealScoreResult>("/api/v1/crm/deal-score", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

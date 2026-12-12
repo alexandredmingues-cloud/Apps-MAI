@@ -27,6 +27,7 @@ from app.domain.crm_service import (
     CrmService,
     ExchangeChannel,
 )
+from app.domain.deal_score import DealScoreInput, compute_deal_score
 from app.domain.csv_import_export import (
     export_contacts_to_csv,
     import_contacts_from_csv,
@@ -629,3 +630,89 @@ async def remove_monty_lead_keyword(
         removed = _leads_service.delete_lead_keyword(ctx, keyword_id)
     return {"removed": removed, "keyword_id": keyword_id}
 
+
+
+class DealScoreRequest(BaseModel):
+    """Entrée du Deal Score : critères acquéreur, bien, et contexte de marché vérifié."""
+
+    budget_max: int = Field(ge=0, le=100_000_000)
+    budget_min: int = Field(default=0, ge=0, le=100_000_000)
+    sectors: list[str] = Field(default_factory=list, max_length=20)
+    property_types: list[str] = Field(default_factory=list, max_length=10)
+    min_surface: float = Field(default=0, ge=0, le=10_000)
+    max_surface: float | None = Field(default=None, ge=0, le=10_000)
+    min_rooms: int = Field(default=0, ge=0, le=50)
+    max_rooms: int | None = Field(default=None, ge=0, le=50)
+    min_bedrooms: int = Field(default=0, ge=0, le=50)
+    max_bedrooms: int | None = Field(default=None, ge=0, le=50)
+    essential_criteria: list[str] = Field(default_factory=list, max_length=20)
+    financing: str = Field(default="", max_length=40)
+    maturity: str = Field(default="", max_length=20)
+
+    price: int = Field(ge=0, le=100_000_000)
+    estimated_works: int = Field(default=0, ge=0, le=10_000_000)
+    surface: float = Field(default=0, ge=0, le=10_000)
+    rooms: int = Field(default=0, ge=0, le=50)
+    bedrooms: int = Field(default=0, ge=0, le=50)
+    property_type: str = Field(default="", max_length=60)
+    sector: str = Field(default="", max_length=120)
+    city: str = Field(default="", max_length=120)
+    dpe: str = Field(default="", max_length=2)
+    exterior: str = Field(default="", max_length=120)
+    parking: str = Field(default="", max_length=120)
+    environment: str = Field(default="", max_length=120)
+    transports: str = Field(default="", max_length=120)
+    floor: str = Field(default="", max_length=60)
+
+    market_median_price_m2: float | None = Field(default=None, gt=0, le=100_000)
+    market_comparables: int = Field(default=0, ge=0, le=100_000)
+    market_data_is_live: bool = False
+    market_is_synthetic: bool = False
+    market_freshness_days: int | None = Field(default=None, ge=0, le=3_650)
+    market_source: str = Field(default="", max_length=120)
+
+
+@crm_router.post("/deal-score")
+async def compute_contact_deal_score(
+    body: DealScoreRequest,
+    ctx: TenantContext = Depends(require_permission(Permission.MATCHING_RUN)),
+) -> dict:
+    """Deal Score explicable : aucune donnée de marché n'est inventée si elle manque."""
+    result = compute_deal_score(
+        DealScoreInput(
+            budget_max=body.budget_max,
+            budget_min=body.budget_min,
+            sectors=tuple(body.sectors),
+            property_types=tuple(body.property_types),
+            min_surface=body.min_surface,
+            max_surface=body.max_surface,
+            min_rooms=body.min_rooms,
+            max_rooms=body.max_rooms,
+            min_bedrooms=body.min_bedrooms,
+            max_bedrooms=body.max_bedrooms,
+            essential_criteria=tuple(body.essential_criteria),
+            financing=body.financing,
+            maturity=body.maturity,
+            price=body.price,
+            estimated_works=body.estimated_works,
+            surface=body.surface,
+            rooms=body.rooms,
+            bedrooms=body.bedrooms,
+            property_type=body.property_type,
+            sector=body.sector,
+            city=body.city,
+            dpe=body.dpe,
+            exterior=body.exterior,
+            parking=body.parking,
+            environment=body.environment,
+            transports=body.transports,
+            floor=body.floor,
+            market_median_price_m2=body.market_median_price_m2,
+            market_comparables=body.market_comparables,
+            market_data_is_live=body.market_data_is_live,
+            market_is_synthetic=body.market_is_synthetic,
+            market_freshness_days=body.market_freshness_days,
+            market_source=body.market_source,
+        )
+    )
+    return {"agency_id": ctx.agency_id, **result.as_dict()}
