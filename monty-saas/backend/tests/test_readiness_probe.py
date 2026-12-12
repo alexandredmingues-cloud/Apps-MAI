@@ -29,6 +29,14 @@ class ReadinessProbeTests(unittest.TestCase):
         self.assertIsNone(res.migrations_current)
         self.assertIsNotNone(res.checked_at)
 
+    def test_storage_probe_is_verified_and_leaves_no_file_behind(self) -> None:
+        settings = replace(load_settings(), database_url="", environment="development")
+        res = asyncio.run(api_router.readiness_check(settings=settings, sf=None))
+        self.assertIs(res.storage_writable, True)
+        uploads = BACKEND_DIR / "storage" / "uploads"
+        leftovers = list(uploads.glob("_healthcheck/*.txt")) if uploads.exists() else []
+        self.assertEqual(leftovers, [])
+
 
 if __name__ == "__main__":
     unittest.main()

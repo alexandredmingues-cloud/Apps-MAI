@@ -290,23 +290,22 @@ async def readiness_check(
 
     storage_writable: bool | None = None
     storage_backend = settings.storage_backend_configured
-    if settings.storage_persistent:
-        try:
-            import uuid
+    try:
+        import uuid
 
-            from app.core.storage import ObjectStorageAdapter
+        from app.core.storage import ObjectStorageAdapter
 
-            adapter = ObjectStorageAdapter(settings)
-            probe_key = f"_healthcheck/{uuid.uuid4().hex}.txt"
-            adapter.put_bytes(
-                object_key=probe_key,
-                raw_bytes=b"monty-readiness",
-                content_type="text/plain",
-            )
-            adapter.delete_object(object_key=probe_key)
-            storage_writable = True
-        except Exception:
-            storage_writable = False
+        adapter = ObjectStorageAdapter(settings)
+        probe_key = f"_healthcheck/{uuid.uuid4().hex}.txt"
+        adapter.put_bytes(
+            object_key=probe_key,
+            raw_bytes=b"monty-readiness",
+            content_type="text/plain",
+        )
+        adapter.delete_object(object_key=probe_key)
+        storage_writable = True
+    except Exception:
+        storage_writable = False
 
     ready = (
         db_reachable is True
