@@ -1,6 +1,6 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-12 09:10 CET  
+**Date du cycle :** 2026-12-12 10:06 CET  
 **SHA main de référence :** `44a1286d020ec2e699366ec5687126d5311b35b8`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
 **Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés, mergeable_state: dirty), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
@@ -14,7 +14,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
 - **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING (dirty).
 
-**Évolution depuis audit précédent (2026-12-11 09:10 CET) :** Main stable à `44a1286`. PRs draft notables persistantes : #82 (fail-closed public lead routing + rate limit + migrations 0038/0039), #81 (validation bêta web, Playwright 12/12, 496 tests backend). Issue #74 toujours ouverte. PR #4 Flutter intacte avec conflits. ~43 PRs ouvertes (majoritairement draft). Aucune fusion ni déploiement effectué. Dependabot alerts désactivés sur le repo.
+**Évolution depuis audit précédent (2026-12-12 09:10 CET) :** Confirmation de l'état. Main stable à `44a1286`. PRs draft notables persistantes : #82 (fail-closed public lead routing + rate limit + migrations 0038/0039), #81 (validation bêta web, Playwright 12/12, 496 tests backend). Issue #74 toujours ouverte. PR #4 Flutter intacte avec conflits. ~43 PRs ouvertes (majoritairement draft). CI récente verte (Monty CI run #837 success sur PR #84, Web CRM Validation #65 success). Aucune fusion ni déploiement effectué. Dependabot alerts désactivés sur le repo.
 
 **Statuts globaux :** La plupart des fonctionnalités restent « partiellement fonctionnelles » ou « non vérifiées ». Preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés non exhaustives. Aucune déclaration de 100 %.
 
@@ -26,7 +26,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | CRM (contacts, acquéreurs, vendeurs, matching, critères, Kanban, relances, historique) | Partiellement fonctionnel | Critères persistés PostgreSQL, matching amélioré. Tests unitaires + API + Playwright OK sur branches récentes (#64, #81, #82). Persistance démontrée. Relances automatiques / Kanban E2E navigateur non complets. |
 | Portefeuille / Visites / Offres / Mandats | Partiellement fonctionnel | Code présent (portfolio_router). Non vérifié E2E navigateur complet ni charge. |
 | Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds autorisés + RLS. |
-| Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | billing_router.py + vérification signature HMAC présente (security.py). Idempotence, isolation multi-agences à confirmer par tests reproductibles. |
+| Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | billing_router.py + vérification signature HMAC-SHA256 temps constant présente (security.py verify_stripe_webhook_signature). Idempotence, isolation multi-agences à confirmer par tests reproductibles. Tests d'intégration présents (StripeWebhookContractTests). |
 | Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Architecture multi-moteurs présente. Mémoire contrôlée, protection données, gestion coûts, réponses vérifiables à durcir. |
 | DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider. |
 | DPE / Diagnostics ADEME | Partiellement fonctionnel | Connecteur présent. |
@@ -67,7 +67,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Android Compose UI (advisor, buyer, seller, auth, map, etc.).
 - Next.js frontend (pro + public : annonces, coproprietes, mon-compte, etc.).
 - Workflows GitHub : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules). Autres : web-crm-validation, android-instrumented, flutter-multiplatform, monty-audit.
-- Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité.
+- Statut CI main : verte pour Monty CI. Android instrumented souvent rouge. Vercel quota limité. Runs récents (12 déc.) verts sur branches de validation.
 
 ## 6. Dépendances
 
@@ -96,7 +96,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 ## 9. Risques de sécurité prioritaires
 
 1. Isolation multi-agences (RLS PostgreSQL + Firebase rules + tenant context) — renforcement en cours (PR #82 fail-closed public leads).
-2. Stripe webhooks (signature HMAC présente, idempotence, isolation).
+2. Stripe webhooks (signature HMAC-SHA256 temps constant confirmée dans security.py, idempotence, isolation à confirmer).
 3. Secrets / configuration production / Supabase RLS provisioning.
 4. Échecs CI Android instrumented récurrents et sur branches d'intégration.
 5. Absence de preuves complètes de non-régression et restauration.
@@ -119,7 +119,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-12 09:10 (ce cycle)** : Audit actualisé sur SHA `44a1286`. Confirmation structure, migrations (0029 main / ~0039 branches). PR #4 vérifiée intacte (draft, dirty). ~43 PRs ouvertes. Issue #74 ouverte. Comparaison à audit 2026-12-11. Document mis à jour. Aucune modification métier destructive. Dependabot non activé.
+- **2026-12-12 10:06 (ce cycle)** : Audit actualisé. Confirmation signature webhook Stripe (HMAC-SHA256 temps constant). CI récente verte. SHA main inchangé. PR #4 intacte. Comparaison à audit 09:10. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-12 09:10** : Audit actualisé sur SHA `44a1286`. ~43 PRs ouvertes. Issue #74 ouverte.
 - **2026-12-11 09:10** : Audit actualisé. Nouvelles PRs #82 et #81.
 - **2026-12-06 17:07** : Audit complet actualisé. CI main verte. Issue #74 ouverte.
 - Comparaison : Progression continue sur branches (sécurité public leads, validation bêta), main stable. Flutter #4 préservée. Aucun progrès « 100 % » déclaré.
