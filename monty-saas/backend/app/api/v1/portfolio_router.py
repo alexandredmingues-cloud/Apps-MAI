@@ -28,6 +28,7 @@ def _prop_dto(p) -> dict:
         "price": p.price,
         "surface": p.surface,
         "bedrooms": p.bedrooms,
+        "rooms": p.rooms,
         "dpe": p.dpe,
         "mandate": p.mandate,
         "docs_ratio": p.docs_ratio,
@@ -82,7 +83,8 @@ class CreatePortfolioPropertyRequest(BaseModel):
     price: int = Field(ge=10_000, le=50_000_000)
     surface: int = Field(ge=5, le=5000)
     bedrooms: int = Field(default=2, ge=0, le=30)
-    dpe: str = Field(default="C", max_length=4)
+    rooms: int = Field(default=3, ge=1, le=30)
+    dpe: str = Field(default="NC", max_length=4)
     mandate: str = Field(default="EXCLUSIF", max_length=20)
     docs_ratio: float = Field(default=0.70, ge=0.0, le=1.0)
 
@@ -103,6 +105,7 @@ async def create_portfolio_property(
                 price=body.price,
                 surface=body.surface,
                 bedrooms=body.bedrooms,
+                rooms=body.rooms,
                 dpe=body.dpe,
                 mandate=body.mandate,
                 docs_ratio=body.docs_ratio,
@@ -116,6 +119,7 @@ async def create_portfolio_property(
                 price=body.price,
                 surface=body.surface,
                 bedrooms=body.bedrooms,
+                rooms=body.rooms,
                 dpe=body.dpe,
                 mandate=body.mandate,
                 docs_ratio=body.docs_ratio,
@@ -131,7 +135,8 @@ class UpdatePortfolioPropertyRequest(BaseModel):
     property_type: str | None = Field(default=None, max_length=60)
     price: int | None = Field(default=None, ge=10_000, le=50_000_000)
     surface: int | None = Field(default=None, ge=5, le=5000)
-    bedrooms: int | None = Field(default=None, ge=0, le=30)
+    bedrooms: int | None = Field(default=None, ge=1, le=30)
+    rooms: int | None = Field(default=None, ge=0, le=30)
     dpe: str | None = Field(default=None, max_length=4)
     mandate: str | None = Field(default=None, max_length=20)
     docs_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -155,6 +160,7 @@ async def update_portfolio_property(
                 price=body.price,
                 surface=body.surface,
                 bedrooms=body.bedrooms,
+                rooms=body.rooms,
                 dpe=body.dpe,
                 mandate=body.mandate,
                 docs_ratio=body.docs_ratio,
@@ -169,6 +175,7 @@ async def update_portfolio_property(
                 price=body.price,
                 surface=body.surface,
                 bedrooms=body.bedrooms,
+                rooms=body.rooms,
                 dpe=body.dpe,
                 mandate=body.mandate,
                 docs_ratio=body.docs_ratio,

@@ -21,6 +21,7 @@ import type {
   CountryCode,
   CountryJurisdictionPack,
   CrmContact,
+  CrmSearchCriteria,
   CsvImportSummary,
   DualBriefingResponse,
   DvfComparableInput,
@@ -410,12 +411,19 @@ export const montyApi = {
     country_code: CountryCode;
     city?: string;
     budget_euro?: number;
+    search_criteria?: CrmSearchCriteria;
     legal_basis?: string;
     consent_granted?: boolean;
   }) =>
     requestJson<CrmContact>("/api/v1/crm/contacts", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  updateCrmContactSearchCriteria: (contactId: string, search_criteria: CrmSearchCriteria) =>
+    requestJson<CrmContact>(`/api/v1/crm/contacts/${contactId}/search-criteria`, {
+      method: "PATCH",
+      body: JSON.stringify({ search_criteria }),
     }),
 
   getPrivateNotes: (contactId: string) =>
@@ -629,6 +637,7 @@ export const montyApi = {
     property_type: string;
     surface: number;
     bedrooms: number;
+    rooms: number;
     dpe: string;
     exterior?: string;
     parking?: string;
@@ -640,8 +649,11 @@ export const montyApi = {
     buyer_budget_max: number;
     buyer_sectors: string[];
     buyer_property_type: string;
+    buyer_property_types?: string[];
     buyer_min_surface: number;
+    buyer_max_surface?: number;
     buyer_min_rooms: number;
+    buyer_max_rooms?: number;
     buyer_essential_criteria?: string[];
     search_mode?: SearchPerimeterMode;
     search_center_lat?: number;
@@ -774,6 +786,7 @@ export const montyApi = {
     price: number;
     surface: number;
     bedrooms: number;
+    rooms: number;
     dpe: string;
     mandate: "EXCLUSIF" | "SIMPLE";
     docs_ratio?: number;

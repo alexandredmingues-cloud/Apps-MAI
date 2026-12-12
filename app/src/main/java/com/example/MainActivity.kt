@@ -61,6 +61,7 @@ import com.example.data.local.AcquereurRepository
 import com.example.data.local.MontyLocalDatabase
 import com.example.data.model.WorkspaceMode
 import com.example.firebase.configureAppCheck
+import com.google.firebase.FirebaseApp
 import com.example.security.AppSecurityManager
 import com.example.security.RateLimitChannel
 import com.example.security.RateLimitDecision
@@ -149,6 +150,11 @@ fun MontyAppRoot() {
         return
     }
 
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        FirebaseConfigMissingScreen()
+        return
+    }
+
     val auth = remember { Firebase.auth }
     val currentUser by remember(auth) { auth.authStateFlow() }
         .collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -165,6 +171,33 @@ fun MontyAppRoot() {
 
         if (isAppBackgrounded) {
             PrivacyCurtainOverlay()
+        }
+    }
+}
+
+@Composable
+private fun FirebaseConfigMissingScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Filled.Shield, contentDescription = null)
+            Text(
+                text = "Configuration Firebase manquante",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Ce build ne contient pas app/google-services.json. " +
+                    "L'authentification et les appels backend authentifiés sont désactivés.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

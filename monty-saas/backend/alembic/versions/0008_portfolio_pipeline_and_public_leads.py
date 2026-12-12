@@ -13,6 +13,9 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # alembic_version.version_num est un varchar(32) par défaut : les identifiants de
+    # révision de cette migration (40 caractères) ne peuvent pas y être écrits.
+    op.execute("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
     sql_path = pathlib.Path(__file__).with_suffix(".sql")
     op.execute(sql_path.read_text(encoding="utf-8"))
 

@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import csv
 import io
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_db_session_factory, require_permission
+from app.api.v1.deps import get_db_session_factory, require_permission, use_postgres_tenant_store
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import LEGAL_BASIS_CONSENT
 from app.core.security import InputSanitizer
 from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository
 from app.db.postgres_repositories import PostgresCrmRepository
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.country_packs import CountryCode
 from app.domain.crm_service import (
     ContactRole,
@@ -77,6 +78,7 @@ def _contact_dto(c) -> dict:
         "role": c.role.value,
         "city": c.city,
         "budget_euro": c.budget_euro,
+        "search_criteria": c.search_criteria,
         "legal_basis": c.legal_basis,
         "consent_granted": c.consent_granted,
         "retention_until": c.retention_until,
@@ -112,6 +114,7 @@ class CreateContactRequest(BaseModel):
     country_code: CountryCode = CountryCode.FR
     city: str = Field(default="", max_length=100)
     budget_euro: int = Field(default=0, ge=0)
+    search_criteria: dict[str, Any] = Field(default_factory=dict)
     legal_basis: str = LEGAL_BASIS_CONSENT
     consent_granted: bool = True
 
@@ -133,6 +136,7 @@ async def create_crm_contact(
                 country_code=body.country_code,
                 city=body.city,
                 budget_euro=body.budget_euro,
+                search_criteria=body.search_criteria,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
@@ -146,10 +150,11 @@ async def create_crm_contact(
                 country_code=body.country_code,
                 city=body.city,
                 budget_euro=body.budget_euro,
+                search_criteria=body.search_criteria,
                 legal_basis=body.legal_basis,
                 consent_granted=body.consent_granted,
             )
-            if c.role == ContactRole.BUYER and c.budget_euro > 0:
+            if c.role == ContactRole.BUYER and c.search_criteria:
                 from app.api.v1.portfolio_router import _portfolio_service
                 from app.domain.real_estate_engines import (
                     BuyerMatchInput,
@@ -157,29 +162,36 @@ async def create_crm_contact(
                     compute_compatibility,
                 )
 
+                criteria = c.search_criteria
+                budget_max = int(criteria.get("max_budget_euro") or c.budget_euro)
                 matched_props: list[str] = []
-                for p in _portfolio_service.list_properties(ctx):
-                    res = compute_compatibility(
-                        PropertyMatchInput(
-                            price=p.price,
-                            estimated_works=0,
-                            sector=p.sector,
-                            property_type=p.property_type,
-                            surface=p.surface,
-                            bedrooms=p.bedrooms,
-                            dpe=p.dpe,
-                        ),
-                        BuyerMatchInput(
-                            budget_max=c.budget_euro,
-                            sectors=[c.city] if c.city else [p.sector],
-                            property_type=p.property_type,
-                            min_surface=max(10, p.surface - 15),
-                            min_rooms=max(1, p.bedrooms),
-                            essential_criteria=[],
-                        ),
-                    )
-                    if res.score >= 65:
-                        matched_props.append(f"{p.title} ({res.score}%)")
+                if budget_max > 0:
+                    for p in _portfolio_service.list_properties(ctx):
+                        res = compute_compatibility(
+                            PropertyMatchInput(
+                                price=p.price,
+                                estimated_works=0,
+                                sector=p.sector,
+                                property_type=p.property_type,
+                                surface=p.surface,
+                                bedrooms=p.bedrooms,
+                                rooms=p.rooms,
+                                dpe=p.dpe,
+                            ),
+                            BuyerMatchInput(
+                                budget_max=budget_max,
+                                sectors=criteria.get("sectors") or ([c.city] if c.city else []),
+                                property_type=(criteria.get("property_types") or [""])[0],
+                                min_surface=float(criteria.get("min_surface_m2") or 0),
+                                min_rooms=int(criteria.get("min_rooms") or 0),
+                                essential_criteria=[],
+                                max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
+                                max_rooms=criteria.get("max_rooms"),
+                                property_types=criteria.get("property_types"),
+                            ),
+                        )
+                        if res.score >= 65:
+                            matched_props.append(f"{p.title} ({res.score}%)")
                 if matched_props:
                     interconnections_service.emit_notification(
                         agency_id=ctx.agency_id,
@@ -193,6 +205,33 @@ async def create_crm_contact(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return _contact_dto(c)
+
+
+class UpdateContactSearchCriteriaRequest(BaseModel):
+    search_criteria: dict[str, Any] = Field(default_factory=dict)
+
+
+@crm_router.patch("/contacts/{contact_id}/search-criteria")
+async def update_contact_search_criteria(
+    contact_id: str,
+    body: UpdateContactSearchCriteriaRequest,
+    ctx: TenantContext = Depends(require_permission(Permission.CRM_WRITE)),
+    sf=Depends(get_db_session_factory),
+) -> dict:
+    try:
+        if sf is not None:
+            contact = await PostgresCrmRepository(sf).update_contact_search_criteria(
+                ctx, contact_id=contact_id, search_criteria=body.search_criteria
+            )
+        else:
+            contact = _crm.update_contact_search_criteria(
+                ctx, contact_id=contact_id, search_criteria=body.search_criteria
+            )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _contact_dto(contact)
 
 
 class NoteRequest(BaseModel):
@@ -446,7 +485,7 @@ async def list_monty_lead_keywords(
     ctx: TenantContext = Depends(require_permission(Permission.CRM_READ)),
     sf=Depends(get_db_session_factory),
 ) -> dict:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         items = await PostgresV3OrchestratorRepository(sf).list_lead_keywords(ctx)
     else:
         items = _leads_service.list_lead_keywords(ctx)
@@ -466,7 +505,7 @@ async def create_monty_lead_keyword(
     sf=Depends(get_db_session_factory),
 ) -> dict:
     try:
-        if sf is not None and is_valid_uuid(ctx.agency_id):
+        if use_postgres_tenant_store(sf, ctx.agency_id):
             rule = await PostgresV3OrchestratorRepository(sf).add_lead_keyword(
                 ctx,
                 category=body.category,
@@ -491,7 +530,7 @@ async def remove_monty_lead_keyword(
     ctx: TenantContext = Depends(require_permission(Permission.CRM_WRITE)),
     sf=Depends(get_db_session_factory),
 ) -> dict:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         removed = await PostgresV3OrchestratorRepository(sf).delete_lead_keyword(ctx, keyword_id)
     else:
         removed = _leads_service.delete_lead_keyword(ctx, keyword_id)
