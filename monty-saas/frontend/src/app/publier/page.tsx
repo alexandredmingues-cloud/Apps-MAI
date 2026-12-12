@@ -4,7 +4,7 @@ import { PublicWebFooter, PublicWebHeader } from "@/components/layout/PublicWebH
 import { MarketplaceAndPublishView } from "@/components/marketplace/MarketplaceAndPublishView";
 
 export const metadata: Metadata = {
-  title: "Vendre & Publier une Annonce Gratuite | Monty Immobilier",
+  title: "Vendre & Publier une Annonce Gratuite | MON-AGENT Immobilier",
   description:
     "Publiez votre bien immobilier (particulier ou agence) avec aide intelligente à la rédaction sans fuite de données personnelles, prix au m² et estimation du délai probable de vente.",
 };

@@ -22,10 +22,12 @@ from app.db.postgres_repositories import PostgresAuthRepository, PostgresCrmRepo
 from app.db.session import normalize_async_pg_url, tenant_db_session  # noqa: E402
 
 _TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
-_TEST_RLS_SECRET = "monty-persistence-test-rls-secret-0123456789abcdef"
-_TEST_JWT_SECRET = "monty-persistence-test-jwt-secret-0123456789abcdef"
-os.environ.setdefault("RLS_CONTEXT_SECRET", _TEST_RLS_SECRET)
-os.environ.setdefault("JWT_SECRET", _TEST_JWT_SECRET)
+# Keep these aligned with tests/test_postgres_migrations_integration.py: both modules
+# run in the same process and provision the same PostgreSQL instance.
+_TEST_RLS_SECRET = "monty-test-rls-context-secret-0123456789abcdef"
+_TEST_JWT_SECRET = "monty-test-jwt-secret-0123456789abcdefghij"
+os.environ["RLS_CONTEXT_SECRET"] = _TEST_RLS_SECRET
+os.environ["JWT_SECRET"] = _TEST_JWT_SECRET
 
 
 def _sync_url() -> str:
@@ -322,6 +324,8 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
         finally:
             await engine.dispose()
 
+
+@unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test PostgreSQL réel ignoré.")
 class PostgresBuyerMatchNotificationTests(unittest.IsolatedAsyncioTestCase):
     """P0-1 : en mode PostgreSQL, la création d'un acquéreur émet BUYER_MATCH_FOUND."""
 

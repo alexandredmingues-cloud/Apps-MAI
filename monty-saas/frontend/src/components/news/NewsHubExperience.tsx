@@ -246,7 +246,7 @@ export function NewsHubExperience({
         sanitized_topic: aiTopic,
         pro_analysis: `[Analyse Pro ${pack.name_fr}] ${aiTopic} — ${aiExcerpt}. Vérifier l'impact financement (${pack.credit_regulator}) et prix locaux avant entretien mandat.`,
         pro_commercial_arguments: [
-          "Chiffrer l'impact budgétaire avec le simulateur Monty correspondant.",
+          "Chiffrer l'impact budgétaire avec le simulateur MON-AGENT correspondant.",
           "Citer exclusivement des sources officielles datées.",
         ],
         public_summary: `En clair (${pack.name_fr}) : ${aiExcerpt}`,
@@ -486,7 +486,7 @@ export function NewsHubExperience({
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-2 font-medium text-obsidianInk">
                 <input type="checkbox" checked={rgpdConsent} onChange={(e) => setRgpdConsent(e.target.checked)} />
-                J&apos;accepte de recevoir les alertes immobilières Monty (consentement révocable à tout moment)
+                J&apos;accepte de recevoir les alertes immobilières MON-AGENT (consentement révocable à tout moment)
               </label>
               <label className="inline-flex items-center gap-2 font-semibold text-emeraldDeep">
                 <input type="checkbox" checked={alertsEnabled} onChange={(e) => setAlertsEnabled(e.target.checked)} />

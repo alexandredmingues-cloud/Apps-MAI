@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const article = getPublicArticleBySlugCatalog(slug);
   if (!article) {
-    return { title: "Actualité introuvable | Monty Immobilier" };
+    return { title: "Actualité introuvable | MON-AGENT Immobilier" };
   }
   return {
     title: article.seo_meta_title || article.title,
@@ -48,7 +48,7 @@ export default async function PublicArticleDetailPage({ params }: PageProps) {
     inLanguage: article.locale,
     publisher: {
       "@type": "Organization",
-      name: "Monty Immobilier",
+      name: "MON-AGENT Immobilier",
     },
     citation: article.source_url,
   };

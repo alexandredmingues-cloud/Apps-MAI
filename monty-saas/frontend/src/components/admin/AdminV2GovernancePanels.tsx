@@ -39,7 +39,7 @@ export function AdminV2GovernancePanels({
   const [moduleFlags, setModuleFlags] = useState<ModuleFeatureFlag[]>([]);
   const [flagHistory, setFlagHistory] = useState<ModuleFlagHistoryEntry[]>([]);
 
-  // Monty AI Governance
+  // MON-AGENT AI Governance
   const [engines, setEngines] = useState<MontyAIEngineConfig[]>([]);
   const [aiMetrics, setAiMetrics] = useState<MontyAIMetricsSummary | null>(null);
   const [providerName, setProviderName] = useState("openai");
@@ -52,7 +52,7 @@ export function AdminV2GovernancePanels({
   const [apkFile, setApkFile] = useState<File | null>(null);
   const [apkVersionName, setApkVersionName] = useState("1.1.0");
   const [apkVersionCode, setApkVersionCode] = useState(2);
-  const [apkNotes, setApkNotes] = useState("Mise à jour Monty Mobile avec Monty Price Index et Monty AI.");
+  const [apkNotes, setApkNotes] = useState("Mise à jour MON-AGENT Mobile avec MON-AGENT Price Index et MON-AGENT AI.");
   const [apkUploading, setApkUploading] = useState(false);
 
   // Price Index Config & History
@@ -200,7 +200,7 @@ export function AdminV2GovernancePanels({
         max_comparable_age_months: piConfig.max_comparable_age_months,
       });
       setPiConfig(updated);
-      onStatusMessage("Seuils Monty Price Index (6 paliers) enregistrés.");
+      onStatusMessage("Seuils MON-AGENT Price Index (6 paliers) enregistrés.");
     } catch (err) {
       onErrorMessage(err instanceof Error ? err.message : "Validation des seuils échouée.");
     }
@@ -211,7 +211,7 @@ export function AdminV2GovernancePanels({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borderSubtle pb-3">
         <div>
           <h3 className="font-display font-bold text-base text-emeraldDeep">
-            Gouvernance Avancée V2 (Modules • Monty AI • APK Android • Monty Price Index)
+            Gouvernance Avancée V2 (Modules • MON-AGENT AI • APK Android • MON-AGENT Price Index)
           </h3>
           <p className="text-slateMuted">
             Pilotage centralisé sans exposition de secrets, avec traçabilité et garde-fous de disponibilité.
@@ -221,9 +221,9 @@ export function AdminV2GovernancePanels({
           {(
             [
               ["modules", "Modules & Visibilité", SlidersHorizontal],
-              ["monty_ai", "Monty AI Core", Bot],
+              ["monty_ai", "MON-AGENT AI Core", Bot],
               ["mobile_apk", "App Mobile APK", Smartphone],
-              ["price_index", "Monty Price Index", TrendingUp],
+              ["price_index", "MON-AGENT Price Index", TrendingUp],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -317,7 +317,7 @@ export function AdminV2GovernancePanels({
           {aiMetrics && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="rounded-xl bg-ivoryWarm border border-borderSubtle p-3">
-                <p className="text-slateMuted">Requêtes Monty AI</p>
+                <p className="text-slateMuted">Requêtes MON-AGENT AI</p>
                 <p className="text-lg font-bold text-emeraldDeep">{aiMetrics.total_requests}</p>
               </div>
               <div className="rounded-xl bg-ivoryWarm border border-borderSubtle p-3">
@@ -609,7 +609,7 @@ export function AdminV2GovernancePanels({
           <div className="space-y-1.5">
             <p className="font-bold text-emeraldDeep flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-goldAntique" />
-              Historique des analyses Monty Price Index ({piHistory.length})
+              Historique des analyses MON-AGENT Price Index ({piHistory.length})
             </p>
             {piHistory.length === 0 ? (
               <p className="text-slateMuted">Aucune analyse enregistrée sur cette session.</p>

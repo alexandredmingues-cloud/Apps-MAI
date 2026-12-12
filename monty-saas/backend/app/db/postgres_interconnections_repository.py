@@ -82,7 +82,9 @@ class PostgresInterconnectionsRepository:
             sql += " AND is_read = false"
         sql += " ORDER BY created_at DESC LIMIT 80"
         async with self._open_tenant_session(ctx) as session:
-            rows = (await session.execute(self._text(sql), {"aid": ctx.agency_id})).mappings().all()
+            rows = (
+                await session.execute(self._text(sql), {"aid": ctx.agency_id})
+            ).mappings().all()
             return [
                 AgencyNotificationRecord(
                     id=str(r["id"]),
@@ -147,7 +149,8 @@ class PostgresInterconnectionsRepository:
                         WHERE v.agency_id = CAST(:aid AS uuid) AND v.status <> 'ANNULEE'
                         ORDER BY v.visit_date ASC, v.created_at DESC
                         LIMIT 40
-                        """),
+                        """
+                    ),
                     {"aid": ctx.agency_id},
                 )
             ).mappings().all()
@@ -172,10 +175,12 @@ class PostgresInterconnectionsRepository:
                         """
                         SELECT id, title, contact_name, reason, due_at, priority, status
                         FROM follow_up_tasks
-                        WHERE agency_id = CAST(:aid AS uuid) AND status IN ('OPEN', 'À faire', 'En cours')
+                        WHERE agency_id = CAST(:aid AS uuid)
+                          AND status IN ('OPEN', 'À faire', 'En cours')
                         ORDER BY due_at ASC
                         LIMIT 40
-                        """),
+                        """
+                    ),
                     {"aid": ctx.agency_id},
                 )
             ).mappings().all()
@@ -206,7 +211,8 @@ class PostgresInterconnectionsRepository:
                         WHERE o.agency_id = CAST(:aid AS uuid) AND o.notary_target_date IS NOT NULL
                         ORDER BY o.notary_target_date ASC
                         LIMIT 40
-                        """),
+                        """
+                    ),
                     {"aid": ctx.agency_id},
                 )
             ).mappings().all()
@@ -316,7 +322,9 @@ class PostgresInterconnectionsRepository:
                 self._text(
                     """
                     DELETE FROM client_portal_favorites
-                    WHERE agency_id = CAST(:aid AS uuid) AND user_id = CAST(:uid AS uuid) AND listing_id = :lid
+                    WHERE agency_id = CAST(:aid AS uuid)
+                      AND user_id = CAST(:uid AS uuid)
+                      AND listing_id = :lid
                     """
                 ),
                 {"uid": ctx.user_id, "lid": listing_id, "aid": ctx.agency_id},
@@ -327,35 +335,50 @@ class PostgresInterconnectionsRepository:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
             if ctx.has_permission(Permission.PROPERTY_READ):
-                rows = (await session.execute(
-                    self._text("""
-                        SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
-                               mime_type, file_size_bytes, notes, status, created_at
-                        FROM client_documents
-                        WHERE agency_id = CAST(:aid AS uuid)
-                        ORDER BY created_at DESC LIMIT 120
-                    """),
-                    {"aid": ctx.agency_id},
-                )).mappings().all()
+                rows = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
+                                   mime_type, file_size_bytes, notes, status, created_at
+                            FROM client_documents
+                            WHERE agency_id = CAST(:aid AS uuid)
+                            ORDER BY created_at DESC
+                            LIMIT 120
+                            """
+                        ),
+                        {"aid": ctx.agency_id},
+                    )
+                ).mappings().all()
             else:
-                rows = (await session.execute(
-                    self._text("""
-                        SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
-                               mime_type, file_size_bytes, notes, status, created_at
-                        FROM client_documents
-                        WHERE agency_id = CAST(:aid AS uuid)
-                          AND owner_user_id = CAST(:uid AS uuid)
-                        ORDER BY created_at DESC LIMIT 120
-                    """),
-                    {"aid": ctx.agency_id, "uid": ctx.user_id},
-                )).mappings().all()
+                rows = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
+                                   mime_type, file_size_bytes, notes, status, created_at
+                            FROM client_documents
+                            WHERE agency_id = CAST(:aid AS uuid)
+                              AND owner_user_id = CAST(:uid AS uuid)
+                            ORDER BY created_at DESC
+                            LIMIT 120
+                            """
+                        ),
+                        {"uid": ctx.user_id, "aid": ctx.agency_id},
+                    )
+                ).mappings().all()
             return [
                 ClientDocumentRecord(
-                    id=str(r["id"]), agency_id=str(r["agency_id"]),
-                    owner_user_id=str(r["owner_user_id"]), title=str(r["title"]),
-                    doc_category=str(r["doc_category"]), file_name=str(r["file_name"]),
-                    mime_type=str(r["mime_type"]), file_size_bytes=int(r["file_size_bytes"]),
-                    notes=str(r.get("notes") or ""), status=str(r["status"]),
+                    id=str(r["id"]),
+                    agency_id=str(r["agency_id"]),
+                    owner_user_id=str(r["owner_user_id"]),
+                    title=str(r["title"]),
+                    doc_category=str(r["doc_category"]),
+                    file_name=str(r["file_name"]),
+                    mime_type=str(r["mime_type"]),
+                    file_size_bytes=int(r["file_size_bytes"]),
+                    notes=str(r.get("notes") or ""),
+                    status=str(r["status"]),
                     created_at=r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"]),
                 )
                 for r in rows
@@ -364,7 +387,7 @@ class PostgresInterconnectionsRepository:
     async def get_client_document(self, ctx: TenantContext, document_id: str) -> ClientDocumentRecord | None:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
-            params = {"did": document_id}
+            params = {"did": document_id, "aid": ctx.agency_id}
             owner_clause = ""
             if not ctx.has_permission(Permission.PROPERTY_READ):
                 owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
@@ -376,7 +399,9 @@ class PostgresInterconnectionsRepository:
                         SELECT id, agency_id, owner_user_id, title, doc_category, file_name,
                                mime_type, file_size_bytes, notes, status, created_at
                         FROM client_documents
-                        WHERE id = CAST(:did AS uuid) {owner_clause}
+                        WHERE id = CAST(:did AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
+                          {owner_clause}
                         """
                     ),
                     params,
@@ -401,7 +426,7 @@ class PostgresInterconnectionsRepository:
     async def delete_client_document(self, ctx: TenantContext, document_id: str) -> bool:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
-            params = {"did": document_id}
+            params = {"did": document_id, "aid": ctx.agency_id}
             owner_clause = ""
             if not ctx.has_permission(Permission.PROPERTY_READ):
                 owner_clause = "AND owner_user_id = CAST(:uid AS uuid)"
@@ -409,7 +434,13 @@ class PostgresInterconnectionsRepository:
             row = (
                 await session.execute(
                     self._text(
-                        f"DELETE FROM client_documents WHERE id = CAST(:did AS uuid) {owner_clause} RETURNING id"
+                        f"""
+                        DELETE FROM client_documents
+                        WHERE id = CAST(:did AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
+                          {owner_clause}
+                        RETURNING id
+                        """
                     ),
                     params,
                 )
@@ -494,35 +525,52 @@ class PostgresInterconnectionsRepository:
         self._require_portal_or_pro(ctx)
         async with self._open_tenant_session(ctx) as session:
             if ctx.has_permission(Permission.PROPERTY_READ):
-                rows = (await session.execute(
-                    self._text("""
-                        SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
-                               dpe, publication_status, moderation_note, created_at
-                        FROM properties
-                        WHERE agency_id = CAST(:aid AS uuid)
-                        ORDER BY created_at DESC LIMIT 60
-                    """),
-                    {"aid": ctx.agency_id},
-                )).mappings().all()
+                rows = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
+                                   dpe, publication_status, moderation_note, created_at
+                            FROM properties
+                            WHERE agency_id = CAST(:aid AS uuid)
+                            ORDER BY created_at DESC
+                            LIMIT 60
+                            """
+                        ),
+                        {"aid": ctx.agency_id},
+                    )
+                ).mappings().all()
             else:
-                rows = (await session.execute(
-                    self._text("""
-                        SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
-                               dpe, publication_status, moderation_note, created_at
-                        FROM properties
-                        WHERE agency_id = CAST(:aid AS uuid)
-                          AND (seller_user_id = CAST(:uid AS uuid) OR assigned_agent_id = CAST(:uid AS uuid))
-                        ORDER BY created_at DESC LIMIT 60
-                    """),
-                    {"aid": ctx.agency_id, "uid": ctx.user_id},
-                )).mappings().all()
+                rows = (
+                    await session.execute(
+                        self._text(
+                            """
+                            SELECT id, title, city, sector, property_type, price_euro, surface_m2, rooms,
+                                   dpe, publication_status, moderation_note, created_at
+                            FROM properties
+                            WHERE agency_id = CAST(:aid AS uuid)
+                              AND (
+                                seller_user_id = CAST(:uid AS uuid)
+                                OR assigned_agent_id = CAST(:uid AS uuid)
+                              )
+                            ORDER BY created_at DESC
+                            LIMIT 60
+                            """
+                        ),
+                        {"uid": ctx.user_id, "aid": ctx.agency_id},
+                    )
+                ).mappings().all()
             return [
                 {
-                    "id": str(r["id"]), "title": str(r["title"]),
-                    "city": str(r.get("city") or ""), "sector": str(r.get("sector") or ""),
+                    "id": str(r["id"]),
+                    "title": str(r["title"]),
+                    "city": str(r.get("city") or ""),
+                    "sector": str(r.get("sector") or ""),
                     "property_type": str(r.get("property_type") or "Appartement"),
-                    "price_euro": int(r["price_euro"]), "surface_m2": int(r["surface_m2"]),
-                    "rooms": int(r.get("rooms") or 1), "dpe": str(r.get("dpe") or "C"),
+                    "price_euro": int(r["price_euro"]),
+                    "surface_m2": int(r["surface_m2"]),
+                    "rooms": int(r.get("rooms") or 1),
+                    "dpe": str(r.get("dpe") or "C"),
                     "moderation_status": str(r.get("publication_status") or "BROUILLON"),
                     "moderation_note": str(r.get("moderation_note") or ""),
                     "created_at": r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"]),
@@ -533,16 +581,101 @@ class PostgresInterconnectionsRepository:
     # --- PILOTAGE PRO & GOUVERNANCE ADMIN ---
     async def get_admin_overview(self, ctx: TenantContext) -> dict[str, Any]:
         ctx.require_permission(Permission.PROPERTY_READ)
+        params = {"aid": ctx.agency_id}
         async with self._open_tenant_session(ctx) as session:
-            params = {"aid": ctx.agency_id}
-            props_count = int((await session.execute(self._text("SELECT COUNT(*) FROM properties WHERE agency_id = CAST(:aid AS uuid)"), params)).scalar() or 0)
-            contacts_count = int((await session.execute(self._text("SELECT COUNT(*) FROM crm_contacts WHERE agency_id = CAST(:aid AS uuid) AND archived = false AND is_anonymized = false"), params)).scalar() or 0)
-            visits_count = int((await session.execute(self._text("SELECT COUNT(*) FROM visits WHERE agency_id = CAST(:aid AS uuid) AND status <> 'ANNULEE'"), params)).scalar() or 0)
-            tx_row = (await session.execute(self._text("SELECT COUNT(*) AS cnt, COALESCE(SUM(offered_price), 0) AS vol FROM offers WHERE agency_id = CAST(:aid AS uuid)"), params)).mappings().one()
-            open_tasks = int((await session.execute(self._text("SELECT COUNT(*) FROM follow_up_tasks WHERE agency_id = CAST(:aid AS uuid) AND status IN ('OPEN', 'À faire', 'En cours')"), params)).scalar() or 0)
-            new_leads = int((await session.execute(self._text("SELECT COUNT(*) FROM public_inbound_leads WHERE agency_id = CAST(:aid AS uuid) AND status = 'NEW'"), params)).scalar() or 0)
-            unread_notifs = int((await session.execute(self._text("SELECT COUNT(*) FROM agency_notifications WHERE agency_id = CAST(:aid AS uuid) AND is_read = false"), params)).scalar() or 0)
-            ai_spend = float((await session.execute(self._text("SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs WHERE agency_id = CAST(:aid AS uuid) AND created_at >= date_trunc('day', now())"), params)).scalar() or 0.0)
+            props_count = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM properties WHERE agency_id = CAST(:aid AS uuid)"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            contacts_count = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM crm_contacts WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND archived = false AND is_anonymized = false"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            visits_count = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM visits WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status <> 'ANNULEE'"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            tx_row = (
+                await session.execute(
+                    self._text(
+                        "SELECT COUNT(*) AS cnt, COALESCE(SUM(offered_price), 0) AS vol "
+                        "FROM offers WHERE agency_id = CAST(:aid AS uuid)"
+                    ),
+                    params,
+                )
+            ).mappings().one()
+            open_tasks = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM follow_up_tasks WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status IN ('OPEN', 'À faire', 'En cours')"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            new_leads = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM public_inbound_leads WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND status = 'NEW'"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            unread_notifs = int(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COUNT(*) FROM agency_notifications WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND is_read = false"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0
+            )
+            ai_spend = float(
+                (
+                    await session.execute(
+                        self._text(
+                            "SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs "
+                            "WHERE agency_id = CAST(:aid AS uuid) "
+                            "AND created_at >= date_trunc('day', now())"
+                        ),
+                        params,
+                    )
+                ).scalar()
+                or 0.0
+            )
             return {
                 "agency_id": ctx.agency_id,
                 "properties_count": props_count,

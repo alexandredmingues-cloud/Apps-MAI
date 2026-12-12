@@ -140,7 +140,7 @@ test.describe("CRM acquéreur et vendeur", () => {
   test("validation UI et contrôle d'accès du module CRM", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /^CRM/ }).click();
-    await expect(page.getByText(/Session Monty Pro requise/)).toBeVisible();
+    await expect(page.getByText(/Session MON-AGENT Pro requise/)).toBeVisible();
 
     await registerAgency(page, "Validation");
     await openCrm(page);

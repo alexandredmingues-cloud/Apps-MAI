@@ -156,7 +156,7 @@ export function MarketplacePublishForm({
           >
             <p className="font-bold flex items-center gap-1.5">
               <Building2 className="w-4 h-4 text-goldChampagne" />
-              Accompagnement Conseiller Monty Pro
+              Accompagnement Conseiller MON-AGENT Pro
             </p>
             <p className={`mt-1 ${state.wantProAccompaniment ? "text-ivoryWarm/80" : "text-slateMuted"}`}>
               Publication + estimation DVF affinée + mise en relation avec acquéreurs financés.
@@ -183,7 +183,7 @@ export function MarketplacePublishForm({
               type="text"
               value={state.pubLabel}
               onChange={(e) => onChange({ pubLabel: e.target.value })}
-              placeholder={state.pubType === "PARTICULIER" ? "Particulier vérifié" : "Agence Monty Partenaire"}
+              placeholder={state.pubType === "PARTICULIER" ? "Particulier vérifié" : "Agence MON-AGENT Partenaire"}
               className="mt-1 w-full rounded-xl border border-borderSubtle bg-ivoryWarm px-3 py-2"
             />
           </label>
@@ -413,7 +413,7 @@ export function MarketplacePublishForm({
           disabled={publishBusy}
           className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emeraldDeep text-goldChampagne font-bold text-sm hover:bg-emeraldMid transition disabled:opacity-50"
         >
-          {publishBusy ? "Publication en cours..." : "Publier mon annonce sur Monty"}
+          {publishBusy ? "Publication en cours..." : "Publier mon annonce sur MON-AGENT"}
         </button>
       </div>
 
@@ -425,7 +425,7 @@ export function MarketplacePublishForm({
               Aperçu en direct de votre annonce
             </span>
             <span className="px-2 py-0.5 rounded-full bg-emeraldDeep/10 text-emeraldDeep font-semibold">
-              {state.wantProAccompaniment ? "Suivi Monty Pro" : "Publication autonome"}
+              {state.wantProAccompaniment ? "Suivi MON-AGENT Pro" : "Publication autonome"}
             </span>
           </div>
 

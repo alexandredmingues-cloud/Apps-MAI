@@ -151,7 +151,7 @@ export function HealthCheckDashboard({
       const msg =
         err instanceof Error
           ? err.message
-          : "Impossible de joindre l'API Monty (/api/v1/health).";
+          : "Impossible de joindre l'API MON-AGENT (/api/v1/health).";
 
       setApiReachable(false);
       setApiLatencyMs(elapsedMs);

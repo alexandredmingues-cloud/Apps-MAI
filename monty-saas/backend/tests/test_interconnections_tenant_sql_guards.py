@@ -9,16 +9,24 @@ BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.db.postgres_interconnections_repository import PostgresInterconnectionsRepository  # noqa: E402
+from app.db.postgres_interconnections_repository import (  # noqa: E402
+    PostgresInterconnectionsRepository,
+)
 
 
 class InterconnectionsTenantSqlGuardTests(unittest.TestCase):
-    """Regression guards: RLS is not the only tenant boundary (BYPASSRLS exists)."""
+    """RLS is not the only tenant boundary: BYPASSRLS roles also exist."""
 
     def assert_tenant_scope(self, method_name: str, expected_predicates: int = 1) -> None:
-        source = inspect.getsource(getattr(PostgresInterconnectionsRepository, method_name))
-        self.assertEqual(source.count("agency_id = CAST(:aid AS uuid)"), expected_predicates)
-        self.assertIn("ctx.agency_id", source)
+        source = inspect.getsource(
+            getattr(PostgresInterconnectionsRepository, method_name)
+        )
+        self.assertEqual(
+            source.count("agency_id = CAST(:aid AS uuid)"),
+            expected_predicates,
+            method_name,
+        )
+        self.assertIn("ctx.agency_id", source, method_name)
 
     def test_notifications_are_scoped(self) -> None:
         self.assert_tenant_scope("list_notifications")
@@ -33,6 +41,8 @@ class InterconnectionsTenantSqlGuardTests(unittest.TestCase):
 
     def test_documents_are_scoped(self) -> None:
         self.assert_tenant_scope("list_client_documents", 2)
+        self.assert_tenant_scope("get_client_document")
+        self.assert_tenant_scope("delete_client_document")
 
     def test_seller_listings_are_scoped(self) -> None:
         self.assert_tenant_scope("list_seller_listings", 2)

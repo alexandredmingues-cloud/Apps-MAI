@@ -26,7 +26,14 @@ async def _discover_agency_ids(sf) -> list[str]:
     from app.db.session import tenant_db_session
 
     async with tenant_db_session(sf, _system_ctx()) as session:
-        rows = (await session.execute(text("SELECT id::text FROM agencies ORDER BY created_at ASC"))).scalars().all()
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id::text FROM agencies "
+                    "WHERE is_public_client_tenant = false ORDER BY created_at ASC"
+                )
+            )
+        ).scalars().all()
     return [str(aid) for aid in rows]
 
 
