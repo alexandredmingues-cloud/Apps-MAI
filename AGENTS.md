@@ -1,0 +1,42 @@
+# AGENTS.md — mémoire de travail MON-AGENT
+
+## Architecture
+
+- `monty-saas/frontend` : Next.js (App Router) + TypeScript. `npm run lint`, `npx tsc --noEmit`, `npm run build`.
+- `monty-saas/backend` : FastAPI + SQLAlchemy async + Alembic + PostgreSQL (RLS). Tests : `python -m unittest discover -s tests` (pytest fonctionne aussi).
+- `android/` : app Kotlin + Firebase, **indépendante** du SaaS web. Ne pas mélanger les deux périmètres.
+- Migrations Alembic : `monty-saas/backend/alembic/versions` (tête actuelle : `0039_neutral_lead_assign`).
+
+## Tests backend avec PostgreSQL réel
+
+Les tests d'intégration s'activent seulement si une base est joignable, et le nom doit finir par `_test` :
+
+```bash
+cd monty-saas/backend
+env ENVIRONMENT=development ENABLE_DEV_AUTH=true \
+  DATABASE_URL_SYNC="postgresql+psycopg://<user>:<pass>@127.0.0.1:5432/monty_test" \
+  MONTY_TEST_DATABASE_URL_SYNC="postgresql+psycopg://<user>:<pass>@127.0.0.1:5432/monty_test" \
+  python -m unittest discover -s tests
+```
+
+Pour la preuve RLS avec le rôle applicatif (comme la CI) :
+
+```bash
+env TEST_DATABASE_URL="postgresql+asyncpg://monty_app:<pass>@127.0.0.1:5432/monty_test" \
+  TEST_DATABASE_URL_SYNC="postgresql+psycopg://<superuser>:<pass>@127.0.0.1:5432/monty_test" \
+  python -m pytest tests/test_postgres_persistence_integration.py
+```
+
+Rôles attendus : `monty_app` (NOSUPERUSER, NOBYPASSRLS) pour l'exécution, un rôle privilégié pour les migrations.
+Bootstrap : `scripts/init_db_roles.sql`.
+
+## Pièges connus
+
+- `_cached_session_factory` est global : chaque `TestClient` crée sa propre boucle asyncio, donc appeler `cache_clear()` dans `setUp` de tout test qui utilise `TestClient` (sinon « Future attached to a different loop »).
+- Un test qui provisionne `monty_set_rls_context_secret()` doit restaurer la valeur précédente et `RLS_CONTEXT_SECRET` en `tearDownClass`, sinon les tests suivants échouent.
+- `RLS_CONTEXT_SECRET` doit être identique à la valeur stockée en base, sinon les lectures tenant renvoient zéro ligne (garde-fou au démarrage).
+
+## Conventions produit
+
+- Aucune donnée simulée présentée comme réelle : les composants de score sans donnée renvoient `null`, jamais une valeur inventée.
+- Toute estimation expose sa source, sa date et son niveau de confiance.
