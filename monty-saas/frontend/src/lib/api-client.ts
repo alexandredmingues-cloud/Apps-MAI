@@ -58,6 +58,7 @@ import type {
   NewsCategory,
   NewsSource,
   NotaryFeesResult,
+  ParcelContextResult,
   NotarySearchResponse,
   NotaryTransmissionRecord,
   NotaryTransmissionType,
@@ -519,6 +520,13 @@ export const montyApi = {
   geoReverse: (lat: number, lon: number, countryCode: CountryCode = "FR") =>
     requestJson<AddressSuggestion>(
       `/api/v1/marketplace/geo/reverse?lat=${lat}&lon=${lon}&country_code=${countryCode}`,
+      {},
+      false
+    ),
+
+  parcelContext: (lat: number, lon: number) =>
+    requestJson<ParcelContextResult>(
+      `/api/v1/geo/parcel-context?lat=${lat}&lon=${lon}`,
       {},
       false
     ),

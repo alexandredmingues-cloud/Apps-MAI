@@ -2,11 +2,11 @@
 
 import React from "react";
 import Link from "next/link";
-import { Briefcase, Building2, Calculator, Download, Globe2, Home, Newspaper, PlusCircle, ShieldCheck, UserCircle } from "lucide-react";
+import { Briefcase, Building2, Calculator, Download, Globe2, Home, LandPlot, Newspaper, PlusCircle, ShieldCheck, UserCircle } from "lucide-react";
 import { SUPPORTED_LOCALES, useMontyLocale, type UiLocaleCode } from "@/lib/i18n";
 
 interface PublicWebHeaderProps {
-  activePath: "site" | "annonces" | "publier" | "actualites" | "simulateurs" | "coproprietes" | "telecharger" | "mon-compte";
+  activePath: "site" | "annonces" | "publier" | "actualites" | "simulateurs" | "coproprietes" | "urbanisme" | "telecharger" | "mon-compte";
 }
 
 export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
@@ -73,6 +73,17 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
           >
             <Building2 className="w-3.5 h-3.5" />
             {t.navCopro}
+          </Link>
+          <Link
+            href="/urbanisme"
+            className={`px-2.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 ${
+              activePath === "urbanisme"
+                ? "bg-emeraldSurface text-goldChampagne border border-goldAntique/40"
+                : "text-ivoryWarm/85 hover:bg-emeraldMid"
+            }`}
+          >
+            <LandPlot className="w-3.5 h-3.5" />
+            Urbanisme
           </Link>
           <Link
             href="/actualites"
@@ -164,6 +175,9 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
         <Link href="/coproprietes" className={`px-3 py-1.5 rounded-lg ${activePath === "coproprietes" ? "bg-emeraldSurface text-goldChampagne" : "bg-emeraldMid/50"}`}>
           {t.navCopro}
         </Link>
+        <Link href="/urbanisme" className={`px-3 py-1.5 rounded-lg ${activePath === "urbanisme" ? "bg-emeraldSurface text-goldChampagne" : "bg-emeraldMid/50"}`}>
+          Urbanisme
+        </Link>
         <Link href="/actualites" className={`px-3 py-1.5 rounded-lg ${activePath === "actualites" ? "bg-emeraldSurface text-goldChampagne" : "bg-emeraldMid/50"}`}>
           {t.navNews}
         </Link>
@@ -199,6 +213,7 @@ export function PublicWebFooter() {
             <li><Link href="/annonces" className="hover:text-goldChampagne">{t.navListings}</Link></li>
             <li><Link href="/publier" className="hover:text-goldChampagne">{t.navPublish}</Link></li>
             <li><Link href="/coproprietes" className="hover:text-goldChampagne">{t.navCopro}</Link></li>
+            <li><Link href="/urbanisme" className="hover:text-goldChampagne">Cadastre &amp; urbanisme</Link></li>
             <li><Link href="/mon-compte" className="hover:text-goldChampagne">{t.navMySpace}</Link></li>
             <li><Link href="/actualites" className="hover:text-goldChampagne">{t.navNews}</Link></li>
             <li><Link href="/simulateurs" className="hover:text-goldChampagne">{t.navSimulators}</Link></li>

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
 from app.api.v1.billing_router import billing_router
+from app.api.v1.cadastre_router import cadastre_router
 from app.api.v1.crm_router import crm_router
 from app.api.v1.deps import (
     client_ip,
@@ -66,6 +67,7 @@ router.include_router(interconnect_router)
 router.include_router(monty_ai_router)
 router.include_router(mobile_releases_router)
 router.include_router(price_index_router)
+router.include_router(cadastre_router)
 
 _auth_service = AuthService()
 
