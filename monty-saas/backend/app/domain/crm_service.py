@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+import math
+from typing import Any
 import uuid
 
 from app.core.rbac import Permission, TenantContext
@@ -61,6 +63,7 @@ class CrmContact:
     pending_offer_days: int = 0
     last_visit_days_ago: int | None = None
     is_anonymized: bool = False
+    search_criteria: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,94 @@ class FollowUpTask:
     completed: bool = False
 
 
+
+def normalize_contact_search_criteria(role: ContactRole, criteria: dict[str, Any] | None) -> dict[str, Any]:
+    """Valide et normalise les critères immobiliers selon le type de contact."""
+    if criteria is None or criteria == {}:
+        return {}
+    if not isinstance(criteria, dict):
+        raise ValueError("Les critères immobiliers doivent être un objet JSON.")
+
+    def clean_number(key: str, *, integer: bool = True):
+        value = criteria.get(key)
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError(f"Le critère {key} doit être un nombre positif.")
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Le critère {key} doit être un nombre valide.") from None
+        if not math.isfinite(numeric):
+            raise ValueError(f"Le critère {key} doit être un nombre fini.")
+        if numeric < 0 or numeric > (30 if key.endswith("rooms") or key == "rooms" else 100000000):
+            raise ValueError(f"Le critère {key} est hors limites.")
+        if integer and not numeric.is_integer():
+            raise ValueError(f"Le critère {key} doit être un nombre entier.")
+        return int(numeric) if integer else numeric
+
+    def clean_text(key: str, limit: int = 100) -> str:
+        value = criteria.get(key, "")
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError(f"Le critère {key} doit être du texte.")
+        return InputSanitizer.sanitize_text(value, limit)
+
+    if role == ContactRole.BUYER:
+        allowed = {"sectors", "property_types", "min_rooms", "max_rooms", "min_surface_m2", "max_surface_m2", "min_budget_euro", "max_budget_euro"}
+        if set(criteria) - allowed:
+            raise ValueError("Certains critères ne sont pas autorisés pour un acquéreur.")
+        sectors = criteria.get("sectors", [])
+        property_types = criteria.get("property_types", [])
+        if not isinstance(sectors, list) or not isinstance(property_types, list):
+            raise ValueError("Les secteurs et types de biens doivent être des listes.")
+        if any(not isinstance(value, str) for value in sectors + property_types):
+            raise ValueError("Chaque secteur et type de bien doit être une chaîne de caractères.")
+        if len(sectors) > 20 or len(property_types) > 10:
+            raise ValueError("Trop de secteurs ou de types de biens.")
+        clean_sectors = list(dict.fromkeys(InputSanitizer.sanitize_text(str(v), 80) for v in sectors if str(v).strip()))
+        clean_types = list(dict.fromkeys(InputSanitizer.sanitize_text(str(v), 40).upper() for v in property_types if str(v).strip()))
+        valid_types = {"APPARTEMENT", "MAISON", "TERRAIN", "IMMEUBLE", "AUTRE"}
+        if any(value not in valid_types for value in clean_types):
+            raise ValueError("Un type de bien acquéreur est invalide.")
+        result = {
+            "sectors": clean_sectors,
+            "property_types": clean_types,
+            "min_rooms": clean_number("min_rooms"),
+            "max_rooms": clean_number("max_rooms"),
+            "min_surface_m2": clean_number("min_surface_m2", integer=False),
+            "max_surface_m2": clean_number("max_surface_m2", integer=False),
+            "min_budget_euro": clean_number("min_budget_euro"),
+            "max_budget_euro": clean_number("max_budget_euro"),
+        }
+        for low, high in (("min_rooms", "max_rooms"), ("min_surface_m2", "max_surface_m2"), ("min_budget_euro", "max_budget_euro")):
+            if result[low] is not None and result[high] is not None and result[low] > result[high]:
+                raise ValueError(f"{low} ne peut pas dépasser {high}.")
+        return {key: value for key, value in result.items() if value not in (None, [], "")}
+
+    if role == ContactRole.SELLER:
+        allowed = {"sector", "property_type", "rooms", "surface_m2", "asking_price_euro", "property_address"}
+        if set(criteria) - allowed:
+            raise ValueError("Certains critères ne sont pas autorisés pour un vendeur.")
+        seller_property_type = clean_text("property_type", 60).upper()
+        if seller_property_type and seller_property_type not in {"APPARTEMENT", "MAISON", "TERRAIN", "IMMEUBLE", "AUTRE"}:
+            raise ValueError("Le type de bien vendeur est invalide.")
+        result = {
+            "sector": clean_text("sector", 100),
+            "property_type": seller_property_type,
+            "rooms": clean_number("rooms"),
+            "surface_m2": clean_number("surface_m2", integer=False),
+            "asking_price_euro": clean_number("asking_price_euro"),
+            "property_address": clean_text("property_address", 240),
+        }
+        return {key: value for key, value in result.items() if value not in (None, "", [])}
+
+    if criteria:
+        raise ValueError("Les critères immobiliers détaillés sont réservés aux acquéreurs et vendeurs.")
+    return {}
+
+
 class CrmService:
     """Service CRM multi-agences avec isolation tenant, notes privées séparées, relances auto et RGPD."""
 
@@ -107,68 +198,6 @@ class CrmService:
         self._private_notes: dict[str, list[AdvisorPrivateNote]] = {}
         self._exchanges: dict[str, list[ContactExchange]] = {}
         self._tasks: dict[str, FollowUpTask] = {}
-        self._seed_demo_agency_contacts()
-
-    def _seed_demo_agency_contacts(self) -> None:
-        today = date.today()
-        seeds = [
-            CrmContact(
-                id="cnt-fr-1",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-director",
-                country_code=CountryCode.FR,
-                full_name="Camille Laurent",
-                email="camille.laurent@exemple.fr",
-                phone="06 42 18 90 11",
-                role=ContactRole.BUYER,
-                city="Lyon",
-                budget_euro=420000,
-                legal_basis=LEGAL_BASIS_PRECONTRACT,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_PRECONTRACT, today).isoformat(),
-                created_at=(today - timedelta(days=20)).isoformat(),
-                last_contact_at=(today - timedelta(days=4)).isoformat(),
-                last_visit_days_ago=4,
-            ),
-            CrmContact(
-                id="cnt-fr-2",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-agent",
-                country_code=CountryCode.FR,
-                full_name="Thomas Mercier",
-                email="thomas.mercier@exemple.fr",
-                phone="06 77 31 04 55",
-                role=ContactRole.SELLER,
-                city="Bordeaux",
-                budget_euro=540000,
-                legal_basis=LEGAL_BASIS_MANDATE,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_MANDATE, today).isoformat(),
-                created_at=(today - timedelta(days=35)).isoformat(),
-                last_contact_at=(today - timedelta(days=9)).isoformat(),
-                has_missing_docs=True,
-                pending_offer_days=8,
-            ),
-            CrmContact(
-                id="cnt-pt-1",
-                agency_id="agency-france-reseau",
-                assigned_user_id="usr-director",
-                country_code=CountryCode.PT,
-                full_name="Inês Ferreira",
-                email="ines.ferreira@exemplo.pt",
-                phone="+351 912 345 678",
-                role=ContactRole.BUYER,
-                city="Lisboa",
-                budget_euro=360000,
-                legal_basis=LEGAL_BASIS_CONSENT,
-                consent_granted=True,
-                retention_until=compute_retention_until(LEGAL_BASIS_CONSENT, today).isoformat(),
-                created_at=(today - timedelta(days=10)).isoformat(),
-                last_contact_at=(today - timedelta(days=2)).isoformat(),
-            ),
-        ]
-        for c in seeds:
-            self._contacts[c.id] = c
 
     def list_contacts(
         self,
@@ -210,8 +239,11 @@ class CrmService:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        search_criteria: dict[str, Any] | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
+        normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
+        normalized_budget = int(normalized_criteria.get("max_budget_euro", budget_euro) or 0) if role == ContactRole.BUYER else max(0, int(budget_euro))
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -233,15 +265,36 @@ class CrmService:
             phone=safe_phone,
             role=role,
             city=safe_city,
-            budget_euro=max(0, int(budget_euro)),
+            budget_euro=normalized_budget,
             legal_basis=safe_basis,
             consent_granted=consent_granted,
             retention_until=ret,
             created_at=today,
             last_contact_at=today,
+            search_criteria=normalized_criteria,
         )
         self._contacts[contact.id] = contact
         return contact
+
+    def update_contact_search_criteria(
+        self,
+        ctx: TenantContext,
+        *,
+        contact_id: str,
+        search_criteria: dict[str, Any],
+    ) -> CrmContact:
+        ctx.require_permission(Permission.CRM_WRITE)
+        contact = self._get_scoped_contact(ctx, contact_id)
+        if contact.is_anonymized:
+            raise ValueError("Impossible de modifier les critères d'un contact anonymisé.")
+        normalized = normalize_contact_search_criteria(contact.role, search_criteria)
+        updated = replace(
+            contact,
+            search_criteria=normalized,
+            budget_euro=int(normalized.get("max_budget_euro") or 0) if contact.role == ContactRole.BUYER else contact.budget_euro,
+        )
+        self._contacts[contact.id] = updated
+        return updated
 
     def _get_scoped_contact(self, ctx: TenantContext, contact_id: str) -> CrmContact:
         contact = self._contacts.get(contact_id)
@@ -409,6 +462,7 @@ class CrmService:
                 "budget_euro": contact.budget_euro,
                 "legal_basis": contact.legal_basis,
                 "retention_until": contact.retention_until,
+                "search_criteria": contact.search_criteria,
             },
             related_exchanges=exchanges,
             related_tasks=tasks,
@@ -427,6 +481,7 @@ class CrmService:
                     full_name="[Contact anonymisé RGPD]",
                     email="",
                     phone="",
+                    search_criteria={},
                     is_anonymized=True,
                 )
                 self._private_notes.pop(cid, None)

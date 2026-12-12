@@ -9,6 +9,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -298,6 +299,7 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
 
         base = load_settings()
         settings = replace(base, firebase_project_id="monty-prod-123")
+        now = int(time.time())
 
         def valid_transport(url: str, timeout: float):
             return 200, {
@@ -307,7 +309,8 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
                 "name": "Claire Particulier",
                 "aud": "monty-prod-123",
                 "iss": "https://securetoken.google.com/monty-prod-123",
-                "exp": "9999999999",
+                "iat": str(now - 30),
+                "exp": str(now + 3600),
             }
 
         claims = _verify_firebase_token_via_google("header.payload.sig", settings=settings, transport=valid_transport)
@@ -335,7 +338,13 @@ class AuthFirebaseExchangeAndBillingTests(unittest.TestCase):
             _verify_firebase_token_via_google(
                 "header.payload.sig",
                 settings=settings,
-                transport=lambda u, t: (200, {"sub": "u1", "aud": "other-project", "exp": "9999999999"}),
+                transport=lambda u, t: (200, {
+                    "sub": "u1",
+                    "aud": "other-project",
+                    "iss": "https://securetoken.google.com/monty-prod-123",
+                    "iat": str(now - 30),
+                    "exp": str(now + 3600),
+                }),
             )
 
 

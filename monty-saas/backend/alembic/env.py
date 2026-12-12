@@ -32,6 +32,41 @@ def run_migrations_offline() -> None:
 _MIGRATION_LOCK_KEY = 918273645
 
 
+def _ensure_alembic_version_column_width(connection) -> None:
+    """Alembic creates `alembic_version.version_num` as VARCHAR(32) by default.
+
+    Several revision identifiers in this project are longer than 32 characters
+    (e.g. `0008_portfolio_pipeline_and_public_leads`), so a fresh
+    `alembic upgrade head` fails with `StringDataRightTruncation` and the schema
+    silently stays stuck on the previous revision. Widen the column up front for
+    both fresh and already-initialised databases.
+    """
+    existing_table = connection.execute(text("SELECT to_regclass('public.alembic_version')")).scalar()
+    if existing_table is None:
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS alembic_version ("
+                "version_num VARCHAR(255) NOT NULL, "
+                "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+            )
+        )
+        connection.commit()
+        return
+
+    current_width = connection.execute(
+        text(
+            "SELECT character_maximum_length FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'alembic_version' "
+            "AND column_name = 'version_num'"
+        )
+    ).scalar()
+    if current_width is not None and current_width < 255:
+        connection.execute(text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(255)"))
+    # Termine la transaction de lecture/DDL : Alembic doit démarrer sur une connexion propre,
+    # sinon ses migrations s'exécutent dans une transaction externe et sont annulées.
+    connection.commit()
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
@@ -43,6 +78,7 @@ def run_migrations_online() -> None:
         lock_connection.commit()
         try:
             with connectable.connect() as connection:
+                _ensure_alembic_version_column_width(connection)
                 context.configure(connection=connection, target_metadata=None)
                 with context.begin_transaction():
                     context.run_migrations()

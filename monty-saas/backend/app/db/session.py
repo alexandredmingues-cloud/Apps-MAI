@@ -1,24 +1,45 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from functools import lru_cache
 import hashlib
 from typing import AsyncIterator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from app.core.config import load_settings
+from app.core.config import Settings, load_settings
 from app.core.rbac import TenantContext
 from app.core.security import create_access_token
 
 
 def normalize_async_pg_url(raw_url: str) -> str:
-    if raw_url.startswith("postgres://"):
-        return raw_url.replace("postgres://", "postgresql+asyncpg://", 1)
-    if raw_url.startswith("postgresql://"):
-        return raw_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    return raw_url
+    """Normalise une URL PostgreSQL/Supabase pour le driver asyncpg.
+
+    - `postgres://` / `postgresql://` -> `postgresql+asyncpg://`
+    - `sslmode=` (Supabase) -> `ssl=` (asyncpg n'accepte pas `sslmode` en kwarg)
+    - pooler Supabase (port 6543) -> désactive le cache de requêtes préparées (mode transaction)
+    """
+    url = (raw_url or "").strip()
+    if not url:
+        return ""
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+    if not url.startswith("postgresql+asyncpg://"):
+        return url
+
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    sslmode = query.pop("sslmode", None)
+    if sslmode and "ssl" not in query:
+        query["ssl"] = sslmode
+    if "pooler.supabase.com" in (parts.hostname or "") and "prepared_statement_cache_size" not in query:
+        query["prepared_statement_cache_size"] = "0"
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 def build_engine(database_url: str | None = None) -> AsyncEngine | None:
@@ -75,6 +96,42 @@ async def set_rls_context(
         text("SELECT set_config('app.rls_context_token', :token, true)"),
         {"token": token},
     )
+
+
+def require_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
+    """Exige une base configurée. Utilisé pour interdire tout repli mémoire en production."""
+    factory = get_session_factory(settings.database_url)
+    if factory is None:
+        raise RuntimeError(
+            "DATABASE_URL PostgreSQL est obligatoire en production : le repli mémoire est interdit."
+        )
+    return factory
+
+
+async def verify_database_connectivity(settings: Settings, timeout_seconds: float | None = None) -> None:
+    """Vérifie réellement que PostgreSQL répond avant d'accepter du trafic en production."""
+    url = normalize_async_pg_url(settings.database_url)
+    if not url:
+        raise RuntimeError("DATABASE_URL absent : impossible de démarrer la production sans PostgreSQL.")
+    timeout = (
+        timeout_seconds
+        if timeout_seconds is not None
+        else settings.database_startup_check_timeout_seconds
+    )
+    engine = create_async_engine(url, pool_pre_ping=True)
+
+    async def _ping() -> None:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.wait_for(_ping(), timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - message d'exploitation volontairement synthétique
+        raise RuntimeError(
+            f"PostgreSQL injoignable au démarrage (timeout {timeout}s, erreur: {type(exc).__name__})."
+        ) from exc
+    finally:
+        await engine.dispose()
 
 
 @asynccontextmanager

@@ -7,7 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.crm_router import _crm, _leads_service
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, get_settings, require_permission
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_optional_tenant,
+    get_settings,
+    require_permission,
+    use_postgres_tenant_store,
+)
 from app.api.v1.legal_agents_router import _agents_service
 from app.api.v1.marketplace_router import _market
 from app.api.v1.portfolio_router import _portfolio_service
@@ -15,8 +22,10 @@ from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
 from app.core.storage import ObjectStorageAdapter
 from app.db.postgres_interconnections_repository import PostgresInterconnectionsRepository
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.interconnections_service import interconnections_service
+
+PUBLIC_AGENCY_ID = "agency-france-reseau"
 
 interconnect_router = APIRouter(tags=["Interconnexions, Portail Particulier & Gouvernance"])
 
@@ -436,12 +445,18 @@ async def update_agency_feature_flags(
 async def get_active_module_flags(
     agency_id: str = Query(default="agency-france-reseau", max_length=128),
     sf=Depends(get_db_session_factory),
+    tenant: TenantContext | None = Depends(get_optional_tenant),
 ) -> dict[str, Any]:
-    if sf is not None and is_valid_uuid(agency_id):
-        flags = await PostgresV3OrchestratorRepository(sf).list_module_flags(agency_id)
+    # `agency_id` reste accepté pour compatibilité, mais un appelant authentifié ne peut
+    # lire que ses propres drapeaux ; l'accès anonyme est limité à l'agence publique.
+    if tenant is None:
+        flags = interconnections_service.list_module_flags(PUBLIC_AGENCY_ID)
+        return {"agency_id": PUBLIC_AGENCY_ID, "modules": [f.__dict__ for f in flags]}
+    if use_postgres_tenant_store(sf, tenant.agency_id):
+        flags = await PostgresV3OrchestratorRepository(sf).list_module_flags(tenant.agency_id)
     else:
-        flags = interconnections_service.list_module_flags(agency_id)
-    return {"agency_id": agency_id, "modules": [f.__dict__ for f in flags]}
+        flags = interconnections_service.list_module_flags(tenant.agency_id)
+    return {"agency_id": tenant.agency_id, "modules": [f.__dict__ for f in flags]}
 
 
 @interconnect_router.get("/admin/module-flags")
@@ -449,7 +464,7 @@ async def admin_list_module_flags(
     ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         flags = await PostgresV3OrchestratorRepository(sf).list_module_flags(ctx.agency_id, ctx)
     else:
         flags = interconnections_service.list_module_flags(ctx.agency_id)
@@ -469,7 +484,7 @@ async def admin_update_module_flag(
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
     try:
-        if sf is not None and is_valid_uuid(ctx.agency_id):
+        if use_postgres_tenant_store(sf, ctx.agency_id):
             updated = await PostgresV3OrchestratorRepository(sf).upsert_module_flag(
                 ctx,
                 module_key=module_key,
@@ -495,7 +510,7 @@ async def admin_restore_module_flags(
     ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
-    if sf is not None and is_valid_uuid(ctx.agency_id):
+    if use_postgres_tenant_store(sf, ctx.agency_id):
         flags = await PostgresV3OrchestratorRepository(sf).restore_default_module_flags(ctx)
     else:
         flags = interconnections_service.restore_default_module_flags(ctx)

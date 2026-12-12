@@ -36,6 +36,7 @@ from app.domain.crm_service import (
     ExchangeChannel,
     FollowUpPriority,
     FollowUpTask,
+    normalize_contact_search_criteria,
 )
 _SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -47,8 +48,11 @@ from app.domain.marketplace_service import (
     _resolve_city_geo,
 )
 from app.domain.real_estate_engines import (
+    BuyerMatchInput,
+    PropertyMatchInput,
     SearchPerimeterMode,
     TransportMode,
+    compute_compatibility,
     estimate_sale_timeline,
     evaluate_property_access,
 )
@@ -535,6 +539,7 @@ class PostgresCrmRepository:
             pending_offer_days=int(row["pending_offer_days"] or 0),
             last_visit_days_ago=row["last_visit_days_ago"],
             is_anonymized=bool(row["is_anonymized"]),
+            search_criteria=dict(row["search_criteria"] or {}),
         )
 
     async def list_contacts(
@@ -546,8 +551,10 @@ class PostgresCrmRepository:
         query: str = "",
     ) -> list[CrmContact]:
         ctx.require_permission(Permission.CRM_READ)
-        clauses = ["archived = false"]
-        params: dict[str, object] = {}
+        # Filtre tenant explicite : ne jamais dépendre uniquement de la RLS
+        # (un rôle PostgreSQL superuser/BYPASSRLS la contourne).
+        clauses = ["archived = false", "agency_id = CAST(:tenant_agency_id AS uuid)"]
+        params: dict[str, object] = {"tenant_agency_id": ctx.agency_id}
         if role is not None:
             clauses.append("contact_type = :role")
             params["role"] = role.value
@@ -563,7 +570,7 @@ class PostgresCrmRepository:
             SELECT id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                    contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                    rgpd_retention_until, created_at, last_contacted_at,
-                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                   has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
             FROM crm_contacts
             WHERE {' AND '.join(clauses)}
             ORDER BY COALESCE(last_contacted_at, created_at) DESC
@@ -586,8 +593,11 @@ class PostgresCrmRepository:
         legal_basis: str = LEGAL_BASIS_CONSENT,
         consent_granted: bool = True,
         retention_until: str | None = None,
+        search_criteria: dict | None = None,
     ) -> CrmContact:
         ctx.require_permission(Permission.CRM_WRITE)
+        normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
+        normalized_budget = int(normalized_criteria.get("max_budget_euro", budget_euro) or 0) if role == ContactRole.BUYER else max(0, int(budget_euro))
         pack = get_country_pack(country_code)
         safe_name = InputSanitizer.sanitize_text(full_name, 140)
         if not safe_name:
@@ -607,17 +617,17 @@ class PostgresCrmRepository:
                           agency_id, created_by_user_id, assigned_to_user_id, country_code,
                           full_name, email, phone, phone_normalized_last9, contact_type,
                           sector, budget_max, rgpd_consent_granted, rgpd_consent_date,
-                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at
+                          rgpd_legal_basis, rgpd_retention_until, last_contacted_at, search_criteria
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), CAST(:uid AS uuid), :country_code,
                           :full_name, :email, :phone, :phone_last9, :contact_type,
                           :sector, :budget_max, :consent, CURRENT_DATE,
-                          :legal_basis, :ret_until, now()
+                          :legal_basis, :ret_until, now(), CAST(:search_criteria AS jsonb)
                         )
                         RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                                   contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                                   rgpd_retention_until, created_at, last_contacted_at,
-                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
                         """
                     ),
                     {
@@ -630,10 +640,12 @@ class PostgresCrmRepository:
                         "phone_last9": _normalize_phone_last9(safe_phone),
                         "contact_type": role.value,
                         "sector": safe_city,
-                        "budget_max": max(0, int(budget_euro)),
+                        "budget_max": normalized_budget,
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
+                        "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_max": int(normalized_criteria.get("max_budget_euro") or 0) if role == ContactRole.BUYER else None,
                     },
                 )
             ).mappings().one()
@@ -649,26 +661,52 @@ class PostgresCrmRepository:
             )
             contact = self._row_to_contact(row)
             if contact.role == ContactRole.BUYER and contact.budget_euro > 0:
-                prop_rows = (
-                    await session.execute(
-                        text(
-                            """
-                            SELECT id::text, title, sector, price_euro
-                            FROM properties
-                            WHERE price_euro <= :max_p
-                            ORDER BY created_at DESC
-                            LIMIT 40
-                            """
-                        ),
-                        {"max_p": int(contact.budget_euro * 1.12)},
-                    )
-                ).mappings().all()
+                prop_rows = []
+                criteria = contact.search_criteria
+                budget_max = int(criteria.get("max_budget_euro") or contact.budget_euro)
+                if criteria and budget_max > 0:
+                    prop_rows = (
+                        await session.execute(
+                            text(
+                                """
+                                SELECT id::text, title, sector, price_euro, property_type,
+                                       surface_m2, bedrooms, rooms, dpe
+                                FROM properties
+                                WHERE agency_id = CAST(:tenant_agency_id AS uuid)
+                                ORDER BY created_at DESC
+                                LIMIT 100
+                                """
+                            ),
+                            {"tenant_agency_id": ctx.agency_id},
+                        )
+                    ).mappings().all()
                 matched_titles: list[str] = []
-                buyer_city = contact.city.lower()
                 for pr in prop_rows:
-                    p_sector = str(pr.get("sector") or "").lower()
-                    if not buyer_city or buyer_city in p_sector or p_sector in buyer_city:
-                        matched_titles.append(str(pr["title"]))
+                    match = compute_compatibility(
+                        PropertyMatchInput(
+                            price=int(pr["price_euro"]),
+                            estimated_works=0,
+                            sector=str(pr["sector"] or ""),
+                            property_type=str(pr["property_type"] or ""),
+                            surface=int(pr["surface_m2"] or 0),
+                            bedrooms=int(pr["bedrooms"] or 0),
+                            rooms=int(pr["rooms"] or 1),
+                            dpe=str(pr["dpe"] or "C"),
+                        ),
+                        BuyerMatchInput(
+                            budget_max=budget_max,
+                            sectors=criteria.get("sectors") or ([contact.city] if contact.city else []),
+                            property_type=(criteria.get("property_types") or [""])[0],
+                            min_surface=float(criteria.get("min_surface_m2") or 0),
+                            min_rooms=int(criteria.get("min_rooms") or 0),
+                            essential_criteria=[],
+                            max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
+                            max_rooms=criteria.get("max_rooms"),
+                            property_types=criteria.get("property_types"),
+                        ),
+                    )
+                    if match.score >= 65:
+                        matched_titles.append(f"{pr['title']} ({match.score}%)")
                 if matched_titles:
                     await session.execute(
                         text(
@@ -692,14 +730,96 @@ class PostgresCrmRepository:
                     )
             return contact
 
+    async def update_contact_search_criteria(
+        self,
+        ctx: TenantContext,
+        *,
+        contact_id: str,
+        search_criteria: dict,
+    ) -> CrmContact:
+        ctx.require_permission(Permission.CRM_WRITE)
+        async with tenant_db_session(self._sf, ctx) as session:
+            existing = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT contact_type
+                        FROM crm_contacts
+                        WHERE id = CAST(:contact_id AS uuid)
+                          AND agency_id = CAST(:tenant_agency_id AS uuid)
+                          AND archived = false
+                          AND is_anonymized = false
+                        FOR UPDATE
+                        """
+                    ),
+                    {"contact_id": contact_id, "tenant_agency_id": ctx.agency_id},
+                )
+            ).mappings().first()
+            if existing is None:
+                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+            raw_role = str(existing["contact_type"])
+            legacy_roles = {"Acquéreur": ContactRole.BUYER, "Vendeur": ContactRole.SELLER, "Partenaire": ContactRole.PARTNER}
+            try:
+                role = ContactRole(raw_role)
+            except ValueError:
+                role = legacy_roles.get(raw_role)
+                if role is None:
+                    raise ValueError("Type de contact inconnu : impossible de valider ses critères.")
+            normalized_criteria = normalize_contact_search_criteria(role, search_criteria)
+            row = (
+                await session.execute(
+                    text(
+                        """
+                        UPDATE crm_contacts
+                        SET search_criteria = CAST(:search_criteria AS jsonb),
+                            budget_max = COALESCE(:budget_max, budget_max)
+                        WHERE id = CAST(:contact_id AS uuid)
+                          AND agency_id = CAST(:tenant_agency_id AS uuid)
+                          AND archived = false
+                          AND is_anonymized = false
+                        RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
+                                  contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
+                                  rgpd_retention_until, created_at, last_contacted_at,
+                                  has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
+                        """
+                    ),
+                    {
+                        "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_max": (
+                            int(normalized_criteria.get("max_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else None
+                        ),
+                        "contact_id": contact_id,
+                        "tenant_agency_id": ctx.agency_id,
+                    },
+                )
+            ).mappings().first()
+            if row is None:
+                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+            await write_audit_log(
+                session,
+                agency_id=ctx.agency_id,
+                actor_user_id=ctx.user_id,
+                actor_role=ctx.role.value,
+                action_type="CRM_CONTACT_SEARCH_CRITERIA_UPDATED",
+                target_type="CRM_CONTACT",
+                target_id=str(row["id"]),
+                detail="Modification des critères immobiliers du contact",
+            )
+            return self._row_to_contact(row)
+
     async def list_private_notes(self, ctx: TenantContext, *, contact_id: str) -> list[AdvisorPrivateNote]:
         ctx.require_permission(Permission.PRIVATE_NOTES_READ)
         async with tenant_db_session(self._sf, ctx) as session:
             # Vérifie que le contact existe dans le tenant courant (RLS bloque les autres agences)
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -738,8 +858,11 @@ class PostgresCrmRepository:
         async with tenant_db_session(self._sf, ctx) as session:
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id::text FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id::text FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -785,8 +908,11 @@ class PostgresCrmRepository:
         async with tenant_db_session(self._sf, ctx) as session:
             c_row = (
                 await session.execute(
-                    text("SELECT id, agency_id::text FROM crm_contacts WHERE id = CAST(:cid AS uuid)"),
-                    {"cid": contact_id},
+                    text(
+                        "SELECT id, agency_id::text FROM crm_contacts "
+                        "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                    ),
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -976,12 +1102,12 @@ class PostgresCrmRepository:
                         SELECT id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
                                contact_type, sector, budget_max, rgpd_legal_basis, rgpd_consent_granted,
                                rgpd_retention_until, created_at, last_contacted_at,
-                               has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized
+                               has_missing_docs, pending_offer_days, last_visit_days_ago, is_anonymized, search_criteria
                         FROM crm_contacts
-                        WHERE id = CAST(:cid AS uuid)
+                        WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if c_row is None:
@@ -1037,6 +1163,7 @@ class PostgresCrmRepository:
                     "budget_euro": contact.budget_euro,
                     "legal_basis": contact.legal_basis,
                     "retention_until": contact.retention_until,
+                    "search_criteria": contact.search_criteria,
                 },
                 related_exchanges=[dict(e) for e in exchanges],
                 related_tasks=[dict(t) for t in tasks],
@@ -1058,6 +1185,7 @@ class PostgresCrmRepository:
                             phone = '',
                             phone_normalized_last9 = '',
                             postal_address = '',
+                            search_criteria = '{}'::jsonb,
                             is_anonymized = true,
                             updated_at = now()
                         WHERE is_anonymized = false
@@ -1075,9 +1203,10 @@ class PostgresCrmRepository:
                         """
                         DELETE FROM advisor_private_notes
                         WHERE entity_type = 'CRM_CONTACT' AND entity_id::text = ANY(:ids)
+                          AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"ids": list(purged_ids)},
+                    {"ids": list(purged_ids), "aid": ctx.agency_id},
                 )
                 await write_audit_log(
                     session,
@@ -1358,9 +1487,11 @@ class PostgresMarketplaceRepository:
                                latitude, longitude, mandate_type, moderation_note, created_at
                         FROM properties
                         WHERE publication_status = 'A_VERIFIER'
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         """
-                    )
+                    ),
+                    {"aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [self._row_to_listing(r) for r in rows]

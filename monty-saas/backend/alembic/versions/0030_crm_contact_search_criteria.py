@@ -1,0 +1,17 @@
+"""Persist role-specific buyer and seller property criteria on CRM contacts."""
+from pathlib import Path
+
+from alembic import op
+
+revision = "0030_crm_contact_search_criteria"
+down_revision = "0029_dvf_geospatial_cache"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.execute(Path(__file__).with_suffix(".sql").read_text(encoding="utf-8"))
+
+
+def downgrade() -> None:
+    op.execute("ALTER TABLE crm_contacts DROP COLUMN IF EXISTS search_criteria;")

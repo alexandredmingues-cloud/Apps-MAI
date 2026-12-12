@@ -18,6 +18,16 @@ local.properties
 debug.keystore
 *-debug.log
 app/google-services.json
+**/google-services.json
+# Android signing material — never commit (debug/test/release keys)
+*.jks
+*.keystore
+*.p12
+*.pfx
+my-upload-key.jks
+test-keystore.jks
+# Local CI artifacts
+artifacts/
 **/.env
 monty-saas/backend/.env
 monty-saas/frontend/.env*
@@ -25,4 +35,6 @@ monty-saas/frontend/.next/
 monty-saas/frontend/node_modules/
 __pycache__/
 *.py[cod]
+.venv/
+venv/
 

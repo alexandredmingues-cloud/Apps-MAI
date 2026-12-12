@@ -59,13 +59,14 @@ class _FakePortfolioDbSession:
             "price_euro": 490000,
             "surface_m2": 75,
             "bedrooms": 2,
+            "rooms": 3,
             "dpe": "B",
             "mandate_type": "EXCLUSIF",
             "docs_ratio": 0.85,
             "created_at": "2026-11-25T10:00:00Z",
         }
         self.buyers: list[dict] = [
-            {"full_name": "Camille Laurent", "sector": "Lyon", "budget_max": 420000}
+            {"full_name": "Camille Laurent", "sector": "Lyon", "budget_max": 420000, "search_criteria": {"sectors": ["Lyon"], "property_types": ["APPARTEMENT"], "min_rooms": 2, "min_surface_m2": 70, "max_budget_euro": 420000}}
         ]
 
     async def execute(self, stmt, params=None):
@@ -247,6 +248,22 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
         portfolio = PortfolioAndLeadsService(crm, inter)
         director = TenantContext(user_id="usr-dir", agency_id="agency-france-reseau", role=MontyRole.DIRECTOR)
 
+        crm.create_contact(
+            director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=420000,
+            search_criteria={
+                "sectors": ["Lyon"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 2,
+                "min_surface_m2": 70,
+                "max_budget_euro": 420000,
+            },
+        )
         prop = portfolio.create_property(
             director,
             title="T3 Caluire Bord de Saône",
@@ -255,6 +272,7 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
             price=560000,
             surface=76,
             bedrooms=2,
+            rooms=3,
             dpe="B",
         )
         # Baisse de prix rendant le bien compatible avec Camille Laurent (420k€ à Lyon)
@@ -312,6 +330,23 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
             country_code=CountryCode.FR,
             city="Lyon",
             budget_euro=430000,
+            search_criteria={
+                "sectors": ["Lyon"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 2,
+                "min_surface_m2": 65,
+                "max_budget_euro": 430000,
+            },
+        )
+        portfolio.create_property(
+            director,
+            title="T3 Lumineux Terrasse Part-Dieu",
+            sector="Lyon 3e Part-Dieu",
+            property_type="Appartement",
+            price=418000,
+            surface=78,
+            bedrooms=2,
+            dpe="B",
         )
         matched_props = []
         for p in portfolio.list_properties(director):
@@ -323,14 +358,15 @@ class AutoMatchingCompletenessTests(unittest.TestCase):
                     property_type=p.property_type,
                     surface=p.surface,
                     bedrooms=p.bedrooms,
+                    rooms=p.rooms,
                     dpe=p.dpe,
                 ),
                 BuyerMatchInput(
-                    budget_max=buyer.budget_euro,
-                    sectors=[buyer.city] if buyer.city else [p.sector],
-                    property_type=p.property_type,
-                    min_surface=max(10, p.surface - 15),
-                    min_rooms=max(1, p.bedrooms),
+                    budget_max=buyer.search_criteria["max_budget_euro"],
+                    sectors=buyer.search_criteria["sectors"],
+                    property_type=buyer.search_criteria["property_types"][0],
+                    min_surface=buyer.search_criteria["min_surface_m2"],
+                    min_rooms=buyer.search_criteria["min_rooms"],
                     essential_criteria=[],
                 ),
             )

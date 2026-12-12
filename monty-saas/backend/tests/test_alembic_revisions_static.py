@@ -456,6 +456,57 @@ class MigrationParentResolutionTests(unittest.TestCase):
         self.assertEqual(self.module.down_revision, "0012_v3_seller_orders", "cette branche ne contient pas 0013/0014")
 
 
+class SignedRlsResidualPolicyMigrationTests(unittest.TestCase):
+    """0031 remplace toutes les policies tenant restantes fondées sur un GUC brut."""
+
+    POLICIES = (
+        ("agent_execution_logs", "tenant_isolation_agent_logs"),
+        ("scout_proposals", "tenant_isolation_scout_proposals"),
+        ("pre_etat_date_dossiers", "tenant_isolation_pre_etat"),
+        ("authorized_listing_feeds", "tenant_isolation_authorized_feeds"),
+        ("authorized_feed_items", "tenant_isolation_authorized_feed_items"),
+        ("monty_ai_memories", "monty_ai_memories_tenant_rls"),
+        ("monty_ai_conversations", "monty_ai_conversations_tenant_rls"),
+        ("monty_ai_pending_actions", "monty_ai_pending_actions_tenant_rls"),
+        ("monty_ai_audit_events", "monty_ai_audit_events_tenant_rls"),
+        ("agency_module_flags", "agency_module_flags_tenant_rls"),
+        ("lead_keyword_rules", "lead_keyword_rules_tenant_rls"),
+        ("monty_price_index_configs", "monty_price_index_configs_tenant_rls"),
+        ("monty_price_index_history", "monty_price_index_history_tenant_rls"),
+    )
+
+    def setUp(self) -> None:
+        self.module = _load_module(VERSIONS_DIR / "0031_signed_rls_policy_residuals.py")
+        self.sql = (VERSIONS_DIR / "0031_signed_rls_policy_residuals.sql").read_text(encoding="utf-8")
+
+    def test_revision_chains_after_crm_search_criteria(self) -> None:
+        self.assertEqual(self.module.revision, "0031_signed_rls_policy_residuals")
+        self.assertEqual(self.module.down_revision, "0030_crm_contact_search_criteria")
+        self.assertLessEqual(len(self.module.revision), ALEMBIC_VERSION_NUM_LEN)
+
+    def test_all_residual_tenant_policies_use_signed_context_and_force_rls(self) -> None:
+        for table, policy in self.POLICIES:
+            with self.subTest(table=table):
+                self.assertIn(f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY;", self.sql)
+                self.assertIn(f"ALTER TABLE public.{table} FORCE ROW LEVEL SECURITY;", self.sql)
+                self.assertIn(f"DROP POLICY IF EXISTS {policy} ON public.{table};", self.sql)
+                marker = f"CREATE POLICY {policy} ON public.{table}"
+                self.assertIn(marker, self.sql)
+                body = self.sql.split(marker, 1)[1].split(";", 1)[0]
+                self.assertIn("USING (agency_id = public.monty_current_agency_id())", body)
+                self.assertIn("WITH CHECK (agency_id = public.monty_current_agency_id())", body)
+                self.assertNotIn("current_setting", body)
+
+    def test_migration_contains_no_raw_tenant_guc_policy(self) -> None:
+        self.assertNotIn("current_setting(", self.sql)
+
+    def test_downgrade_refuses_to_restore_unsigned_tenant_gucs(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
+        self.assertIn("unsigned tenant GUC policies", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
 

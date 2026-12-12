@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -52,9 +53,12 @@ export function ApkDownloadExperience() {
       <section className="rounded-3xl bg-gradient-to-br from-emeraldDeep via-emeraldMid to-emeraldDeep text-ivoryWarm p-6 sm:p-10 border border-goldAntique/40 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         <div className="lg:col-span-7 space-y-5">
           <div className="flex items-center gap-3">
-            <img
+            <Image
               src="/icon-monty.svg"
               alt="Logo Monty Immobilier"
+              width={56}
+              height={56}
+              priority
               className="h-14 w-14 rounded-2xl border border-goldAntique/60 shadow-lg"
             />
             <div>

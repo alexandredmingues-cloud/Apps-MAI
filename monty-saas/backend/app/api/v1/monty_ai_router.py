@@ -6,17 +6,23 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_current_tenant, get_db_session_factory, get_settings, require_permission
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_settings,
+    require_permission,
+    use_postgres_tenant_store,
+)
 from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
-from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository, is_valid_uuid
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.monty_ai_core import MontyAITaskType, monty_ai_core
 
 monty_ai_router = APIRouter(prefix="/monty-ai", tags=["Phase 27 — Monty AI Core"])
 
 
 def _use_pg(sf: Any, ctx: TenantContext) -> bool:
-    return sf is not None and is_valid_uuid(ctx.agency_id)
+    return use_postgres_tenant_store(sf, ctx.agency_id)
 
 
 class MontyAIChatRequest(BaseModel):

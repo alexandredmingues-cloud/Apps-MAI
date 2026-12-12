@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Globe2, Link2, RefreshCw, ShieldCheck } from "lucide-react";
 import { montyApi } from "@/lib/api-client";
 import type {
@@ -44,13 +44,13 @@ export function PartnerFeedsPanel({ onSynced }: { onSynced?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  async function refreshFeeds() {
+  const refreshFeeds = useCallback(async () => {
     setErrorMsg(null);
     try {
       const res = await montyApi.listAuthorizedFeeds();
       setFeeds(res.feeds);
-      if (res.feeds.length > 0 && !selectedFeedId) {
-        setSelectedFeedId(res.feeds[0].id);
+      if (res.feeds.length > 0) {
+        setSelectedFeedId((current) => current || res.feeds[0].id);
       }
     } catch (err) {
       setErrorMsg(
@@ -59,11 +59,11 @@ export function PartnerFeedsPanel({ onSynced }: { onSynced?: () => void }) {
           : "Connectez une session Pro pour gérer les flux partenaires autorisés."
       );
     }
-  }
+  }, []);
 
   useEffect(() => {
     refreshFeeds();
-  }, []);
+  }, [refreshFeeds]);
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();

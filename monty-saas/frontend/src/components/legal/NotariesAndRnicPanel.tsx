@@ -929,8 +929,14 @@ export function NotariesAndRnicPanel({
           </form>
 
           {rnicResponseStatus && (
-            <p className="text-[11px] text-slateMuted">
-              Source : RNIC ANAH / data.gouv.fr ({rnicResponseStatus}) — {rnicRecords.length} résultat(s).
+            <p
+              className={`text-[11px] ${
+                rnicResponseStatus === "live" ? "text-slateMuted" : "text-amber-900"
+              }`}
+            >
+              {rnicResponseStatus === "live"
+                ? `Source : RNIC ANAH / data.gouv.fr — ${rnicRecords.length} résultat(s).`
+                : `Registre RNIC indisponible (${rnicResponseStatus}) : aucun résultat affiché et aucune donnée de démonstration substituée. Réessayez plus tard.`}
             </p>
           )}
 

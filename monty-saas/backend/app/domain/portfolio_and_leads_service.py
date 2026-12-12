@@ -52,6 +52,7 @@ class PortfolioProperty:
     mandate: str
     docs_ratio: float
     created_at: str
+    rooms: int = 1
 
 
 @dataclass
@@ -201,72 +202,7 @@ class PortfolioAndLeadsService:
         self._visits: dict[str, PortfolioVisit] = {}
         self._transactions: dict[str, PortfolioTransaction] = {}
         self._leads: dict[str, PublicInboundLead] = {}
-        self._lead_keywords: list[LeadKeywordRule] = [
-            LeadKeywordRule("kw-1", "agency-france-reseau", "VENDEURS", "estimation", "France", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-2", "agency-france-reseau", "ACQUEREURS", "terrasse", "Lyon / Montpellier", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-3", "agency-france-reseau", "INVESTISSEURS", "rendement", "France / Portugal", "2026-11-25T09:00:00+00:00"),
-            LeadKeywordRule("kw-4", "agency-france-reseau", "BAILLEURS", "gestion locative", "France", "2026-11-25T09:00:00+00:00"),
-        ]
-        self._seed_demo_agency()
-
-    def _seed_demo_agency(self) -> None:
-        aid = "agency-france-reseau"
-        p1 = PortfolioProperty(
-            id="prop-lyon-t3",
-            agency_id=aid,
-            title="T3 Lumineux Terrasse Part-Dieu",
-            sector="Lyon 3e Part-Dieu",
-            property_type="Appartement",
-            price=418000,
-            surface=78,
-            bedrooms=2,
-            dpe="B",
-            mandate="EXCLUSIF",
-            docs_ratio=0.85,
-            created_at="2026-11-20T10:00:00+00:00",
-        )
-        p2 = PortfolioProperty(
-            id="prop-montpellier-maison",
-            agency_id=aid,
-            title="Maison Contemporaine Jardin Beaux-Arts",
-            sector="Montpellier Beaux-Arts",
-            property_type="Maison",
-            price=595000,
-            surface=132,
-            bedrooms=4,
-            dpe="C",
-            mandate="EXCLUSIF",
-            docs_ratio=0.72,
-            created_at="2026-11-21T10:00:00+00:00",
-        )
-        self._properties[p1.id] = p1
-        self._properties[p2.id] = p2
-
-        v1 = PortfolioVisit(
-            id="vis-1",
-            agency_id=aid,
-            property_id=p1.id,
-            property_title=p1.title,
-            buyer_name="Camille Laurent",
-            date_label="Jeudi 17h30",
-            status=VisitStatus.PLANIFIEE,
-            feedback="Financement HCSF vérifié à 31,4 %.",
-            created_at="2026-11-22T14:00:00+00:00",
-        )
-        self._visits[v1.id] = v1
-
-        t1 = PortfolioTransaction(
-            id="tx-1",
-            agency_id=aid,
-            property_id=p2.id,
-            property_title=p2.title,
-            buyer_name="Marc & Claire V.",
-            offer_euro=582000,
-            stage=TransactionStage.COMPROMIS,
-            notary_target_date="2026-12-20",
-            created_at="2026-11-22T16:00:00+00:00",
-        )
-        self._transactions[t1.id] = t1
+        self._lead_keywords: list[LeadKeywordRule] = []
 
     # --- PORTEFEUILLE BIENS ---
     def list_properties(self, ctx: TenantContext) -> list[PortfolioProperty]:
@@ -295,7 +231,10 @@ class PortfolioAndLeadsService:
             )
 
             for c in self._crm.list_contacts(ctx, role=ContactRole.BUYER):
-                if c.budget_euro <= 0:
+                if not c.search_criteria:
+                    continue
+                buyer_budget = int(c.search_criteria.get("max_budget_euro") or c.budget_euro)
+                if buyer_budget <= 0:
                     continue
                 score_res = compute_compatibility(
                     PropertyMatchInput(
@@ -305,15 +244,19 @@ class PortfolioAndLeadsService:
                         property_type=prop.property_type,
                         surface=prop.surface,
                         bedrooms=prop.bedrooms,
+                        rooms=prop.rooms,
                         dpe=prop.dpe,
                     ),
                     BuyerMatchInput(
-                        budget_max=c.budget_euro,
-                        sectors=[c.city] if c.city else [prop.sector],
-                        property_type=prop.property_type,
-                        min_surface=max(10, prop.surface - 15),
-                        min_rooms=max(1, prop.bedrooms),
+                        budget_max=buyer_budget,
+                        sectors=c.search_criteria.get("sectors") or ([c.city] if c.city else []),
+                        property_type=(c.search_criteria.get("property_types") or [""])[0],
+                        min_surface=float(c.search_criteria.get("min_surface_m2") or 0),
+                        min_rooms=int(c.search_criteria.get("min_rooms") or 0),
                         essential_criteria=[],
+                        max_surface=float(c.search_criteria["max_surface_m2"]) if c.search_criteria.get("max_surface_m2") is not None else None,
+                        max_rooms=c.search_criteria.get("max_rooms"),
+                        property_types=c.search_criteria.get("property_types"),
                     ),
                 )
                 if score_res.score >= 65:
@@ -345,7 +288,8 @@ class PortfolioAndLeadsService:
         price: int,
         surface: int,
         bedrooms: int = 2,
-        dpe: str = "C",
+        rooms: int = 3,
+        dpe: str = "NC",
         mandate: str = "EXCLUSIF",
         docs_ratio: float = 0.70,
     ) -> PortfolioProperty:
@@ -364,6 +308,7 @@ class PortfolioAndLeadsService:
             price=price,
             surface=surface,
             bedrooms=max(0, min(30, bedrooms)),
+            rooms=max(1, min(30, rooms)),
             dpe=(dpe.strip().upper()[:2] or "C"),
             mandate=mandate_norm,
             docs_ratio=max(0.0, min(1.0, float(docs_ratio))),
@@ -384,6 +329,7 @@ class PortfolioAndLeadsService:
         price: int | None = None,
         surface: int | None = None,
         bedrooms: int | None = None,
+        rooms: int | None = None,
         dpe: str | None = None,
         mandate: str | None = None,
         docs_ratio: float | None = None,
@@ -416,6 +362,8 @@ class PortfolioAndLeadsService:
             prop.surface = surface
         if bedrooms is not None:
             prop.bedrooms = max(0, min(30, bedrooms))
+        if rooms is not None:
+            prop.rooms = max(1, min(30, rooms))
         if dpe is not None and dpe.strip():
             prop.dpe = dpe.strip().upper()[:2]
         if mandate is not None and mandate.strip():

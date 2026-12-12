@@ -76,7 +76,11 @@ class HealthResponse(BaseModel):
     database_configured: bool
     database_reachable: bool | None = None
     database_latency_ms: float | None = None
+    database_required_in_production: bool = False
     storage_mode: str
+    storage_backend: str = "local"
+    storage_persistent: bool = False
+    rls_enforced: bool | None = None
     dev_auth_enabled: bool
     redis_configured: bool
     redis_reachable: bool | None = None
@@ -93,15 +97,32 @@ async def health_check(
 ) -> HealthResponse:
     db_reachable: bool | None = None
     db_latency_ms: float | None = None
+    rls_enforced: bool | None = None
     redis_reachable: bool | None = None
     redis_latency_ms: float | None = None
     overall_status = "ok"
+
+    if sf is None and settings.is_production:
+        # Sans PostgreSQL en production, tous les domaines basculent en mémoire (données non persistées).
+        overall_status = "degraded"
 
     if sf is not None:
         t0 = time.perf_counter()
         try:
             async with sf() as session:
                 await session.execute(text("SELECT 1"))
+                # Un rôle superuser ou BYPASSRLS contourne toutes les politiques RLS :
+                # l'isolation multi-agence ne tient alors que par les filtres applicatifs.
+                rls_enforced = bool(
+                    (
+                        await session.execute(
+                            text(
+                                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                                "WHERE rolname = current_user"
+                            )
+                        )
+                    ).scalar()
+                )
             db_reachable = True
             db_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         except Exception:
@@ -143,7 +164,11 @@ async def health_check(
         database_configured=bool(settings.database_url),
         database_reachable=db_reachable,
         database_latency_ms=db_latency_ms,
+        database_required_in_production=settings.is_production,
         storage_mode="postgresql_rls" if settings.database_url else "in_memory_fallback",
+        storage_backend=settings.storage_backend_configured,
+        storage_persistent=settings.storage_persistent,
+        rls_enforced=rls_enforced,
         dev_auth_enabled=settings.can_issue_dev_session,
         redis_configured=bool(settings.redis_url),
         redis_reachable=redis_reachable,
@@ -541,9 +566,27 @@ def _verify_firebase_token_via_google(
     if not sub:
         raise ValueError("Identifiant utilisateur Firebase (sub) absent.")
 
-    exp_raw = claims.get("exp")
-    if exp_raw is not None and int(exp_raw) < int(time.time()):
+    # Google tokeninfo doit fournir les deux dates JWT. Ne pas traiter une
+    # absence de claim comme une session valide : cela affaiblirait l'expiration.
+    def _numeric_date(name: str) -> int:
+        value = claims.get(name)
+        if isinstance(value, bool) or not (
+            isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
+        ):
+            raise ValueError(f"Claim Firebase {name} absent ou invalide.")
+        return int(value)
+
+    now = int(time.time())
+    issued_at = _numeric_date("iat")
+    expires_at = _numeric_date("exp")
+    if issued_at <= 0 or expires_at <= issued_at:
+        raise ValueError("Dates iat/exp du jeton Firebase invalides.")
+    if issued_at > now + 60:
+        raise ValueError("Jeton Firebase émis dans le futur.")
+    if expires_at <= now:
         raise ValueError("Jeton Firebase expiré.")
+    if expires_at - issued_at > 3660:
+        raise ValueError("Durée de validité du jeton Firebase excessive.")
 
     project_id = (settings.firebase_project_id or "").strip()
     if not project_id:
@@ -735,7 +778,8 @@ class MatchingRequest(BaseModel):
     property_type: str
     surface: int = Field(ge=5, le=5000)
     bedrooms: int = Field(ge=0, le=30)
-    dpe: str = "C"
+    rooms: int = Field(default=1, ge=0, le=30)
+    dpe: str = "NC"
     exterior: str = ""
     parking: str = ""
     environment: str = ""
@@ -745,9 +789,12 @@ class MatchingRequest(BaseModel):
     longitude: float = 3.8767
     buyer_budget_max: int = Field(ge=10_000, le=50_000_000)
     buyer_sectors: list[str] = Field(default_factory=list)
-    buyer_property_type: str = "Appartement"
-    buyer_min_surface: int = 0
-    buyer_min_rooms: int = 0
+    buyer_property_type: str = ""
+    buyer_property_types: list[str] = Field(default_factory=list)
+    buyer_min_surface: float = Field(default=0, ge=0, le=5000)
+    buyer_max_surface: float | None = Field(default=None, ge=0, le=5000)
+    buyer_min_rooms: int = Field(default=0, ge=0, le=30)
+    buyer_max_rooms: int | None = Field(default=None, ge=0, le=30)
     buyer_essential_criteria: list[str] = Field(default_factory=list)
     search_mode: SearchPerimeterMode = SearchPerimeterMode.SECTOR_LIST
     search_center_lat: float = 0.0
@@ -756,6 +803,14 @@ class MatchingRequest(BaseModel):
     search_radius_km: int = 5
     search_max_travel_minutes: int = 20
     search_transport_mode: TransportMode = TransportMode.TRAM
+
+    @model_validator(mode="after")
+    def validate_buyer_criteria_ranges(self) -> "MatchingRequest":
+        if self.buyer_max_rooms is not None and self.buyer_max_rooms < self.buyer_min_rooms:
+            raise ValueError("Le nombre de pièces maximum doit être supérieur ou égal au minimum.")
+        if self.buyer_max_surface is not None and self.buyer_max_surface < self.buyer_min_surface:
+            raise ValueError("La surface maximum doit être supérieure ou égale au minimum.")
+        return self
 
 
 @router.post("/calculators/matching", tags=["Calculators"])
@@ -771,6 +826,7 @@ async def calculate_matching(
             property_type=body.property_type,
             surface=body.surface,
             bedrooms=body.bedrooms,
+            rooms=body.rooms,
             dpe=body.dpe,
             exterior=body.exterior,
             parking=body.parking,
@@ -787,6 +843,9 @@ async def calculate_matching(
             min_surface=body.buyer_min_surface,
             min_rooms=body.buyer_min_rooms,
             essential_criteria=body.buyer_essential_criteria,
+            max_surface=body.buyer_max_surface,
+            max_rooms=body.buyer_max_rooms,
+            property_types=body.buyer_property_types,
             search_mode=body.search_mode,
             search_center_lat=body.search_center_lat,
             search_center_lon=body.search_center_lon,

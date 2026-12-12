@@ -27,10 +27,11 @@ import type {
 } from "@/lib/types";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_AGENCY_ID = "agency-france-reseau";
 
 export default function MontySaasCockpitPage() {
   const [activeSection, setActiveSection] = useState<NavSectionKey>("dashboard");
-  const [agencyId, setAgencyId] = useState("agency-france-reseau");
+  const [agencyId, setAgencyId] = useState(DEFAULT_AGENCY_ID);
   const [role, setRole] = useState<MontyRole>("BUYER");
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -112,7 +113,7 @@ export default function MontySaasCockpitPage() {
     }
 
     montyApi
-      .getActiveModuleFlags(stored?.agency_id ?? agencyId)
+      .getActiveModuleFlags(stored?.agency_id ?? DEFAULT_AGENCY_ID)
       .then((res) => setModuleFlags(res.modules))
       .catch(() => {});
   }, []);
@@ -379,7 +380,14 @@ export default function MontySaasCockpitPage() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldSurface px-3 py-2 text-xs font-medium border border-goldAntique/30">
                     <Database className="w-3.5 h-3.5 text-goldChampagne" />
-                    Stockage : {health?.storage_mode === "postgresql_rls" ? "PostgreSQL RLS Actif" : health ? "Mémoire locale (Dev)" : "Catalogue local"}
+                    Stockage :{" "}
+                    {health?.storage_mode === "postgresql_rls"
+                      ? health.rls_enforced
+                        ? "PostgreSQL RLS Actif"
+                        : "PostgreSQL (RLS contournée : rôle DB superuser)"
+                      : health
+                        ? "Mémoire locale (Dev)"
+                        : "Catalogue local"}
                   </span>
                 </div>
               </div>

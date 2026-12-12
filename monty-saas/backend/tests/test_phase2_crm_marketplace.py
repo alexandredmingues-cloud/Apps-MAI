@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -56,40 +57,160 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             agency_id="agency-france-reseau",
             role=MontyRole.BUYER,
         )
+        # Fixture de test explicite : le service ne pré-charge plus aucun contact de démonstration.
+        self.contact = self.crm.create_contact(
+            self.director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            phone="06 42 18 90 11",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=420000,
+        )
+
+    def test_buyer_search_criteria_are_validated_and_exported(self) -> None:
+        contact = self.crm.create_contact(
+            self.director,
+            full_name="Acquéreur critères",
+            role=ContactRole.BUYER,
+            search_criteria={
+                "sectors": ["Montpellier", "Croix d'Argent", "Montpellier"],
+                "property_types": ["APPARTEMENT", "MAISON"],
+                "min_rooms": 3,
+                "min_surface_m2": 65.5,
+                "max_budget_euro": 350000,
+            },
+        )
+        self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
+        self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.budget_euro, 350000)
+        exported = self.crm.export_contact_rgpd(self.director, contact_id=contact.id)
+        self.assertEqual(exported["data"]["search_criteria"], contact.search_criteria)
+
+    def test_seller_property_criteria_are_saved(self) -> None:
+        contact = self.crm.create_contact(
+            self.director,
+            full_name="Vendeur critères",
+            role=ContactRole.SELLER,
+            search_criteria={
+                "sector": "Croix d'Argent",
+                "property_type": "APPARTEMENT",
+                "rooms": 4,
+                "surface_m2": 82.5,
+                "asking_price_euro": 289000,
+                "property_address": "Avenue de Toulouse",
+            },
+        )
+        self.assertEqual(contact.search_criteria["sector"], "Croix d'Argent")
+        self.assertEqual(contact.search_criteria["asking_price_euro"], 289000)
+
+    def test_contact_search_criteria_can_be_updated_and_remain_tenant_scoped(self) -> None:
+        previous_last_contact = self.contact.last_contact_at
+        contact = self.crm.update_contact_search_criteria(
+            self.director,
+            contact_id=self.contact.id,
+            search_criteria={
+                "sectors": ["Montpellier", "Croix d'Argent"],
+                "property_types": ["APPARTEMENT"],
+                "min_rooms": 3,
+                "max_rooms": 4,
+                "min_surface_m2": 65,
+                "max_budget_euro": 320000,
+            },
+        )
+        self.assertEqual(contact.search_criteria["sectors"], ["Montpellier", "Croix d'Argent"])
+        self.assertEqual(contact.search_criteria["min_rooms"], 3)
+        self.assertEqual(contact.budget_euro, 320000)
+        self.assertEqual(contact.last_contact_at, previous_last_contact)
+        self.assertEqual(
+            self.crm.list_contacts(self.director)[0].search_criteria["max_budget_euro"],
+            320000,
+        )
+        with self.assertRaises(PermissionError):
+            self.crm.update_contact_search_criteria(
+                self.other_agency,
+                contact_id=self.contact.id,
+                search_criteria={"sectors": ["Paris"]},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.update_contact_search_criteria(
+                self.director,
+                contact_id=self.contact.id,
+                search_criteria={"min_rooms": 5, "max_rooms": 2},
+            )
+
+    def test_search_criteria_reject_wrong_role_and_invalid_ranges(self) -> None:
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères incohérents",
+                role=ContactRole.BUYER,
+                search_criteria={"min_rooms": 5, "max_rooms": 2},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Critères mauvais rôle",
+                role=ContactRole.LEAD,
+                search_criteria={"sectors": ["Montpellier"]},
+            )
+
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Pièces fractionnaires",
+                role=ContactRole.BUYER,
+                search_criteria={"min_rooms": 3.5},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Surface non finie",
+                role=ContactRole.BUYER,
+                search_criteria={"min_surface_m2": float("nan")},
+            )
+        with self.assertRaises(ValueError):
+            self.crm.create_contact(
+                self.director,
+                full_name="Type invalide",
+                role=ContactRole.SELLER,
+                search_criteria={"property_type": "BATEAU"},
+            )
 
     def test_cross_agency_isolation(self) -> None:
         contacts = self.crm.list_contacts(self.other_agency)
         self.assertEqual(contacts, [])
         with self.assertRaises(PermissionError):
-            self.crm.list_private_notes(self.other_agency, contact_id="cnt-fr-1")
+            self.crm.list_private_notes(self.other_agency, contact_id=self.contact.id)
 
     def test_private_notes_strict_isolation_and_rgpd_export_exclusion(self) -> None:
         note = self.crm.add_private_note(
             self.agent,
-            contact_id="cnt-fr-1",
+            contact_id=self.contact.id,
             content="Note confidentielle : client prêt à monter de 10 k€ si cuisine refaite.",
         )
         self.assertIn("confidentielle", note.content)
 
         # Même agence mais autre conseiller -> invisible
-        self.assertEqual(self.crm.list_private_notes(self.other_agent, contact_id="cnt-fr-1"), [])
+        self.assertEqual(self.crm.list_private_notes(self.other_agent, contact_id=self.contact.id), [])
 
         # Auteur & Directeur -> visible
-        self.assertEqual(len(self.crm.list_private_notes(self.agent, contact_id="cnt-fr-1")), 1)
-        self.assertEqual(len(self.crm.list_private_notes(self.director, contact_id="cnt-fr-1")), 1)
+        self.assertEqual(len(self.crm.list_private_notes(self.agent, contact_id=self.contact.id)), 1)
+        self.assertEqual(len(self.crm.list_private_notes(self.director, contact_id=self.contact.id)), 1)
 
         # Acquéreur -> bloqué RBAC
         with self.assertRaises(PermissionError):
-            self.crm.list_private_notes(self.buyer, contact_id="cnt-fr-1")
+            self.crm.list_private_notes(self.buyer, contact_id=self.contact.id)
 
         # Export portabilité RGPD (Art. 15/20) : NE DOIT JAMAIS contenir les notes privées
         self.crm.log_exchange(
             self.agent,
-            contact_id="cnt-fr-1",
+            contact_id=self.contact.id,
             channel=ExchangeChannel.VISIT,
             summary="Visite T3 Lyon Croix-Rousse.",
         )
-        rgpd_dump = self.crm.export_contact_rgpd(self.director, contact_id="cnt-fr-1")
+        rgpd_dump = self.crm.export_contact_rgpd(self.director, contact_id=self.contact.id)
         serialized = str(rgpd_dump)
         self.assertNotIn("Note confidentielle", serialized)
         self.assertNotIn("monter de 10", serialized)
@@ -100,9 +221,10 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             self.director,
             full_name="Ancien Prospect Expiré",
             email="old@exemple.fr",
-            role=ContactRole.PROSPECT,
+            role=ContactRole.BUYER,
             country_code=CountryCode.FR,
             city="Nantes",
+            search_criteria={"sectors": ["Nantes"], "min_rooms": 2},
             retention_until=(date.today() - timedelta(days=5)).isoformat(),
         )
         self.crm.add_private_note(
@@ -110,6 +232,34 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
             contact_id=expired_contact.id,
             content="Note à purger lors de l'anonymisation",
         )
+
+        visit_contact = self.crm.create_contact(
+            self.director,
+            full_name="Visite Sans Retour",
+            email="visite@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=300000,
+        )
+        self.crm._contacts[visit_contact.id] = replace(visit_contact, last_visit_days_ago=4)
+        offer_contact = self.crm.create_contact(
+            self.director,
+            full_name="Offre En Attente",
+            email="offre@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=300000,
+        )
+        self.crm._contacts[offer_contact.id] = replace(offer_contact, pending_offer_days=8)
+        docs_contact = self.crm.create_contact(
+            self.director,
+            full_name="Pièces Manquantes",
+            email="pieces@exemple.fr",
+            role=ContactRole.SELLER,
+            city="Bordeaux",
+            budget_euro=300000,
+        )
+        self.crm._contacts[docs_contact.id] = replace(docs_contact, has_missing_docs=True)
 
         tasks = self.crm.generate_automatic_followups(self.director)
         titles = " | ".join(t.title for t in tasks)
@@ -123,6 +273,7 @@ class Phase2CrmAndRgpdTests(unittest.TestCase):
         reloaded = [c for c in self.crm.list_contacts(self.director) if c.id == expired_contact.id][0]
         self.assertTrue(reloaded.is_anonymized)
         self.assertEqual(reloaded.email, "")
+        self.assertEqual(reloaded.search_criteria, {})
         self.assertEqual(self.crm.list_private_notes(self.director, contact_id=expired_contact.id), [])
 
 
@@ -133,6 +284,14 @@ class Phase2CsvSecurityTests(unittest.TestCase):
             user_id="usr-director",
             agency_id="agency-france-reseau",
             role=MontyRole.DIRECTOR,
+        )
+        self.crm.create_contact(
+            self.director,
+            full_name="Camille Laurent",
+            email="camille.laurent@exemple.fr",
+            role=ContactRole.BUYER,
+            city="Lyon",
+            budget_euro=420000,
         )
 
     def test_csv_import_deduplication_and_export_formula_injection_protection(self) -> None:
