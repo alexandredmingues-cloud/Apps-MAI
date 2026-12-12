@@ -778,6 +778,19 @@ export const montyApi = {
       body: JSON.stringify({ status }),
     }),
 
+  listNeutralPublicLeads: () =>
+    requestJson<{
+      count: number;
+      leads: PublicInboundLead[];
+      agencies: { id: string; name: string; city: string; country_code: string }[];
+    }>("/api/v1/crm/public-leads/neutral"),
+
+  assignNeutralPublicLead: (leadId: string, agencyId: string) =>
+    requestJson<PublicInboundLead>(`/api/v1/crm/public-leads/${leadId}/assign`, {
+      method: "POST",
+      body: JSON.stringify({ agency_id: agencyId }),
+    }),
+
   // Phase 3 — Portefeuille Pro (Biens, Visites & Transactions persistés PostgreSQL RLS)
   listPortfolioProperties: () =>
     requestJson<{ count: number; properties: PortfolioProperty[] }>("/api/v1/portfolio/properties"),

@@ -14,6 +14,7 @@ import {
 import { montyApi } from "@/lib/api-client";
 import { AdminV2GovernancePanels } from "./AdminV2GovernancePanels";
 import { HealthCheckDashboard } from "./HealthCheckDashboard";
+import { NeutralPublicLeadsPanel } from "./NeutralPublicLeadsPanel";
 import type {
   AgencyFeatureFlags,
   AgencySubscriptionInfo,
@@ -378,6 +379,8 @@ export function AdminSaasConsole({ role }: { role: MontyRole }) {
           )}
         </div>
       </div>
+
+      <NeutralPublicLeadsPanel />
 
       <AdminV2GovernancePanels onStatusMessage={setStatusMessage} onErrorMessage={setErrorMsg} />
     </div>

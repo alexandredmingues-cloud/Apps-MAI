@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import (
     check_ai_rate_limit,
+    enforce_public_lead_rate_limit,
     get_current_tenant,
+    get_settings,
     get_db_session_factory,
     require_permission,
 )
 from app.api.v1.crm_router import _leads_service, _public_lead_dto
+from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
 from app.db.postgres_portfolio_leads_repository import PostgresPortfolioLeadsRepository
 from app.db.postgres_repositories import PostgresMarketplaceRepository
@@ -541,8 +544,11 @@ class PublicInboundLeadRequest(BaseModel):
 @marketplace_router.post("/public-leads", status_code=status.HTTP_201_CREATED)
 async def submit_public_inbound_lead(
     body: PublicInboundLeadRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict:
+    enforce_public_lead_rate_limit(request, settings)
     try:
         if sf is not None:
             lead = await PostgresPortfolioLeadsRepository(sf).submit_public_lead(

@@ -55,7 +55,7 @@ export function BuyerSearchTools({
   const [conciergeBusy, setConciergeBusy] = useState(false);
   const [conciergeError, setConciergeError] = useState<string | null>(null);
   const [conciergeSent, setConciergeSent] = useState(false);
-  const [conciergeSyncMode, setConciergeSyncMode] = useState<"api" | "local">("local");
+  const [conciergeAgencyId, setConciergeAgencyId] = useState<string | null>(null);
 
   useEffect(() => {
     setConciergeCity(originAddress);
@@ -102,6 +102,7 @@ export function BuyerSearchTools({
     }
     setAlertBusy(true);
     let syncedRemote = false;
+    let routedAgencyId: string | null = null;
     let leadId = `alt-${Date.now()}`;
     try {
       const lead = await montyApi.submitPublicLead({
@@ -116,9 +117,10 @@ export function BuyerSearchTools({
         rgpd_consent_granted: true,
       });
       leadId = lead.id;
+      routedAgencyId = lead.agency_id;
       syncedRemote = true;
     } catch {
-      // Fallback local si API endormie
+      // Fallback local explicitement présenté comme tel à l'utilisateur.
     } finally {
       setAlertBusy(false);
     }
@@ -137,8 +139,10 @@ export function BuyerSearchTools({
     setAlertEmail("");
     setAlertFeedback(
       syncedRemote
-        ? `Alerte enregistrée et transmise à votre conseiller MON-AGENT : ≤ ${maxMinutes} min (${transportMode}) de ${originAddress}.`
-        : `Alerte sauvegardée sur cet appareil : biens à ≤ ${maxMinutes} min (${transportMode}) de ${originAddress} jusqu'à ${maxPrice.toLocaleString("fr-FR")} €.`
+        ? routedAgencyId
+          ? `Alerte enregistrée et transmise à l'agence en charge : ≤ ${maxMinutes} min (${transportMode}) de ${originAddress}.`
+          : `Alerte enregistrée dans la file de traitement MON-AGENT : ≤ ${maxMinutes} min (${transportMode}) de ${originAddress}.`
+        : `Alerte sauvegardée sur cet appareil uniquement : biens à ≤ ${maxMinutes} min (${transportMode}) de ${originAddress} jusqu'à ${maxPrice.toLocaleString("fr-FR")} €.`
     );
   }
 
@@ -163,7 +167,7 @@ export function BuyerSearchTools({
     }
     setConciergeBusy(true);
     try {
-      await montyApi.submitPublicLead({
+      const lead = await montyApi.submitPublicLead({
         lead_kind: "BUYER_CONCIERGE",
         country_code: countryCode,
         email: conciergeEmail.trim(),
@@ -176,13 +180,17 @@ export function BuyerSearchTools({
         notes: conciergeNotes.trim(),
         rgpd_consent_granted: true,
       });
-      setConciergeSyncMode("api");
-    } catch {
-      setConciergeSyncMode("local");
+      setConciergeAgencyId(lead.agency_id);
+      setConciergeSent(true);
+    } catch (err) {
+      setConciergeError(
+        err instanceof Error
+          ? `La demande n'a pas pu être enregistrée : ${err.message}`
+          : "La demande n'a pas pu être enregistrée. Vérifiez votre connexion et réessayez."
+      );
     } finally {
       setConciergeBusy(false);
     }
-    setConciergeSent(true);
   }
 
   return (
@@ -296,14 +304,14 @@ export function BuyerSearchTools({
           <div className="rounded-xl bg-emeraldSurface border border-goldAntique/50 p-4 space-y-2 text-xs">
             <p className="font-bold text-goldChampagne flex items-center gap-1.5 text-sm">
               <CheckCircle2 className="w-4 h-4" />
-              {conciergeSyncMode === "api"
-                ? "Demande enregistrée et transmise au CRM MON-AGENT Pro"
-                : "Demande de recherche personnalisée enregistrée (mode local)"}
+              {conciergeAgencyId
+                ? "Demande enregistrée et transmise à l'agence en charge"
+                : "Demande enregistrée dans la file de traitement MON-AGENT"}
             </p>
             <p className="text-ivoryWarm/85">
               Critères transmis : <strong>{conciergeCity}</strong> • {conciergeRooms}+ pièces • budget max{" "}
               <strong>{conciergeBudget.toLocaleString("fr-FR")} €</strong> ({conciergeDelay}). Un récapitulatif sera
-              adressé à <strong>{conciergeEmail}</strong> dès qu&apos;un bien correspondant est qualifié.
+              adressé à <strong>{conciergeEmail}</strong> lorsqu&apos;un bien correspondant sera qualifié.
             </p>
             <button
               type="button"

@@ -81,7 +81,8 @@ La branche est empilée sur `infra/coolify-migration-2026-12-03` (PR #75), elle-
 | Espace particulier : espace personnel | VALIDÉ | E2E session, onglets, déconnexion | — | — |
 | Espace particulier : recherche immobilière | PARTIEL | `/annonces` 200 ; catalogue de démonstration signalé | Aucune annonce publique réelle en base | Créer un jeu de données de démo |
 | Espace particulier : favoris | PARTIEL | API testée antérieurement (0 → 1 favori) | Pas d'E2E UI favoris | Ajouter un E2E favoris |
-| Espace particulier : demandes de renseignements | PARTIEL | `POST /marketplace/public-leads` → 201, lead CRM créé | Pas d'E2E du formulaire complet | Ajouter un E2E lead |
+| Espace particulier : demandes de renseignements | PARTIEL | `POST /marketplace/public-leads` → 201 ; E2E de véracité : un échec affiche une erreur, jamais une fausse confirmation | Pas d'E2E du parcours complet avec une agence opt-in | Ajouter un E2E lead routé |
+| Demandes publiques neutres | VALIDÉ | Migration `0039` ; attribution explicite admin plateforme ; contact/tâche/notification/audit vérifiés en base ; 403/409/503 testés | Attribution manuelle, sans SLA ni e-mail | Voir `docs/MON_AGENT_NEUTRAL_LEADS.md` |
 | Espace particulier : visites et offres | VALIDÉ | E2E : visite planifiée, offre 330 000 €, passage COMPROMIS, persistance après reload | Notifications e-mail/push non testées | Tester les canaux de notification |
 | Espace particulier : documents | VALIDÉ | E2E : PDF réel uploadé, affiché, persisté après reload ; capture | Antivirus non testé | Ajouter un scan antivirus |
 | Espace particulier : notifications | VALIDÉ | E2E : notification « Acquéreur compatible » visible après reload | Pas de test e-mail/SMS | Tester les intégrations externes |

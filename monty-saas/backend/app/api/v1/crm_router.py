@@ -7,7 +7,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_db_session_factory, require_permission, use_postgres_tenant_store
+from app.api.v1.deps import (
+    get_current_tenant,
+    get_db_session_factory,
+    get_settings,
+    require_permission,
+    use_postgres_tenant_store,
+)
+from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import LEGAL_BASIS_CONSENT
 from app.core.security import InputSanitizer
@@ -25,6 +32,7 @@ from app.domain.csv_import_export import (
     import_contacts_from_csv,
 )
 from app.domain.interconnections_service import interconnections_service
+from app.domain.monty_ai_core import is_platform_admin
 from app.domain.real_estate_engines import (
     PropertyMatchInput,
     buyer_match_input_from_criteria,
@@ -43,7 +51,7 @@ _leads_service = PortfolioAndLeadsService(_crm, interconnections_service)
 
 
 def _public_lead_dto(lead) -> dict:
-    qual = _leads_service.qualify_lead(lead.agency_id or "agency-france-reseau", lead)
+    qual = _leads_service.qualify_lead(lead.agency_id or "", lead)
     return {
         "id": lead.id,
         "agency_id": lead.agency_id,
@@ -455,6 +463,70 @@ async def rgpd_purge_expired(
     else:
         count = _crm.execute_rgpd_purge(ctx)
     return {"anonymized_count": count}
+
+
+def _require_platform_admin(ctx: TenantContext, settings: Settings) -> None:
+    if not is_platform_admin(ctx, settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Attribution des demandes neutres réservée aux administrateurs plateforme.",
+        )
+
+
+@crm_router.get("/public-leads/neutral")
+async def list_neutral_public_inbound_leads(
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> dict:
+    _require_platform_admin(ctx, settings)
+    if sf is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Attribution des demandes neutres indisponible sans PostgreSQL.",
+        )
+    repo = PostgresPortfolioLeadsRepository(sf)
+    items = await repo.list_neutral_public_leads()
+    agencies = await repo.list_public_lead_eligible_agencies()
+    return {
+        "count": len(items),
+        "leads": [_public_lead_dto(item) for item in items],
+        "agencies": agencies,
+    }
+
+
+class AssignNeutralLeadRequest(BaseModel):
+    agency_id: str = Field(min_length=36, max_length=36)
+
+
+@crm_router.post("/public-leads/{lead_id}/assign")
+async def assign_neutral_public_inbound_lead(
+    lead_id: str,
+    body: AssignNeutralLeadRequest,
+    ctx: TenantContext = Depends(get_current_tenant),
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> dict:
+    _require_platform_admin(ctx, settings)
+    if sf is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Attribution des demandes neutres indisponible sans PostgreSQL.",
+        )
+    try:
+        updated = await PostgresPortfolioLeadsRepository(sf).assign_neutral_public_lead(
+            ctx,
+            lead_id=lead_id,
+            agency_id=body.agency_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Attribution refusée : demande déjà attribuée, agence non habilitée ou données invalides.",
+        ) from exc
+    return _public_lead_dto(updated)
 
 
 @crm_router.get("/public-leads")

@@ -541,7 +541,7 @@ class PortfolioAndLeadsService:
         if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
             raise ValueError("Adresse e-mail valide obligatoire.")
 
-        target_agency = agency_id.strip() if agency_id and agency_id.strip() else "agency-france-reseau"
+        target_agency = agency_id.strip() if agency_id and agency_id.strip() else None
         display_name = InputSanitizer.sanitize_text(full_name, 140) or clean_email.split("@")[0]
         clean_city = InputSanitizer.sanitize_text(city, 120)
         clean_notes = redact_direct_pii_for_ai(InputSanitizer.sanitize_text(notes, 1500))
@@ -549,7 +549,7 @@ class PortfolioAndLeadsService:
         now_iso = datetime.now(timezone.utc).isoformat()
 
         crm_contact_id: str | None = None
-        if self._crm is not None:
+        if self._crm is not None and target_agency:
             from app.core.rbac import MontyRole
 
             bridge_ctx = TenantContext(

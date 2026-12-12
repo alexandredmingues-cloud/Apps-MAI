@@ -15,21 +15,21 @@ export function PublicWebHeader({ activePath }: PublicWebHeaderProps) {
   return (
     <header className="sticky top-0 z-40 bg-emeraldDeep/95 backdrop-blur border-b border-goldAntique/30 text-ivoryWarm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        <Link href="/site" className="flex items-center gap-3 shrink-0">
-          <div className="h-9 w-9 rounded-xl bg-goldAntique/20 border border-goldAntique/60 flex items-center justify-center text-goldChampagne font-display font-bold text-lg">
+        <Link href="/site" className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="h-9 w-9 shrink-0 rounded-xl bg-goldAntique/20 border border-goldAntique/60 flex items-center justify-center text-goldChampagne font-display font-bold text-lg">
             M
           </div>
-          <div>
-            <p className="font-display font-bold text-base tracking-tight leading-none">
+          <div className="min-w-0">
+            <p className="font-display font-bold text-sm sm:text-base tracking-tight leading-none truncate">
               MON-AGENT IMMOBILIER
             </p>
-            <p className="text-[11px] text-goldChampagne/90 mt-0.5">
+            <p className="hidden sm:block text-[11px] text-goldChampagne/90 mt-0.5">
               {t.tagline}
             </p>
           </div>
         </Link>
 
-        <nav className="hidden xl:flex items-center gap-1 text-xs font-medium">
+        <nav className="hidden xl:flex min-w-0 items-center gap-1 overflow-x-auto text-xs font-medium">
           <Link
             href="/site"
             className={`px-2.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 ${
