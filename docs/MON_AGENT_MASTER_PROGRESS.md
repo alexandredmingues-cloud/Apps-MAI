@@ -1,9 +1,9 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-11 14:15 CET  
-**SHA main de référence :** `44a1286d020ec2e699366ec5687126d5311b35b8`  
+**Date du cycle :** 2026-12-12 12:07 CET  
+**SHA main de référence :** `2834c5482f55374de056c6ee0540dfe22a5e70b8`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
-**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
+**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés, mergeable_state: dirty), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
 
 ## 1. État réel du projet
 
@@ -14,7 +14,7 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
 - **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING. PR #27 empilée dessus.
 
-**Évolution depuis audit précédent (2026-12-06 / PR #83 cycle 2026-12-10) :** Main stable à SHA `44a1286`. CI Monty CI verte sur derniers runs (success sur main et branches docs). 42 PRs ouvertes (majoritairement draft). PRs notables récentes : #82 (public lead routing + neutral queue + rate limit + migrations 0038/0039, Playwright 3/3 + backend tests), #81 (validation bêta web, Playwright 12/12, 496 tests backend). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) toujours ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement effectué.
+**Évolution depuis audit précédent (2026-12-11) :** Main stable à SHA `2834c54` (update du registre). CI Monty CI verte sur derniers runs connus. ~40+ PRs ouvertes (majoritairement draft, plusieurs MERGEABLE). PRs notables : #82 (public lead routing + neutral queue, MERGEABLE), #81 (validation bêta web), #58 (intégration, updated 2026-12-12), #64 (CRM web). Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) toujours ouverte. PR #4 Flutter intacte avec conflits. Frontend lint local : warnings uniquement (no-page-custom-font, exhaustive-deps, no-img-element), pas d'erreurs bloquantes dans ce run. Aucune fusion ni déploiement effectué.
 
 **Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées » tant que les preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés ne sont pas démontrés de manière reproductible. Aucune déclaration de 100 %.
 
@@ -76,20 +76,20 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 - Backend : FastAPI 0.115.6, SQLAlchemy 2.0.36, Alembic 1.14.0, Redis 5.2.1, Stripe 11.4.1, OpenAI 1.59.6, etc. (requirements.txt).
 - Frontend : Next 15.5+, React 19, Tailwind, ESLint.
 - Android : Compose, Room, Firebase.
-- À auditer : vulnérabilités (pip-audit, npm audit, Dependabot). Aucune vulnérabilité inventée.
+- À auditer : vulnérabilités (pip-audit, npm audit, Dependabot). Aucune vulnérabilité inventée. Lint frontend local non bloquant.
 
 ## 7. Branches et PRs
 
-- 42 PRs ouvertes, majoritairement draft.
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés. Branch: migration/flutter-multiplatform-2026-11.
-- Actives notables : #82 (public leads hardening), #81 (bêta web validation), #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration, #77 UX identité, #78 CI brand, etc.
+- ~40+ PRs ouvertes, majoritairement draft.
+- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés (mergeable_state: dirty). Branch: migration/flutter-multiplatform-2026-11.
+- Actives notables : #82 (public leads hardening, MERGEABLE), #81 (bêta web validation), #64 (CRM web), #63 (isolation tenant), #60 (Supabase RLS secrets), #75 (Coolify prep), #56/#54 sécurité, #58 intégration (updated aujourd'hui), #77 UX identité, #78 CI brand, etc.
 - Branches docs/master-progress-* multiples pour audits continus.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
 
 - Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 423+ à 496 tests sur branches).
-- Frontend : typecheck + lint + build verts.
+- Frontend : typecheck + lint + build verts (lint avec warnings seulement dans run local).
 - Firestore rules : tests emulator verts.
 - Android unit : verts. Instrumented : à surveiller.
 - Playwright E2E : verts sur branches CRM (7-12 tests).
@@ -121,7 +121,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-11 14:15 (ce cycle)** : Audit complet actualisé. SHA main `44a1286`. CI verte confirmée. 42 PRs open (drafts). PR #82 et #81 intègrent durcissement leads publics, tests Playwright et backend élevés. Migrations main à 0029 (branches à 0039). PR #4 vérifiée intacte (CONFLICTING). Issue #74 ouverte. Comparaison à cycle 2026-12-10 / 2026-12-06 : progression sur branches, main stable. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-12 12:07 (ce cycle)** : Audit complet actualisé. SHA main `2834c54`. Confirmation structure (45 migrations, 993 lignes firestore.rules, routers listés). CI connue verte. ~40+ PRs open (drafts, plusieurs MERGEABLE). PR #82 MERGEABLE. PR #4 vérifiée intacte (CONFLICTING/dirty). Issue #74 ouverte. Frontend lint warnings only. Comparaison à cycle 2026-12-11 : progression minime sur main (registre), branches actives. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-11 14:15** : Audit complet actualisé. SHA main `44a1286`. CI verte confirmée. 42 PRs open (drafts). PR #82 et #81 intègrent durcissement leads publics, tests Playwright et backend élevés. Migrations main à 0029 (branches à 0039). PR #4 vérifiée intacte (CONFLICTING). Issue #74 ouverte. Comparaison à cycle 2026-12-10 / 2026-12-06 : progression sur branches, main stable. Document mis à jour. Aucune modification métier destructive.
 - **2026-12-06 17:07** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
 - **2026-12-06 15:10** : Premier cycle Grok sur main — registre créé, inventaire initial, priorités sécurité/stabilisation.
 - **2026-12-04 20:05** : Cycles précédents ont mis à jour le registre (non encore fusionné sur main).
