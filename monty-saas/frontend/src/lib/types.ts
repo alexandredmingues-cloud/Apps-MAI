@@ -279,16 +279,22 @@ export interface CrmSearchCriteria {
   property_types?: string[];
   min_rooms?: number;
   max_rooms?: number;
+  min_bedrooms?: number;
+  max_bedrooms?: number;
   min_surface_m2?: number;
   max_surface_m2?: number;
   min_budget_euro?: number;
   max_budget_euro?: number;
+  essential_criteria?: string[];
+  secondary_criteria?: string[];
   sector?: string;
   property_type?: string;
   rooms?: number;
   surface_m2?: number;
   asking_price_euro?: number;
   property_address?: string;
+  mandate_status?: string;
+  property_condition?: string;
 }
 
 export interface CrmContact {

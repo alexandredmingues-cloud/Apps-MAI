@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, can_assign_role, role_rank
 from app.core.rgpd import (
     LEGAL_BASIS_CONSENT,
     build_rgpd_portability_export,
@@ -38,8 +38,6 @@ from app.domain.crm_service import (
     FollowUpTask,
     normalize_contact_search_criteria,
 )
-_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
-
 from app.domain.marketplace_service import (
     ListingModerationStatus,
     MarketplaceListing,
@@ -48,14 +46,35 @@ from app.domain.marketplace_service import (
     _resolve_city_geo,
 )
 from app.domain.real_estate_engines import (
-    BuyerMatchInput,
     PropertyMatchInput,
     SearchPerimeterMode,
     TransportMode,
-    compute_compatibility,
+    buyer_match_input_from_criteria,
+    buyer_match_notification_message,
     estimate_sale_timeline,
+    matched_property_labels,
     evaluate_property_access,
 )
+
+_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
+_PUBLIC_AGENCY_ID = "agency-france-reseau"
+
+_CLIENT_ROLES = frozenset({MontyRole.BUYER.value, MontyRole.SELLER.value})
+
+
+def _token_role_is_covered_by_membership(status: str, membership_role: str, token_role: str) -> bool:
+    """Un jeton peut demander un rôle inférieur, jamais supérieur, à son appartenance.
+
+    BUYER et SELLER ont le même rang : ils ne sont pas interchangeables.
+    """
+    if status != "ACTIVE":
+        return False
+    if token_role in _CLIENT_ROLES or membership_role in _CLIENT_ROLES:
+        return token_role == membership_role
+    try:
+        return role_rank(membership_role) >= role_rank(token_role)
+    except ValueError:
+        return False
 
 
 def _slugify(value: str) -> str:
@@ -126,7 +145,7 @@ class PostgresAuthRepository:
                 await session.execute(
                     text(
                         """
-                        SELECT m.agency_id::text AS agency_id, m.role AS role
+                        SELECT u.id::text AS user_id, m.agency_id::text AS agency_id, m.role AS role
                         FROM agency_memberships m
                         JOIN users u ON u.id = m.user_id
                         WHERE u.email = :email
@@ -138,7 +157,87 @@ class PostgresAuthRepository:
                     {"email": clean_email},
                 )
             ).mappings().all()
-        return [{"agency_id": row["agency_id"], "role": row["role"]} for row in rows]
+        return [{"user_id": row["user_id"], "agency_id": row["agency_id"], "role": row["role"]} for row in rows]
+
+    async def validate_session(
+        self,
+        *,
+        user_id: str,
+        agency_id: str,
+        role: str,
+    ) -> bool:
+        """Revalide le compte et l'appartenance avant d'accepter un JWT existant."""
+        async with self._sf() as session:
+            row = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT is_active, is_super_admin, membership_role, membership_status
+                        FROM monty_auth_validate_session(
+                          CAST(:user_id AS uuid), CAST(:agency_id AS uuid), :role
+                        )
+                        """
+                    ),
+                    {"user_id": user_id, "agency_id": agency_id, "role": role},
+                )
+            ).mappings().first()
+        if row is None or not row["is_active"]:
+            return False
+        if row["is_super_admin"]:
+            return True
+        return _token_role_is_covered_by_membership(row["membership_status"], row["membership_role"], role)
+
+    async def resolve_firebase_client(
+        self,
+        *,
+        firebase_uid: str,
+        email: str,
+        display_name: str,
+        role: MontyRole,
+        country_code: CountryCode = CountryCode.FR,
+    ) -> dict[str, str] | None:
+        """Crée un compte client Firebase (BUYER/SELLER) sans rattacher un e-mail existant."""
+        clean_uid = InputSanitizer.sanitize_text(firebase_uid, 128)
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        clean_name = InputSanitizer.sanitize_text(display_name, 120) or clean_email.split("@")[0]
+        if not clean_uid or "@" not in clean_email or role not in (MontyRole.BUYER, MontyRole.SELLER):
+            return None
+        async with self._sf() as session:
+            async with session.begin():
+                row = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT user_id::text, agency_id::text, agency_name, role
+                            FROM monty_auth_firebase_resolve_client(
+                              :uid, :email, :name, :role, :country
+                            )
+                            """
+                        ),
+                        {
+                            "uid": clean_uid,
+                            "email": clean_email,
+                            "name": clean_name,
+                            "role": role.value,
+                            "country": country_code.value,
+                        },
+                    )
+                ).mappings().first()
+        return dict(row) if row else None
+
+    async def validate_firebase_session(self, *, email: str, agency_id: str, role: str) -> bool:
+        """Revalide une session Firebase : appartenance active et rôle inchangés."""
+        clean_email = InputSanitizer.sanitize_text(email, 160).lower()
+        if not clean_email:
+            return False
+        if agency_id == _PUBLIC_AGENCY_ID and role in (MontyRole.BUYER.value, MontyRole.SELLER.value):
+            return True
+        memberships = await self.list_active_memberships_for_email(clean_email)
+        return any(
+            str(item.get("agency_id")) == agency_id
+            and _token_role_is_covered_by_membership("ACTIVE", str(item.get("role") or ""), role)
+            for item in memberships
+        )
 
     async def register_agency_director(
         self,
@@ -161,10 +260,10 @@ class PostgresAuthRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                existing = (
-                    await session.execute(text("SELECT 1 FROM users WHERE email = :email"), {"email": clean_email})
-                ).first()
-                if existing is not None:
+                existing = await session.execute(
+                    text("SELECT monty_auth_email_exists(:email)"), {"email": clean_email}
+                )
+                if bool(existing.scalar()):
                     raise ValueError("Un compte existe déjà pour cet e-mail.")
                 row = (
                     await session.execute(
@@ -243,10 +342,10 @@ class PostgresAuthRepository:
 
         async with self._sf() as session:
             async with session.begin():
-                existing = (
-                    await session.execute(text("SELECT 1 FROM users WHERE email = :email"), {"email": clean_email})
-                ).first()
-                if existing is not None:
+                existing = await session.execute(
+                    text("SELECT monty_auth_email_exists(:email)"), {"email": clean_email}
+                )
+                if bool(existing.scalar()):
                     raise ValueError("Un compte existe déjà pour cet e-mail.")
                 row = (
                     await session.execute(
@@ -308,7 +407,7 @@ class PostgresAuthRepository:
                     raise ValueError("Identifiants invalides.")
 
                 await session.execute(
-                    text("UPDATE users SET last_login_at = now() WHERE id = CAST(:uid AS uuid)"),
+                    text("SELECT monty_auth_mark_login(CAST(:uid AS uuid))"),
                     {"uid": row["user_id"]},
                 )
                 role_enum = MontyRole.SUPER_ADMIN if row["is_super_admin"] else MontyRole(row["role"])
@@ -616,12 +715,12 @@ class PostgresCrmRepository:
                         INSERT INTO crm_contacts (
                           agency_id, created_by_user_id, assigned_to_user_id, country_code,
                           full_name, email, phone, phone_normalized_last9, contact_type,
-                          sector, budget_max, rgpd_consent_granted, rgpd_consent_date,
+                          sector, budget_min, budget_max, rgpd_consent_granted, rgpd_consent_date,
                           rgpd_legal_basis, rgpd_retention_until, last_contacted_at, search_criteria
                         ) VALUES (
                           CAST(:aid AS uuid), CAST(:uid AS uuid), CAST(:uid AS uuid), :country_code,
                           :full_name, :email, :phone, :phone_last9, :contact_type,
-                          :sector, :budget_max, :consent, CURRENT_DATE,
+                          :sector, :budget_min, :budget_max, :consent, CURRENT_DATE,
                           :legal_basis, :ret_until, now(), CAST(:search_criteria AS jsonb)
                         )
                         RETURNING id, agency_id, assigned_to_user_id, country_code, full_name, email::text, phone,
@@ -640,12 +739,16 @@ class PostgresCrmRepository:
                         "phone_last9": _normalize_phone_last9(safe_phone),
                         "contact_type": role.value,
                         "sector": safe_city,
+                        "budget_min": (
+                            int(normalized_criteria.get("min_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else 0
+                        ),
                         "budget_max": normalized_budget,
                         "consent": consent_granted,
                         "legal_basis": safe_basis,
                         "ret_until": ret_date,
                         "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
-                        "budget_max": int(normalized_criteria.get("max_budget_euro") or 0) if role == ContactRole.BUYER else None,
                     },
                 )
             ).mappings().one()
@@ -660,11 +763,13 @@ class PostgresCrmRepository:
                 detail=f"Création contact {safe_name} ({pack.country_code.value})",
             )
             contact = self._row_to_contact(row)
-            if contact.role == ContactRole.BUYER and contact.budget_euro > 0:
-                prop_rows = []
-                criteria = contact.search_criteria
-                budget_max = int(criteria.get("max_budget_euro") or contact.budget_euro)
-                if criteria and budget_max > 0:
+            if contact.role == ContactRole.BUYER:
+                buyer = buyer_match_input_from_criteria(
+                    budget_euro=contact.budget_euro,
+                    search_criteria=contact.search_criteria,
+                    city=contact.city,
+                )
+                if buyer is not None:
                     prop_rows = (
                         await session.execute(
                             text(
@@ -680,54 +785,49 @@ class PostgresCrmRepository:
                             {"tenant_agency_id": ctx.agency_id},
                         )
                     ).mappings().all()
-                matched_titles: list[str] = []
-                for pr in prop_rows:
-                    match = compute_compatibility(
-                        PropertyMatchInput(
-                            price=int(pr["price_euro"]),
-                            estimated_works=0,
-                            sector=str(pr["sector"] or ""),
-                            property_type=str(pr["property_type"] or ""),
-                            surface=int(pr["surface_m2"] or 0),
-                            bedrooms=int(pr["bedrooms"] or 0),
-                            rooms=int(pr["rooms"] or 1),
-                            dpe=str(pr["dpe"] or "C"),
-                        ),
-                        BuyerMatchInput(
-                            budget_max=budget_max,
-                            sectors=criteria.get("sectors") or ([contact.city] if contact.city else []),
-                            property_type=(criteria.get("property_types") or [""])[0],
-                            min_surface=float(criteria.get("min_surface_m2") or 0),
-                            min_rooms=int(criteria.get("min_rooms") or 0),
-                            essential_criteria=[],
-                            max_surface=float(criteria["max_surface_m2"]) if criteria.get("max_surface_m2") is not None else None,
-                            max_rooms=criteria.get("max_rooms"),
-                            property_types=criteria.get("property_types"),
-                        ),
-                    )
-                    if match.score >= 65:
-                        matched_titles.append(f"{pr['title']} ({match.score}%)")
-                if matched_titles:
-                    await session.execute(
-                        text(
-                            """
-                            INSERT INTO agency_notifications (
-                              agency_id, event_type, severity, title, detail, link_section, target_id
-                            ) VALUES (
-                              CAST(:aid AS uuid), 'BUYER_MATCH_FOUND', 'SUCCESS', :title, :detail, 'matching', :tid
+                    labels = matched_property_labels(
+                        buyer,
+                        [
+                            (
+                                str(pr["title"]),
+                                PropertyMatchInput(
+                                    price=int(pr["price_euro"]),
+                                    estimated_works=0,
+                                    sector=str(pr["sector"] or ""),
+                                    property_type=str(pr["property_type"] or ""),
+                                    surface=int(pr["surface_m2"] or 0),
+                                    bedrooms=int(pr["bedrooms"] or 0),
+                                    rooms=int(pr["rooms"] or 1),
+                                    dpe=str(pr["dpe"] or "C"),
+                                ),
                             )
-                            """
-                        ),
-                        {
-                            "aid": ctx.agency_id,
-                            "title": f"Acquéreur compatible : {contact.full_name}"[:200],
-                            "detail": (
-                                f"Budget {contact.budget_euro:,} € ({contact.city or 'multi-secteurs'}) • Biens compatibles : {', '.join(matched_titles[:3])}"
-                                .replace(",", " ")
-                            )[:300],
-                            "tid": contact.id,
-                        },
+                            for pr in prop_rows
+                        ],
                     )
+                    if labels:
+                        title, detail = buyer_match_notification_message(
+                            contact_name=contact.full_name,
+                            budget_euro=contact.budget_euro,
+                            city=contact.city,
+                            labels=labels,
+                        )
+                        await session.execute(
+                            text(
+                                """
+                                INSERT INTO agency_notifications (
+                                  agency_id, event_type, severity, title, detail, link_section, target_id
+                                ) VALUES (
+                                  CAST(:aid AS uuid), 'BUYER_MATCH_FOUND', 'SUCCESS', :title, :detail, 'matching', :tid
+                                )
+                                """
+                            ),
+                            {
+                                "aid": ctx.agency_id,
+                                "title": title[:200],
+                                "detail": detail[:300],
+                                "tid": contact.id,
+                            },
+                        )
             return contact
 
     async def update_contact_search_criteria(
@@ -756,7 +856,7 @@ class PostgresCrmRepository:
                 )
             ).mappings().first()
             if existing is None:
-                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+                raise PermissionError("Contact introuvable ou hors périmètre agence.")
             raw_role = str(existing["contact_type"])
             legacy_roles = {"Acquéreur": ContactRole.BUYER, "Vendeur": ContactRole.SELLER, "Partenaire": ContactRole.PARTNER}
             try:
@@ -772,6 +872,7 @@ class PostgresCrmRepository:
                         """
                         UPDATE crm_contacts
                         SET search_criteria = CAST(:search_criteria AS jsonb),
+                            budget_min = COALESCE(:budget_min, budget_min),
                             budget_max = COALESCE(:budget_max, budget_max)
                         WHERE id = CAST(:contact_id AS uuid)
                           AND agency_id = CAST(:tenant_agency_id AS uuid)
@@ -785,6 +886,11 @@ class PostgresCrmRepository:
                     ),
                     {
                         "search_criteria": json.dumps(normalized_criteria, ensure_ascii=False),
+                        "budget_min": (
+                            int(normalized_criteria.get("min_budget_euro") or 0)
+                            if role == ContactRole.BUYER
+                            else None
+                        ),
                         "budget_max": (
                             int(normalized_criteria.get("max_budget_euro") or 0)
                             if role == ContactRole.BUYER
@@ -796,7 +902,7 @@ class PostgresCrmRepository:
                 )
             ).mappings().first()
             if row is None:
-                raise ValueError("Contact introuvable, archivé ou anonymisé.")
+                raise PermissionError("Contact introuvable ou hors périmètre agence.")
             await write_audit_log(
                 session,
                 agency_id=ctx.agency_id,
@@ -831,10 +937,11 @@ class PostgresCrmRepository:
                         SELECT id::text, agency_id::text, entity_id::text AS contact_id, author_user_id::text, content, created_at
                         FROM advisor_private_notes
                         WHERE entity_type = 'CRM_CONTACT' AND entity_id = CAST(:cid AS uuid)
+                          AND agency_id = CAST(:aid AS uuid)
                         ORDER BY created_at DESC
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             return [
@@ -936,8 +1043,11 @@ class PostgresCrmRepository:
                 )
             ).mappings().one()
             await session.execute(
-                text("UPDATE crm_contacts SET last_contacted_at = now(), updated_at = now() WHERE id = CAST(:cid AS uuid)"),
-                {"cid": contact_id},
+                text(
+                    "UPDATE crm_contacts SET last_contacted_at = now(), updated_at = now() "
+                    "WHERE id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)"
+                ),
+                {"cid": contact_id, "aid": ctx.agency_id},
             )
             return ContactExchange(
                 id=row["id"],
@@ -1003,10 +1113,11 @@ class PostgresCrmRepository:
                                 SELECT id::text, status
                                 FROM follow_up_tasks
                                 WHERE contact_id = CAST(:cid AS uuid) AND title = :title
+                                  AND agency_id = CAST(:aid AS uuid)
                                 LIMIT 1
                                 """
                             ),
-                            {"cid": c.id, "title": title},
+                            {"cid": c.id, "title": title, "aid": ctx.agency_id},
                         )
                     ).mappings().first()
                     if existing is None:
@@ -1068,12 +1179,12 @@ class PostgresCrmRepository:
                         """
                         UPDATE follow_up_tasks
                         SET status = 'COMPLETED', updated_at = now()
-                        WHERE id = CAST(:tid AS uuid)
+                        WHERE id = CAST(:tid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         RETURNING id::text, agency_id::text, contact_id::text, contact_name, assigned_to_user_id::text,
                                   title, reason, priority, due_at, auto_generated
                         """
                     ),
-                    {"tid": task_id},
+                    {"tid": task_id, "aid": ctx.agency_id},
                 )
             ).mappings().first()
             if row is None:
@@ -1119,11 +1230,11 @@ class PostgresCrmRepository:
                         """
                         SELECT id::text, channel, summary, occurred_at::text AS created_at
                         FROM contact_exchanges
-                        WHERE contact_id = CAST(:cid AS uuid)
+                        WHERE contact_id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         ORDER BY occurred_at DESC
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             tasks = (
@@ -1132,10 +1243,10 @@ class PostgresCrmRepository:
                         """
                         SELECT id::text, title, status, due_at::date::text AS due_date
                         FROM follow_up_tasks
-                        WHERE contact_id = CAST(:cid AS uuid)
+                        WHERE contact_id = CAST(:cid AS uuid) AND agency_id = CAST(:aid AS uuid)
                         """
                     ),
-                    {"cid": contact_id},
+                    {"cid": contact_id, "aid": ctx.agency_id},
                 )
             ).mappings().all()
             await write_audit_log(
@@ -1189,12 +1300,13 @@ class PostgresCrmRepository:
                             is_anonymized = true,
                             updated_at = now()
                         WHERE is_anonymized = false
+                          AND agency_id = CAST(:aid AS uuid)
                           AND rgpd_retention_until IS NOT NULL
                           AND rgpd_retention_until < :ref_today
                         RETURNING id::text
                         """
                     ),
-                    {"ref_today": ref_today},
+                    {"ref_today": ref_today, "aid": ctx.agency_id},
                 )
             ).scalars().all()
             if purged_ids:

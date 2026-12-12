@@ -253,10 +253,13 @@ class PortfolioAndLeadsService:
                         property_type=(c.search_criteria.get("property_types") or [""])[0],
                         min_surface=float(c.search_criteria.get("min_surface_m2") or 0),
                         min_rooms=int(c.search_criteria.get("min_rooms") or 0),
-                        essential_criteria=[],
+                        essential_criteria=list(c.search_criteria.get("essential_criteria") or []),
                         max_surface=float(c.search_criteria["max_surface_m2"]) if c.search_criteria.get("max_surface_m2") is not None else None,
                         max_rooms=c.search_criteria.get("max_rooms"),
                         property_types=c.search_criteria.get("property_types"),
+                        budget_min=int(c.search_criteria.get("min_budget_euro") or 0),
+                        min_bedrooms=int(c.search_criteria.get("min_bedrooms") or 0),
+                        max_bedrooms=c.search_criteria.get("max_bedrooms"),
                     ),
                 )
                 if score_res.score >= 65:

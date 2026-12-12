@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -29,6 +29,15 @@ import type {
 const FAVORITES_STORAGE_KEY = "monty_favorites_v1";
 const ALERTS_STORAGE_KEY = "monty_saved_search_alerts_v1";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_PORTAL_DOCUMENT_BYTES = 25 * 1024 * 1024;
+const PORTAL_DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
 
 export interface LocalFavoriteSnapshot {
   listing_id: string;
@@ -61,6 +70,8 @@ export function ClientPortalView() {
   const [docTitle, setDocTitle] = useState("");
   const [docCategory, setDocCategory] = useState("FINANCEMENT");
   const [docFileName, setDocFileName] = useState("");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
   const [docMime, setDocMime] = useState("application/pdf");
   const [docSize, setDocSize] = useState(0);
   const [docNotes, setDocNotes] = useState("");
@@ -205,6 +216,18 @@ export function ClientPortalView() {
       setPortalError("Indiquez un libellé de document et un nom de fichier.");
       return;
     }
+    if (!docFile) {
+      setPortalError("Sélectionnez le fichier à transférer dans le coffre sécurisé.");
+      return;
+    }
+    if (!PORTAL_DOCUMENT_MIME_TYPES.has(docMime)) {
+      setPortalError("Format non autorisé : PDF, JPEG, PNG, WebP ou document Word uniquement.");
+      return;
+    }
+    if (docFile.size > MAX_PORTAL_DOCUMENT_BYTES) {
+      setPortalError("Fichier trop volumineux : 25 Mo maximum.");
+      return;
+    }
     setDocBusy(true);
     try {
       const created = await montyApi.addPortalDocument({
@@ -215,12 +238,25 @@ export function ClientPortalView() {
         file_size_bytes: docSize,
         notes: docNotes.trim(),
       });
+      try {
+        await montyApi.uploadPortalDocument(created.id, docFile);
+      } catch (uploadError) {
+        await montyApi.deletePortalDocument(created.id).catch(() => undefined);
+        setPortalError(
+          uploadError instanceof Error
+            ? `Transfert du fichier échoué, la pièce n'a pas été conservée : ${uploadError.message}`
+            : "Transfert du fichier échoué, la pièce n'a pas été conservée."
+        );
+        return;
+      }
       setDocuments((prev) => [created, ...prev]);
       setDocTitle("");
       setDocFileName("");
+      setDocFile(null);
+      if (docInputRef.current) docInputRef.current.value = "";
       setDocNotes("");
       setDocSize(0);
-      setPortalNotice(`Pièce « ${created.title} » indexée dans votre coffre.`);
+      setPortalNotice(`Pièce « ${created.title} » et fichier transférés dans votre coffre.`);
     } catch (err) {
       setPortalError(err instanceof Error ? err.message : "Erreur d'enregistrement documentaire.");
     } finally {
@@ -524,15 +560,34 @@ export function ClientPortalView() {
               Choisir un fichier
               <input
                 type="file"
+                ref={docInputRef}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) {
-                    setDocFileName(file.name);
-                    setDocMime(file.type || "application/pdf");
-                    setDocSize(file.size);
-                    if (!docTitle.trim()) setDocTitle(file.name.replace(/\.[^.]+$/, ""));
+                  if (!file) return;
+                  const mime = file.type || "application/pdf";
+                  if (!PORTAL_DOCUMENT_MIME_TYPES.has(mime)) {
+                    setPortalError("Format non autorisé : PDF, JPEG, PNG, WebP ou document Word uniquement.");
+                    setDocFile(null);
+                    setDocFileName("");
+                    setDocSize(0);
+                    e.target.value = "";
+                    return;
                   }
+                  if (file.size > MAX_PORTAL_DOCUMENT_BYTES) {
+                    setPortalError("Fichier trop volumineux : 25 Mo maximum.");
+                    setDocFile(null);
+                    setDocFileName("");
+                    setDocSize(0);
+                    e.target.value = "";
+                    return;
+                  }
+                  setPortalError(null);
+                  setDocFile(file);
+                  setDocFileName(file.name);
+                  setDocMime(mime);
+                  setDocSize(file.size);
+                  if (!docTitle.trim()) setDocTitle(file.name.replace(/\.[^.]+$/, ""));
                 }}
               />
             </label>

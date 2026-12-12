@@ -930,3 +930,496 @@ Baseline §13 : 272. Nouveaux : `RoleRankSpoofingTests` (+3), `AuthenticatedClai
   d'infrastructure hors production (avertissement).
 - `claim-authenticated` renvoie une session pour l'agence de l'invitation : le client doit
   remplacer son jeton courant (comportement identique au claim public).
+
+---
+
+# 15. Ré-audit indépendant de la PR #64 — CRM acquéreur/vendeur (2026-12-02)
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02` (branche de la PR #64, worktree `/workspace/worktrees/pr64`)
+- Base : `integration/pr54-pr56-2026-12-01` (`0acf5b4`)
+- Date : 2026-12-02
+- Commit(s) : `12c84d6` (code + tests), puis le commit de ce rapport
+- Verdict : **code applicatif validé**, un P1 corrigé, aucun P0 reproductible.
+
+## 15.1 État initial constaté
+
+- HEAD réel de la PR : `fd7454d` (`docs: record final PR 64 CI and Vercel status`), pas le SHA
+  `17ec098` annoncé dans la mission (premier commit de la branche).
+- `git status` : arbre propre, branche alignée sur `origin`.
+- Le rapport `docs/agent-reports/PR64_AUDIT_2026-12-02.md` revendique 406 tests backend OK et
+  la correction de plusieurs anomalies (budget_min, filtres tenant, 400→403 sur notes/échanges/
+  relances).
+- Environnement de test construit pour ce ré-audit : PostgreSQL 16 local, base `monty_pr64_test`,
+  rôle applicatif `monty_app` (`NOSUPERUSER`, `NOBYPASSRLS`), migrations jusqu'à
+  `0031_signed_rls_policy_residuals`, outillage `apksigner`/`openssl` installé pour que les tests
+  APK ne soient pas ignorés. Aucune connexion à Supabase, aucun accès à `main`.
+
+## 15.2 Baseline des tests
+
+| Commande | Résultat | Détail |
+|---|---|---|
+| `python -m compileall -q app tests` | OK | — |
+| `python -m unittest discover -s tests -v` | **406 tests, OK**, 112,532 s | `/tmp/baseline_pr64.log`, aucun échec, aucun skip |
+
+Variables utilisées (identiques à la CI `web-crm-validation.yml`, sans `DATABASE_URL` globale) :
+`ENVIRONMENT=development`, `ENABLE_DEV_AUTH=true`, `DATABASE_URL_SYNC`,
+`MONTY_TEST_DATABASE_URL_SYNC`, `TEST_DATABASE_URL`, `TEST_DATABASE_URL_SYNC`.
+
+## 15.3 Modifications
+
+```
+monty-saas/backend/app/api/v1/crm_router.py                       | 114 +++++++--------
+monty-saas/backend/app/db/postgres_repositories.py                | 111 +++++++--------
+monty-saas/backend/app/domain/crm_service.py                      |   3 +-
+monty-saas/backend/app/domain/real_estate_engines.py              |  65 +++++++
+monty-saas/backend/tests/test_phase2_crm_marketplace.py           |  82 ++++++-
+monty-saas/backend/tests/test_postgres_persistence_integration.py | 143 ++++++++++++---
+monty-saas/backend/tests/test_web_crm_e2e_api.py                  |  76 ++++++-
+```
+
+- Fichiers propriétaires touchés : `app/api/**`, `app/db/**`, `app/domain/**`, `tests/**` — dans
+  le périmètre de la charte backend.
+- Fichiers hors périmètre évités : `monty-saas/frontend/**` (propriété frontend, voir §15.8),
+  `main`, PR #4, aucun déploiement, aucune migration ajoutée.
+
+### P1-1 — Contrat HTTP incohérent sur `PATCH /crm/contacts/{id}/search-criteria`
+
+L'audit précédent avait aligné notes privées, échanges, relances et export RGPD sur 403, mais
+laissé cette route en **400** pour un contact inconnu *ou* appartenant à une autre agence
+(`ValueError("Contact introuvable, archivé ou anonymisé.")`).
+
+Correction : `PermissionError("Contact introuvable ou hors périmètre agence.")` dans
+`PostgresCrmRepository.update_contact_search_criteria` et dans `CrmService._get_scoped_contact`
+(service mémoire). Message identique pour « inconnu » et « autre agence » : aucune fuite
+d'existence.
+
+Contrat final des routes CRM à identifiant de ressource :
+
+| Situation | Code |
+|---|---|
+| Payload ou règles métier invalides (bornes min/max, rôle, statut de mandat) | 400 |
+| Contact inconnu **ou** hors périmètre agence (notes, échanges, relances, export RGPD, critères) | 403 |
+| Lead entrant absent du périmètre (route `/crm/public-leads/{id}`) | 404 |
+
+Le 404 des leads est conservé volontairement (sémantique REST d'une ressource absente) et
+désormais **verrouillé par un test** ; il est signalé en §15.8 si Manus veut un code unique.
+
+### P1-2 — Matching acquéreur dupliqué avec deux sémantiques divergentes
+
+Le matching `critères -> biens compatibles -> BUYER_MATCH_FOUND` existait en deux exemplaires :
+
+- `PostgresCrmRepository.create_contact` : exigeait `search_criteria` non vide **et**
+  `budget_max > 0`, avec repli sur la ville ;
+- `crm_router.create_crm_contact` (mode mémoire) : exigeait seulement `budget_euro > 0`.
+
+Deux implémentations, deux comportements, aucune garantie qu'elles restent alignées.
+
+Correction : helpers de domaine uniques dans `app/domain/real_estate_engines.py`
+(`buyer_match_input_from_criteria`, `matched_property_labels`, `buyer_match_notification_message`)
+utilisés par les deux chemins. Sémantique retenue : un acquéreur avec budget est matché, ses
+critères affinent le matching, la ville sert de secteur par défaut.
+
+### Constat sur le P0 annoncé « matching PostgreSQL absent »
+
+Le P0 de la mission (« la création du contact émet `BUYER_MATCH_FOUND` uniquement dans la branche
+mémoire ») **n'est pas reproductible** sur cette branche. Preuve :
+
+```
+$ git show 0acf5b4:monty-saas/backend/app/db/postgres_repositories.py | grep -c BUYER_MATCH_FOUND
+1
+$ git show HEAD:monty-saas/backend/app/db/postgres_repositories.py | grep -c BUYER_MATCH_FOUND
+1
+```
+
+L'émission existait déjà dans la base de la PR et dans la tête. Le défaut réel était
+l'**absence de test** garantissant ce comportement et la **duplication** ci-dessus. Les deux sont
+corrigés ; le comportement est désormais prouvé par trois tests (unitaire, PostgreSQL réel, HTTP
+réel). Aucune correction de code n'a été inventée pour un défaut inexistant.
+
+### Vérifications sans modification nécessaire
+
+- **Migrations** : `0030_crm_contact_search_criteria` et `0031_signed_rls_policy_residuals`
+  existent en `.sql` + `.py`, le `.py` exécute le `.sql` (aucune divergence possible). Une seule
+  tête Alembic (`0031`). `0031` est forward-only et refuse son downgrade explicitement.
+- **RLS après `upgrade head`** (requêtes `pg_policies` / `pg_class`) :
+  `0` politique utilisant encore `current_setting('app.current_agency_id')` ;
+  `0` table avec RLS active sans politique ; `0` table avec RLS sans `FORCE ROW LEVEL SECURITY`.
+- **Filtres tenant** de l'audit précédent (3.3) présents : purge RGPD, `last_contacted_at`,
+  déduplication `follow_up_tasks`, clôture de relance portent tous
+  `AND agency_id = CAST(:aid AS uuid)`.
+- **Purge RGPD** : `search_criteria` est bien remis à `'{}'::jsonb` (les critères peuvent contenir
+  des données personnelles).
+
+## 15.4 Commandes exécutées et preuves
+
+Échec reproductible **avant** correctif (code applicatif remisé, tests neufs conservés) :
+
+```
+$ git stash push -- app/
+$ python -m unittest tests.test_web_crm_e2e_api
+FAIL: test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation
+  File "tests/test_web_crm_e2e_api.py", line 244, in ...
+    self.assertEqual(forbidden.status_code, 403, forbidden.text)
+AssertionError: 400 != 403 : {"detail":"Contact introuvable, archivé ou anonymisé."}
+$ git stash pop
+```
+
+Après correctif :
+
+```
+$ python -m unittest tests.test_postgres_persistence_integration -v
+Ran 4 tests ... OK     (dont test_buyer_creation_emits_match_notification_in_postgres)
+
+$ python -m unittest tests.test_web_crm_e2e_api -v
+Ran 1 test ... OK      (403 inter-agences, 403 contact inconnu, 400 critères invalides,
+                        404 lead absent, BUYER_MATCH_FOUND persistée)
+
+$ python -m unittest tests.test_phase2_crm_marketplace -v
+Ran 15 tests ... OK    (dont 4 tests unitaires des helpers de matching)
+```
+
+Preuve de persistance de la notification (test PostgreSQL réel) : propriété « T3 Port Marianne
+compatible » (320 000 €) + acquéreur compatible (budget 350 000 €, 3 pièces, 2 chambres) → exactement
+**1** notification `BUYER_MATCH_FOUND`, `target_id` = contact, `link_section = "matching"`, détail
+contenant le titre du bien ; un acquéreur hors budget (90 000 €) n'en reçoit **aucune** ; l'agence B
+ne voit rien.
+
+Note de méthode : deux exécutions intermédiaires ont échoué à cause de variables exportées dans mon
+shell (`RLS_CONTEXT_SECRET`, `DATABASE_URL`) qui écrasaient celles provisionnées par les tests. Après
+`unset` (environnement identique à la CI), la suite est verte. Ce n'était pas un défaut du code.
+
+## 15.5 Tests finaux
+
+| Commande | Résultat | Nombre OK/KO |
+|---|---|---|
+| `python -m compileall -q app tests` | OK | — |
+| `python -m unittest discover -s tests -v` | **OK**, 110,309 s | **412 OK / 0 KO / 0 skip** |
+
+Baseline 406 → 412 : `+4` tests unitaires de helpers, `+1` test d'intégration PostgreSQL,
+`+1` scénario HTTP étendu (même test, assertions supplémentaires).
+
+## 15.6 Sécurité
+
+- [x] Aucun secret, jeton, clé ou donnée personnelle ajouté (le secret RLS de test est généré et
+      provisionné localement, jamais commité)
+- [x] Aucune règle RLS affaiblie : aucune migration modifiée, `0` politique `USING (true)`
+- [x] Aucune révision Alembic en collision : une seule tête, `0031`
+- [x] Aucun déploiement, aucune fusion, `main` et PR #4 intactes
+- Points résiduels : voir §15.7 et §15.8 (quasi-identifiants conservés après anonymisation RGPD,
+  précédence du champ « Budget € » dans le formulaire frontend).
+
+## 15.7 Risques et limites
+
+1. **Sémantique du matching élargie côté PostgreSQL** : un acquéreur avec budget mais sans critères
+   reçoit désormais des suggestions basées sur sa ville. C'est la parité avec le mode mémoire, mais
+   cela peut produire des notifications moins pertinentes. Limité à la création de contact, top 3
+   biens, score ≥ 65.
+2. **Anonymisation RGPD partielle (P2, non corrigé)** : la purge efface nom, prénom, email,
+   téléphone, adresse et `search_criteria`, mais conserve `city`, `sector`, `budget_min`/
+   `budget_max`, `contact_type` et `rgpd_legal_basis`. Ces champs ne sont pas directement identifiants
+   mais forment des quasi-identifiants. Les modifier change le contrat de la purge : décision produit
+   à valider par Manus avant correction.
+3. **Deux codes pour « ressource absente »** : 403 pour les contacts (masque l'existence), 404 pour
+   les leads entrants. Documenté et testé ; à harmoniser seulement si le produit le demande.
+4. **Frontend non audité en profondeur** (hors périmètre backend) : le formulaire de création envoie
+   `max_budget_euro = newBudget > 0 ? newBudget : budgetMaxField`, donc le champ « Budget € »
+   l'emporte sur « Budget max. » alors que l'aide affichée dit l'inverse. À arbitrer par l'agent
+   frontend.
+5. **Supabase distant non testé** : toutes les preuves PostgreSQL viennent d'une base locale réelle
+   avec le rôle applicatif non-superuser ; le projet Supabase de production n'a pas été touché.
+
+## 15.8 BLOCAGES POUR MANUS
+
+- [x] Aucun blocage technique.
+- Points de décision (non bloquants pour la PR) :
+  - `Vercel – apps-mai` reste en échec/quota : hors de mon périmètre, aucune correction inventée.
+  - Arbitrage attendu : harmoniser 404 (leads) et 403 (contacts) sur un seul code ?
+  - Arbitrage attendu : étendre la purge RGPD aux quasi-identifiants (`city`, `sector`, budgets) ?
+  - Signalement frontend ci-dessus (§15.7-4) à transmettre à l'agent propriétaire.
+
+## 15.9 PR candidate
+
+- Titre : `fix(crm): un contrat 403 uniforme et un matching acquéreur unique`
+- Base : `fix/site-completion-2026-12-02` (branche de la PR #64)
+- Dépend de : rien
+- Doit passer avant / après : avant la revue finale de la PR #64
+- Corps prêt dans : ce rapport, §15.3 à §15.5
+
+---
+
+# 16. Missions #66 (protection de main) et #65 (tests & fiabilité) — 2026-12-02
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02`
+- Date : 2026-12-02
+- Résultat : **#66 bloquée par les droits du jeton** (preuves ci-dessous), **#65 partiellement livrée**
+  (volet backend), PR #64 réconciliée.
+
+## 16.1 Mission #66 — protection de `main` : BLOQUÉE, preuve à l'appui
+
+Je ne peux pas appliquer la protection : le jeton dont je dispose est un **jeton d'installation
+GitHub App** auquel la permission `administration` n'a pas été accordée.
+
+```
+$ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: token <jeton>" \
+    https://api.github.com/repos/alexandredmingues-cloud/Apps-MAI/branches/main/protection
+403
+$ # en-tête de la même réponse :
+x-accepted-github-permissions: administration=read
+$ # sonde non destructive d'écriture (corps vide, donc aucun effet possible) :
+$ curl -s -X POST .../rulesets -d '{}'
+403   x-accepted-github-permissions: administration=write
+$ # lecture seule des rulesets (autorisée) :
+$ curl -s .../rulesets
+200 []
+```
+
+Deux conclusions factuelles :
+
+1. `main` n'a **aucun ruleset** (`[]`) et l'API de protection répond 403 : la déclaration « branche
+   non protégée » est confirmée par la lecture des rulesets, pas seulement par l'affichage GitHub.
+2. Aucune écriture n'est possible avec mon jeton, ni via l'API de protection, ni via les rulesets.
+   Je n'ai donc **rien modifié** et je ne prétends pas la mission faite.
+
+### Runbook à exécuter par Manus (jeton `admin:repo` ou propriétaire du dépôt)
+
+Option A — interface : `Settings` → `Rules` → `Rulesets` → `New branch ruleset`.
+
+Option B — API (recommandée, reproductible) :
+
+```bash
+export GH_TOKEN=<jeton avec administration:write>
+cat > /tmp/main-protection.json <<'JSON'
+{
+  "name": "protect-main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_linear_history" },
+    { "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": true,
+        "allowed_merge_methods": ["squash", "merge"]
+      } },
+    { "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "Backend FastAPI & PostgreSQL Tests" },
+          { "context": "Frontend Next.js Typecheck & Build" }
+        ]
+      } }
+  ]
+}
+JSON
+gh api --method POST /repos/alexandredmingues-cloud/Apps-MAI/rulesets --input /tmp/main-protection.json
+```
+
+Puis vérifier :
+
+```bash
+gh api /repos/alexandredmingues-cloud/Apps-MAI/rulesets --jq '.[].name'
+gh api /repos/alexandredmingues-cloud/Apps-MAI/branches/main/protection --jq '.required_status_checks.contexts'
+```
+
+### Deux pièges à trancher avant d'activer
+
+1. **`MON-AGENT Web CRM Validation` ne peut pas être une vérification requise.** Ce workflow est
+   filtré par `paths` (`monty-saas/backend/**`, `monty-saas/frontend/**`) : une PR qui ne touche que
+   `docs/` ne déclencherait jamais ces jobs et resterait **bloquée indéfiniment**. Les contextes
+   proposés ci-dessus viennent de `Monty CI — Tri-Platform Verification`, qui tourne sur toute PR
+   vers `main` sans filtre de chemins. Si ces jobs sont instables, il faut d'abord un job agrégateur
+   toujours exécuté — c'est une modification de `.github/workflows/**`, hors de mon périmètre.
+2. **`strict_required_status_checks_policy: true`** impose une branche à jour avec `main` avant
+   fusion : plus sûr, mais chaque commit sur `main` invalide les PR ouvertes. À confirmer selon le
+   nombre de PR simultanées.
+
+## 16.2 Mission #65 — volet backend
+
+| Point demandé | État | Preuve |
+|---|---|---|
+| Playwright acquéreur / vendeur | **hors périmètre backend** | aucune modification ; à attribuer à l'agent frontend |
+| Persistance après reconnexion | déjà couvert, conservé | `test_data_persists_across_reconnect_and_rls_isolates_agencies` (nouveau moteur + nouveau processus) |
+| Isolation inter-agences | déjà couvert, conservé | suite RLS + `test_buyer_seller_criteria_persist_after_logout_and_tenant_isolation` (403 inter-agences) |
+| Résistance aux erreurs API | **ajouté** | `tests/test_api_error_resistance.py` (3 tests) |
+| Redémarrage API / worker ARQ | partiel | état persisté + rejeu de job idempotent ; pas de test de redémarrage ARQ réel avec Redis (aucun Redis dans l'environnement de test) |
+| Idempotence des tâches | **ajouté** | import CSV rejoué (0 importé / 2 doublons), sweep RGPD rejoué (0 anonymisé), purge PostgreSQL rejouée (1 puis 0) |
+| Audit RGPD | partiel | purge, export et effacement de `search_criteria` testés ; quasi-identifiants conservés (§15.7-2) |
+
+### Nouveau fichier `tests/test_api_error_resistance.py`
+
+Trois propriétés vérifiées sans mock applicatif (seule la fabrique de sessions est remplacée par une
+fabrique pointant sur un port fermé `127.0.0.1:1`) :
+
+1. `GET /api/v1/crm/contacts` avec PostgreSQL injoignable → code 5xx, et la réponse ne contient ni
+   `postgresql`, ni `asyncpg`, ni `Traceback`, ni l'identifiant de connexion ;
+2. `GET /api/v1/health` reste **200** pendant la panne : l'API ne tombe pas avec la base ;
+3. requête anonyme ou jeton forgé → **401** sans tentative de connexion à la base.
+
+### Idempotence mesurée
+
+```
+test_worker_jobs_are_idempotent_when_replayed ... ok
+  import CSV   : 1er passage -> imported=1, skipped_duplicates=1
+                 2e passage  -> imported=0, skipped_duplicates=2
+  sweep RGPD   : 1er passage -> anonymized=1
+                 2e passage  -> anonymized=0
+  état final   : 1 contact anonymisé, nom remplacé par « [Contact anonymisé RGPD] »
+test_rgpd_purge_is_tenant_scoped ... ok
+  purge PostgreSQL rejouée -> 1 puis 0 (état persisté, donc rejeu sûr après redémarrage du worker)
+```
+
+## 16.3 PR #64 — réconciliation des preuves
+
+- Tests : **406** (base) → **412** (ré-audit §15) → **416** avec 0 skip (cette mission). Les mentions
+  « 406 tests » du corps de PR et des anciens rapports sont périmées ; la valeur de référence est 416.
+- CI : `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` passent
+  sur `c573dc3` (constat GitHub de Manus, 12:39 UTC) **et sur `eab5c76`** (vérification directe des
+  check-runs, `conclusion: success` pour les deux workflows). `Supabase Preview` reste `skipped`.
+- Vercel : `apps-mai` a `rootDirectory = monty-saas/backend`, ce qui est une erreur de configuration
+  du projet Vercel (le site à héberger est `monty-saas/frontend`). Ce n'est pas corrigeable depuis le
+  dépôt : action requise dans Vercel → Project Settings → General → Root Directory. Je n'ai rien
+  modifié côté backend pour compenser.
+- Supabase Preview : `skipped` ≠ validation distante ; aucune preuve Supabase réelle n'existe à ce
+  jour. Toutes mes preuves PostgreSQL viennent d'une base locale PG 17 réelle.
+
+## 16.4 Tests finaux de cette mission
+
+| Commande | Résultat |
+|---|---|
+| `python -m compileall -q app tests` | OK |
+| `python -m unittest discover -s tests -v` | **416 tests, OK**, 0 échec, 0 skip |
+
+Détail de l'environnement reconstruit (conteneur neuf) : PostgreSQL 17 local, base `monty_pr64_test`
+avec `monty_app` (`NOSUPERUSER`, `NOBYPASSRLS`), `alembic upgrade head` → `0031`, `apksigner` et
+`openssl` installés pour que les 8 tests APK ne soient pas ignorés.
+
+## 16.5 BLOCAGES POUR MANUS
+
+1. **#66 impossible pour moi** : jeton GitHub App sans `administration`. Runbook prêt en §16.1 ;
+   nécessite un jeton `admin:repo` ou une action dans l'interface GitHub.
+2. **Playwright (#65)** : hors périmètre backend, non traité.
+3. **Redémarrage ARQ réel** : aucun Redis dans l'environnement de test ; la preuve apportée porte sur
+   la persistance et le rejeu, pas sur un redémarrage de processus ARQ.
+4. **Vercel `apps-mai`** : `rootDirectory` erroné, action hors dépôt.
+5. Décisions produit toujours ouvertes : 403 vs 404, quasi-identifiants RGPD, précédence du budget
+   dans le formulaire frontend (§15.7).
+
+---
+
+# 17. Contrôle des commits Hands et de leur CI — 2026-12-03
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02` (PR #64)
+- Objet : récupérer les nouveaux commits, vérifier leur CI, reproduire localement.
+- Verdict : **CI verte sur la tête `aa7e95a`, reproduite localement (474 tests, 0 skip)**.
+  Le seul statut rouge est **Vercel (quota de déploiement)**, pas du code.
+
+## 17.1 Récupération des commits
+
+```
+fd7454d -> aa7e95a   fix/site-completion-2026-12-02   (+15 commits Hands)
+```
+
+Mes 4 commits du ré-audit et de la mission #65 sont **tous conservés** (aucune réécriture
+d'historique) :
+
+```
+12c84d6 PRESENT   c573dc3 PRESENT   eab5c76 PRESENT   c3f2b1f PRESENT
+```
+
+**Piège rencontré et à retenir** : ce worktree a un refspec restreint
+(`+refs/heads/main:refs/remotes/origin/main`). Un `git fetch origin` ordinaire ne rafraîchit donc
+**pas** la branche de PR et laisse croire que la tête distante est `fd7454d`. Il faut :
+
+```bash
+git fetch origin refs/heads/fix/site-completion-2026-12-02:refs/remotes/origin/fix/site-completion-2026-12-02
+```
+
+## 17.2 CI des nouveaux commits (check-runs GitHub)
+
+| Commit | Backend PG16 | Frontend | Playwright E2E | Remarque |
+|---|---|---|---|---|
+| `4464688` | success | success | success | |
+| `2b301f5` | success | success | success | |
+| `dd92ac8` | success | success | success | |
+| `3e4e413` | success | success | success | |
+| `670d998` | success | success | success | ajoute la déduplication push/PR |
+| `1f48d56` | success | success | success | test ARQ réel exécuté |
+| `78cb9a9`, `31dcf15`, `e0ebbe0`, `9e4c9fb`, `d1f2ef6`, `52decaa` | — | — | — | aucun check-run : commits poussés en lot, seul le sommet du lot est testé |
+| `352e6ff` | success | success | success | |
+| `35907b2` | success | success | success | |
+| `aa7e95a` (tête) | success | success | success | 3 check-runs « cancelled » = doublons annulés par `670d998` |
+
+Journal du job backend de la tête :
+
+```
+Ran 474 tests in 165.861s
+OK          (0 skipped)
+```
+
+Le test ARQ réel `test_api_and_worker_restart_during_arq_import` **s'exécute** en CI (service
+`redis:7` provisionné, `TEST_REDIS_URL` défini) : il n'est pas ignoré.
+
+## 17.3 Seul statut rouge : Vercel
+
+```
+Vercel – apps-mai      failure  "Deployment rate limited — retry in 24 hours"
+Vercel – apps-monagent failure  "Deployment rate limited — retry in 24 hours"
+=> mergeable_state: "unstable"
+```
+
+Ce n'est pas un échec de build ni de test : le compte Vercel a atteint son quota de déploiements sur
+l'offre gratuite. Conséquence factuelle : **aucune preview Vercel ne peut être produite pendant 24 h**,
+donc aucune validation visuelle de la bêta via Vercel avant ce délai.
+
+## 17.4 Reproduction locale indépendante
+
+Environnement reconstruit : PostgreSQL 17 local, base `monty_pr64_test`, rôle `monty_app`
+(`NOSUPERUSER`, `NOBYPASSRLS`), `alembic upgrade head` → **`0036_global_no_runtime_delete`**,
+Redis 7 local, `apksigner` + `openssl`.
+
+| Commande | Résultat |
+|---|---|
+| `python -m compileall -q app tests` | OK |
+| `python -m unittest discover -s tests` (sans Redis) | 474 tests, OK, **1 skip** (test ARQ réel) |
+| `python -m unittest tests.test_arq_worker_restart -v` (avec Redis) | OK, 13,9 s |
+| `python -m unittest discover -s tests` (avec Redis) | **474 tests, OK, 0 skip**, 153,1 s |
+
+Les chiffres locaux sont identiques à ceux de la CI (474 / 0 skip).
+
+## 17.5 Ce que Hands a ajouté (lecture rapide)
+
+- Migrations `0033_users_rls_hardening`, `0034_firebase_rpc_trust`, `0035_firebase_client_identity`,
+  `0036_global_no_runtime_delete` : RLS forcée sur `users`, échange Firebase qui ne fait plus confiance
+  à un drapeau fourni par l'appelant, identité interne réelle pour les clients Firebase, suppression
+  du `DELETE` runtime sur les tables globales.
+- `tests/test_arq_worker_restart.py` (test réel API + worker avec Redis) et
+  `tests/test_arq_worker_recovery.py` (rejeu idempotent après redémarrage) : le point « redémarrage
+  ARQ » de la mission #65, qui était partiel dans mon rapport §16.2, est désormais couvert par un test
+  réel exécuté en CI.
+- Playwright E2E CRM acquéreur/vendeur côté frontend (`monty-saas/frontend/playwright.config.ts`),
+  également vert en CI.
+- Durcissement HTTP supplémentaire (`test_http_hardening.py` +65 lignes), rate-limit des
+  authentifications publiques, confiance Render pour l'IP cliente.
+
+## 17.6 Ce qui reste avant de déclarer la bêta prête
+
+1. **Vercel** : quota épuisé, aucune preview possible pendant 24 h ; les deux projets répondent
+   `failure` pour cette raison uniquement.
+2. **Supabase distant** : `Supabase Preview` = `skipped`. Aucune preuve d'exécution sur le projet
+   Supabase réel ; toutes les preuves PostgreSQL sont locales (PG 17) ou CI (PG 16).
+3. **Protection de `main` (#66)** : toujours non appliquée (`rulesets: []`). Runbook en §16.1.
+4. **PR #64** : toujours en **brouillon**, base `integration/pr54-pr56-2026-12-01` et non `main`.
+   Aucune fusion effectuée par moi.
+5. `mergeable_state: unstable` tant que Vercel reste en échec ; `mergeable: true` sur le plan du code.
+

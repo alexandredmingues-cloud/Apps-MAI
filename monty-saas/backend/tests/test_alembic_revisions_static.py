@@ -555,3 +555,125 @@ class MigrationConcurrencyTests(unittest.TestCase):
         self.assertIn("pg_advisory_lock", env)
         self.assertIn("pg_advisory_unlock", env)
         self.assertIn("_MIGRATION_LOCK_KEY", env)
+
+    def test_env_accepts_standard_postgresql_dsn_with_psycopg3(self) -> None:
+        env = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
+        self.assertIn('database_url.startswith("postgresql://")', env)
+        self.assertIn('"postgresql://", "postgresql+psycopg://"', env)
+
+
+class UsersRlsMigrationTests(unittest.TestCase):
+    """0033 : la table globale users ne doit plus être ouverte au rôle runtime."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0033_users_rls_hardening.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0033_users_rls_hardening.py")
+
+    def test_revision_chains_after_0032(self) -> None:
+        self.assertEqual(self.module.revision, "0033_users_rls_hardening")
+        self.assertEqual(self.module.down_revision, "0032_client_doc_notify_rpc")
+
+    def test_users_are_forced_under_rls(self) -> None:
+        self.assertIn("ALTER TABLE public.users ENABLE ROW LEVEL SECURITY", self.sql)
+        self.assertIn("ALTER TABLE public.users FORCE ROW LEVEL SECURITY", self.sql)
+        self.assertIn("CREATE POLICY users_select_tenant", self.sql)
+
+    def test_runtime_role_loses_direct_writes(self) -> None:
+        self.assertIn("REVOKE INSERT, UPDATE, DELETE ON TABLE public.users FROM monty_app", self.sql)
+        self.assertIn("GRANT SELECT ON TABLE public.users TO monty_app", self.sql)
+
+    def test_email_check_and_login_timestamp_use_security_definer_rpcs(self) -> None:
+        self.assertIn("FUNCTION public.monty_auth_email_exists(citext)", self.sql)
+        self.assertIn("FUNCTION public.monty_auth_mark_login(uuid)", self.sql)
+        self.assertIn("OWNER TO monty_auth", self.sql)
+
+    def test_downgrade_refuses_to_reopen_users(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
+
+
+class FirebaseRpcTrustMigrationTests(unittest.TestCase):
+    """0034 : aucun rattachement Firebase fondé sur un booléen appelant."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0034_firebase_rpc_trust.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0034_firebase_rpc_trust.py")
+
+    def test_revision_chains_after_0033(self) -> None:
+        self.assertEqual(self.module.revision, "0034_firebase_rpc_trust")
+        self.assertEqual(self.module.down_revision, "0033_users_rls_hardening")
+
+    def test_exchange_never_updates_users(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_exchange(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_exchange")]
+        self.assertNotIn("UPDATE public.users", body)
+        self.assertIn("u.firebase_uid = p_firebase_uid", body)
+        self.assertIn("p_email_verified boolean", body)
+
+    def test_linking_is_service_only(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_service_link_firebase_identity(") :]
+        self.assertIn("GRANT EXECUTE ON FUNCTION public.monty_service_link_firebase_identity", self.sql)
+        self.assertIn("TO monty_service;", self.sql)
+        self.assertNotIn("TO monty_app, monty_service;", body)
+
+    def test_downgrade_refuses_to_restore_caller_trust(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
+
+
+class FirebaseClientIdentityMigrationTests(unittest.TestCase):
+    """0035 : les clients Firebase reçoivent des UUID réels et ne rattachent aucun e-mail."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0035_firebase_client_identity.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0035_firebase_client_identity.py")
+
+    def test_revision_chains_after_0034(self) -> None:
+        self.assertEqual(self.module.revision, "0035_firebase_client_identity")
+        self.assertEqual(self.module.down_revision, "0034_firebase_rpc_trust")
+
+    def test_existing_email_is_refused_not_linked(self) -> None:
+        body = self.sql[self.sql.index("FUNCTION public.monty_auth_firebase_resolve_client(") :]
+        body = body[: body.index("ALTER FUNCTION public.monty_auth_firebase_resolve_client")]
+        self.assertIn("IF EXISTS (SELECT 1 FROM public.users WHERE email = p_email) THEN", body)
+        self.assertIn("RETURN;", body)
+        self.assertIn("m.role IN ('BUYER', 'SELLER')", body)
+
+    def test_only_buyer_and_seller_can_be_created(self) -> None:
+        self.assertIn("IF v_role NOT IN ('BUYER', 'SELLER') THEN", self.sql)
+        self.assertIn("INSERT INTO public.agency_memberships", self.sql)
+
+    def test_downgrade_refuses_to_restore_non_uuid_identity(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))
+
+
+class GlobalTableDeleteMigrationTests(unittest.TestCase):
+    """0036 : le rôle runtime ne supprime pas les tables globales."""
+
+    def setUp(self) -> None:
+        self.sql = (VERSIONS_DIR / "0036_global_tables_no_runtime_delete.sql").read_text(encoding="utf-8")
+        self.module = _load_module(VERSIONS_DIR / "0036_global_tables_no_runtime_delete.py")
+
+    def test_revision_chains_after_0035(self) -> None:
+        self.assertEqual(self.module.revision, "0036_global_no_runtime_delete")
+        self.assertEqual(self.module.down_revision, "0035_firebase_client_identity")
+
+    def test_each_global_table_loses_runtime_delete(self) -> None:
+        for table in (
+            "agent_governance_state",
+            "country_jurisdiction_packs",
+            "dvf_mutations_cache",
+            "mobile_app_releases",
+            "monty_ai_engine_configs",
+            "whatsapp_consent_events",
+        ):
+            self.assertIn(f"REVOKE DELETE ON TABLE public.{table} FROM monty_app;", self.sql)
+
+    def test_downgrade_refuses_to_restore_delete(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            self.module.downgrade()
+        self.assertIn("forward-only", str(raised.exception))

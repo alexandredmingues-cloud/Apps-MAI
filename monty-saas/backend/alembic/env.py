@@ -15,6 +15,10 @@ if database_url.startswith("postgresql+asyncpg://"):
     database_url = database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
 elif database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+elif database_url.startswith("postgresql://"):
+    # SQLAlchemy selects psycopg2 for a bare `postgresql://` URL, but this project
+    # ships psycopg 3. Accept the standard DSN used by Render/Supabase.
+    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url)

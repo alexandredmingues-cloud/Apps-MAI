@@ -103,7 +103,7 @@ class V2AuthAndInvitesTests(unittest.TestCase):
         )
         self.assertEqual(invite.role, MontyRole.AGENT)
 
-def test_register_login_and_team_invites(self) -> None:
+    def test_register_login_and_team_invites(self) -> None:
         auth = AuthService()
         settings = load_settings()
         reg = auth.register_agency_director(
@@ -148,13 +148,19 @@ def test_register_login_and_team_invites(self) -> None:
         claimed = auth.claim_invite(
             invite_code=invite.invite_code,
             password="AgentPassword2026!",
+            email=invite.target_email,
             settings=settings,
         )
         self.assertEqual(claimed.role, MontyRole.AGENT)
         self.assertEqual(claimed.agency_id, "agency-france-reseau")
         # Réutilisation impossible
         with self.assertRaises(ValueError):
-            auth.claim_invite(invite_code=invite.invite_code, password="AgentPassword2026!", settings=settings)
+            auth.claim_invite(
+                invite_code=invite.invite_code,
+                password="AgentPassword2026!",
+                email=invite.target_email,
+                settings=settings,
+            )
 
 
 class V2MarketplaceModerationTests(unittest.TestCase):
@@ -308,6 +314,66 @@ class V2StripeBillingAndWorkersTests(unittest.TestCase):
         sweep_res = asyncio.run(run_rgpd_retention_sweep({"crm_service": crm}))
         self.assertEqual(sweep_res["status"], "sweep_completed")
         self.assertEqual(sweep_res["anonymized_count"], 1)
+
+    def test_worker_jobs_are_idempotent_when_replayed(self) -> None:
+        """ARQ rejoue un job après un crash : le rejeu ne doit rien dupliquer ni ré-anonymiser."""
+        crm = CrmService()
+        director = TenantContext(user_id="usr-director", agency_id="agency-france-reseau", role=MontyRole.DIRECTOR)
+        crm.create_contact(
+            director,
+            full_name="Contact Expiré Rejeu",
+            email="rejeu@exemple.fr",
+            role=ContactRole.PROSPECT,
+            country_code=CountryCode.FR,
+            retention_until=(date.today() - timedelta(days=5)).isoformat(),
+        )
+        crm.create_contact(
+            director,
+            full_name="Client Stable",
+            email="stable@exemple.fr",
+            role=ContactRole.BUYER,
+            country_code=CountryCode.FR,
+            city="Lyon",
+            budget_euro=300000,
+        )
+        csv_text = (
+            "nom;email;telephone;ville;budget;role;pays\n"
+            "Nouvelle Venue;nouvelle@exemple.fr;+33612345678;Nantes;250000;BUYER;FR\n"
+            "Client Stable;stable@exemple.fr;0642189011;Lyon;300000;BUYER;FR\n"
+        )
+        job_ctx = {"crm_service": crm}
+        first_import = asyncio.run(
+            run_csv_excel_import_job(
+                job_ctx,
+                agency_id="agency-france-reseau",
+                actor_user_id="usr-director",
+                csv_text=csv_text,
+                default_country="FR",
+            )
+        )
+        self.assertEqual(first_import["imported_count"], 1)
+        self.assertEqual(first_import["skipped_duplicates"], 1)
+
+        replay_import = asyncio.run(
+            run_csv_excel_import_job(
+                job_ctx,
+                agency_id="agency-france-reseau",
+                actor_user_id="usr-director",
+                csv_text=csv_text,
+                default_country="FR",
+            )
+        )
+        self.assertEqual(replay_import["imported_count"], 0, replay_import)
+        self.assertEqual(replay_import["skipped_duplicates"], 2, replay_import)
+
+        first_sweep = asyncio.run(run_rgpd_retention_sweep(job_ctx))
+        self.assertEqual(first_sweep["anonymized_count"], 1)
+        replay_sweep = asyncio.run(run_rgpd_retention_sweep(job_ctx))
+        self.assertEqual(replay_sweep["anonymized_count"], 0, replay_sweep)
+
+        anonymized = [c for c in crm.list_contacts(director) if c.is_anonymized]
+        self.assertEqual(len(anonymized), 1)
+        self.assertEqual(anonymized[0].full_name, "[Contact anonymisé RGPD]")
 
     def test_v2_sql_and_router_security_guards(self) -> None:
         sql_0004 = (BACKEND_DIR / "alembic" / "versions" / "0004_v2_crm_marketplace_sync.sql").read_text(encoding="utf-8")
