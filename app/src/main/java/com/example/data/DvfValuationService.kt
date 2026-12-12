@@ -292,7 +292,7 @@ class DvfValuationService(
                     surfaceM2 = surfaceRaw,
                     rooms = obj.optInt("nombre_pieces_principales", 0),
                     propertyType = typeLocal,
-                    addressLabel = street.ifBlank { "Parcelle proche" },
+                    addressLabel = street.ifBlank { "Adresse non renseignée" },
                     distanceMeters = distMeters
                 )
                 val prev = byMutation[mutationId]
@@ -329,13 +329,12 @@ class DvfValuationService(
 
                 val geom = obj.optJSONObject("geom") ?: obj.optJSONObject("geomlocmut")
                 val coords = geom?.optJSONArray("coordinates")
-                val distMeters = if (coords != null && coords.length() >= 2) {
-                    val tLon = coords.optDouble(0, Double.NaN)
-                    val tLat = coords.optDouble(1, Double.NaN)
-                    if (!tLat.isNaN() && !tLon.isNaN()) haversineMeters(refLat, refLon, tLat, tLon).roundToInt() else 180
-                } else {
-                    180
-                }
+                // Pas de coordonnées = pas de distance fiable : on exclut plutôt que d'inventer 180 m.
+                if (coords == null || coords.length() < 2) continue
+                val tLon = coords.optDouble(0, Double.NaN)
+                val tLat = coords.optDouble(1, Double.NaN)
+                if (tLat.isNaN() || tLon.isNaN()) continue
+                val distMeters = haversineMeters(refLat, refLon, tLat, tLon).roundToInt()
                 if (distMeters > 300) continue
 
                 val dateMut = obj.optString("datemut", "")
@@ -348,7 +347,7 @@ class DvfValuationService(
                         surfaceM2 = surface,
                         rooms = obj.optInt("nb_p_princ", 0),
                         propertyType = normalizedType,
-                        addressLabel = obj.optString("libcomm", "Secteur proche"),
+                        addressLabel = obj.optString("libcomm", "Commune non renseignée"),
                         distanceMeters = distMeters
                     )
                 )

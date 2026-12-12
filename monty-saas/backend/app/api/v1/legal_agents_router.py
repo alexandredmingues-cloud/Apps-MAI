@@ -477,8 +477,46 @@ async def get_dvf_cache_status(
     return _dvf_sync_service.get_cache_status()
 
 
+@legal_agents_router.get("/calculators/dvf/sources")
+async def list_dvf_sources(
+    _ctx: TenantContext = Depends(require_permission(Permission.ESTIMATION_RUN)),
+) -> dict[str, Any]:
+    from app.domain.dvf_official_source import DVF_SOURCES
+
+    return {
+        "sources": [
+            {
+                "key": descriptor.key,
+                "label": descriptor.label,
+                "publisher": descriptor.publisher,
+                "license": descriptor.license,
+                "documentation_url": descriptor.documentation_url,
+                "url_template": descriptor.url_template,
+                "geolocated": descriptor.geolocated,
+                "availability": descriptor.availability,
+                "notes": descriptor.notes,
+            }
+            for descriptor in DVF_SOURCES.values()
+        ]
+    }
+
+
+@legal_agents_router.get("/calculators/dvf/import-runs")
+async def list_dvf_import_runs(
+    limit: int = Query(default=30, ge=1, le=200),
+    _ctx: TenantContext = Depends(require_permission(Permission.AGENCY_MANAGE)),
+    sf=Depends(get_db_session_factory),
+) -> dict[str, Any]:
+    if sf is None:
+        return {"runs": [], "persistence": "unavailable"}
+    runs = await PostgresV2OpsRepository(sf).list_dvf_import_runs(limit=limit)
+    return {"runs": runs, "persistence": "postgresql"}
+
+
 class DvfSyncRequest(BaseModel):
-    sector_code: str = Field(default="69003", min_length=4, max_length=12)
+    sector_code: str = Field(default="34172", min_length=4, max_length=12)
+    code_insee: str = Field(default="", max_length=8)
+    year: int | None = Field(default=None, ge=2014, le=2035)
 
 
 @legal_agents_router.post("/calculators/dvf/sync")
@@ -493,9 +531,24 @@ async def trigger_dvf_sync(
         _dvf_sync_service.sync_sector_from_remote,
         sector_code=sector,
         source_url=settings.dvf_source_url,
+        year=body.year,
+        code_insee=body.code_insee,
     )
-    if sf is not None and report.status == "synced_live":
-        await PostgresV2OpsRepository(sf).upsert_dvf_comparables(
-            sector, _dvf_sync_service.get_cached_comparables(sector)
+    if sf is not None:
+        repo = PostgresV2OpsRepository(sf)
+        if report.status == "synced_live":
+            await repo.upsert_dvf_comparables(sector, _dvf_sync_service.get_cached_comparables(sector))
+        await repo.record_dvf_import_run(
+            sector_code=sector,
+            code_insee=body.code_insee or sector,
+            data_year=report.data_year,
+            source_dataset=report.source_dataset or "dvf_geolocalisee_etalab",
+            source_url=report.source_url,
+            status="COMPLETED" if report.status == "synced_live" else "FAILED",
+            rows_fetched=report.fetched_rows,
+            rows_accepted=report.accepted_rows,
+            rows_rejected=report.rejected_rows,
+            rows_duplicates=report.duplicate_rows,
+            error_message=report.error,
         )
     return report.__dict__

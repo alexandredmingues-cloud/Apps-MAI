@@ -870,6 +870,11 @@ class DvfComparableIn(BaseModel):
     surface_m2: int = Field(ge=10, le=2500)
     property_type: str = Field(min_length=2, max_length=40)
     distance_meters: int = Field(ge=0, le=5000)
+    source: str = Field(default="", max_length=80)
+    source_url: str = Field(default="", max_length=500)
+    collected_at: str = Field(default="", max_length=40)
+    data_kind: str = Field(default="UNKNOWN", max_length=32)
+    validation_status: str = Field(default="UNVERIFIED", max_length=32)
 
     @model_validator(mode="after")
     def _validate_coherent_price_per_m2(self) -> "DvfComparableIn":
@@ -911,6 +916,11 @@ async def calculate_dvf(
                 surface_m2=c.surface_m2,
                 property_type=c.property_type,
                 distance_meters=c.distance_meters,
+                source=c.source,
+                source_url=c.source_url,
+                collected_at=c.collected_at,
+                data_kind=c.data_kind,
+                validation_status=c.validation_status,
             )
             for c in body.comparables
         ],
@@ -928,6 +938,9 @@ async def calculate_dvf(
         ),
     )
     return {
+        "status": report.status,
+        "message": report.message,
+        "data_status": report.data_status,
         "estimated_low_euro": report.estimated_low_euro,
         "estimated_mid_euro": report.estimated_mid_euro,
         "estimated_high_euro": report.estimated_high_euro,
@@ -942,6 +955,13 @@ async def calculate_dvf(
         "min_sample_required": report.min_sample_required,
         "confidence_index": report.confidence_index,
         "confidence_label": report.confidence_label,
+        "confidence_justification": report.confidence_justification,
+        "data_source": report.data_source,
+        "data_collected_at": report.data_collected_at,
+        "period_start": report.period_start,
+        "period_end": report.period_end,
+        "avg_distance_m": report.avg_distance_m,
+        "max_distance_m": report.max_distance_m,
         "data_date": report.data_date,
         "disclaimer": report.disclaimer,
         "justifications": report.justifications,

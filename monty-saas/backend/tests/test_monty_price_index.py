@@ -99,31 +99,24 @@ class MontyPriceIndexTests(unittest.TestCase):
         self.assertEqual(res["confidence_tier"], PriceConfidenceTier.INSUFFICIENT.value)
         self.assertIn("minimum requis", res["explanation_grounded"])
 
-    def test_fr_and_pt_auto_reference_benchmarks(self) -> None:
+    def test_no_synthetic_reference_without_real_comparables(self) -> None:
         engine = MontyPriceEngine()
-        fr_res = engine.evaluate_property(
-            title="T3 Antigone",
-            city="Montpellier",
-            sector_label="Antigone",
-            property_kind="Appartement",
-            asking_price_euro=325_000,
-            surface_m2=75,
-            dpe="B",
-        )
-        self.assertTrue(fr_res["display_badge"])
-        self.assertGreater(fr_res["estimated_market_value"], 150_000)
-
-        pt_res = engine.evaluate_property(
-            title="Apartamento T2 Lisboa",
-            country_code=CountryCode.PT,
-            city="Lisboa",
-            property_kind="Appartement",
-            asking_price_euro=410_000,
-            surface_m2=80,
-            dpe="C",
-        )
-        self.assertTrue(pt_res["display_badge"])
-        self.assertIn("Portugal", pt_res["comparables"]["source_label"])
+        for kwargs in (
+            {"title": "T3 Antigone", "city": "Montpellier", "sector_label": "Antigone"},
+            {"title": "Apartamento T2 Lisboa", "country_code": CountryCode.PT, "city": "Lisboa"},
+        ):
+            res = engine.evaluate_property(
+                property_kind="Appartement",
+                asking_price_euro=325_000,
+                surface_m2=75,
+                dpe="B",
+                **kwargs,
+            )
+            self.assertFalse(res["display_badge"])
+            self.assertEqual(res["category"], PriceIndexCategory.DONNEES_INSUFFISANTES.value)
+            self.assertEqual(res["estimation_status"], "INSUFFICIENT_DATA")
+            self.assertEqual(res["comparables"]["comparables_retained_count"], 0)
+            self.assertIn("insuffisantes", res["estimation_message"].lower())
 
     def test_live_dvf_mode_never_falls_back_to_synthetic_data(self) -> None:
         engine = MontyPriceEngine()
@@ -253,6 +246,7 @@ class MontyPriceIndexTests(unittest.TestCase):
             city="Lyon",
             asking_price_euro=390_000,
             surface_m2=80,
+            explicit_comparables=_make_comps([3900, 4000, 4050, 4100], surface=80),
             record_history=True,
         )
         self.assertEqual(len(engine.list_history(dir_a)), 1)

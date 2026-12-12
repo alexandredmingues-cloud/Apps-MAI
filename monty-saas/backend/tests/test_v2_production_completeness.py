@@ -160,7 +160,7 @@ class V2ProductionCompletenessTests(unittest.TestCase):
         cached = dvf_sync.get_cached_comparables("69003")
         self.assertEqual(cached[0].latitude, 45.7649)
         self.assertEqual(cached[0].longitude, 4.8357)
-        self.assertEqual(cached[0].source, "dvf_api")
+        self.assertEqual(cached[0].source, "dvf_official_import")
 
         # Si la source distante tombe en panne, fallback automatique sur le cache existant
         def down_fetcher(_url: str):
@@ -175,7 +175,12 @@ class V2ProductionCompletenessTests(unittest.TestCase):
         self.assertGreaterEqual(fallback_rep.accepted_rows, 1)
 
         # Job asynchrone ARQ runnable directement
-        job_res = asyncio.run(run_dvf_sync_job({"dvf_service": dvf_sync}, sector_codes=["69003"]))
+        job_res = asyncio.run(
+            run_dvf_sync_job(
+                {"dvf_service": dvf_sync, "dvf_fetcher": lambda _url: ""},
+                sector_codes=["69003"],
+            )
+        )
         self.assertEqual(job_res["status"], "dvf_sync_completed")
 
     def test_ops_migrations_backups_sentry_and_render_urls(self) -> None:

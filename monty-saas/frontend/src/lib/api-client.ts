@@ -1196,11 +1196,24 @@ export const montyApi = {
     }),
 
   // Phase 29 — Monty Price Index & ADEME Open Data DPE
-  lookupAdemeDpe: (params: { postal_code?: string; city?: string; dpe_number?: string; limit?: number }) => {
+  lookupAdemeDpe: (params: {
+    postal_code?: string;
+    city?: string;
+    dpe_number?: string;
+    address?: string;
+    surface_m2?: number;
+    property_kind?: string;
+    limit?: number;
+  }) => {
     const q = new URLSearchParams();
     if (params.postal_code) q.set("postal_code", params.postal_code);
     if (params.city) q.set("city", params.city);
     if (params.dpe_number) q.set("dpe_number", params.dpe_number);
+    if (params.address) q.set("address", params.address);
+    if (typeof params.surface_m2 === "number" && params.surface_m2 > 0) {
+      q.set("surface_m2", String(params.surface_m2));
+    }
+    if (params.property_kind) q.set("property_kind", params.property_kind);
     if (params.limit) q.set("limit", String(params.limit));
     return requestJson<AdemeDpeLookupResponse>(`/api/v1/price-index/ademe-dpe?${q.toString()}`, {}, false);
   },

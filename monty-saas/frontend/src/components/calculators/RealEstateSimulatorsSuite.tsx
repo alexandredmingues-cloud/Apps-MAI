@@ -669,8 +669,16 @@ export function RealEstateSimulatorsSuite({ initialCountry = "FR" }: Props) {
               <div><p className="text-ivoryWarm/70">Prix ajusté / m²</p><p className="text-base font-bold">{estRes.adjusted_price_m2.toLocaleString("fr-FR")} €/m²</p></div>
             </div>
             <p className="text-xs text-slateMuted">
-              Dernière mise à jour des repères marché / DVF :{" "}
-              <strong className="text-emeraldDeep">{estRes.data_date ?? "2026-11-25"}</strong> • {estRes.disclaimer}
+              Statut :{" "}
+              <strong className="text-emeraldDeep">
+                {estRes.data_status === "HYPOTHESIS" || estRes.is_hypothesis
+                  ? "hypothèse indicative non sourcée"
+                  : estRes.data_status === "OFFICIAL_LIVE"
+                  ? "données DVF officielles"
+                  : "données insuffisantes"}
+              </strong>
+              {estRes.data_date ? ` • données au ${estRes.data_date}` : " • aucune date de marché vérifiée"} •{" "}
+              {estRes.source ?? "Paramétrage interne Monty"} • {estRes.disclaimer}
             </p>
           </div>
         )}

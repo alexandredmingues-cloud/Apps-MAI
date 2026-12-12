@@ -686,10 +686,15 @@ class AIToolManager:
             short = sec.name.split(" (")[0].lower()
             if short in lowered or "montpellier" in lowered and len(facts) < 2:
                 invoked.append("sector_benchmark_lookup")
-                sources.append({"label": f"Référentiel {sec.name}", "ref": "MONTPELLIER_SECTORS"})
+                sources.append(
+                    {
+                        "label": f"Hypothèse interne Monty — {sec.name} (non sourcée DVF)",
+                        "ref": "MONTPELLIER_SECTORS",
+                    }
+                )
                 facts.append(
-                    f"Repère secteur {sec.name} : Appartement {sec.price_m2_apartment} €/m² "
-                    f"(évolution {sec.evolution}, tension {sec.tension})."
+                    f"Hypothèse indicative (non sourcée) secteur {sec.name} : Appartement "
+                    f"{sec.price_m2_apartment} €/m² — à ne pas présenter comme une référence de marché actuelle."
                 )
                 break
 

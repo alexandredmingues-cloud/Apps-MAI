@@ -237,16 +237,18 @@ class OrchestratorHardeningAndAdemePriceIndexTests(unittest.TestCase):
             return 200, {
                 "results": [
                     {
-                        "N°DPE": "2434E0012345X",
-                        "Etiquette_DPE": "B",
-                        "Etiquette_GES": "A",
-                        "Conso_5_usages_par_m²_é_primaire": 82.0,
-                        "Emission_GES_5_usages_par_m²": 3.2,
-                        "Nom__commune_(BAN)": "Montpellier",
-                        "Code_postal_(BAN)": "34000",
-                        "Surface_habitable_logement": 78.0,
-                        "Année_construction": 2018,
-                        "Date_établissement_DPE": "2025-09-14",
+                        "numero_dpe": "2434E0012345X",
+                        "etiquette_dpe": "B",
+                        "etiquette_ges": "A",
+                        "conso_5_usages_par_m2_ep": 82.0,
+                        "emission_ges_5_usages_par_m2": 3.2,
+                        "nom_commune_ban": "Montpellier",
+                        "code_postal_ban": "34000",
+                        "surface_habitable_logement": 78.0,
+                        "annee_construction": 2018,
+                        "date_etablissement_dpe": "2025-09-14",
+                        "adresse_ban": "12 Rue de la Verrerie 34000 Montpellier",
+                        "type_batiment": "appartement",
                     }
                 ]
             }
@@ -257,6 +259,8 @@ class OrchestratorHardeningAndAdemePriceIndexTests(unittest.TestCase):
         self.assertFalse(res1["cached"])
         self.assertTrue(res2["cached"])
         self.assertEqual(res2["records"][0]["dpe_label"], "B")
+        self.assertEqual(res2["match_status"], "candidates_only")
+        self.assertFalse(res2["is_verified_for_property"])
 
         def broken_ademe(url: str, timeout: float):
             raise RuntimeError("ADEME timeout")
@@ -265,6 +269,7 @@ class OrchestratorHardeningAndAdemePriceIndexTests(unittest.TestCase):
         self.assertFalse(res_down["reachable"])
         self.assertEqual(res_down["count"], 0)
         self.assertIn("warning", res_down)
+        self.assertEqual(res_down["match_status"], "unavailable")
 
     def test_six_tier_price_index_excellente_affaire_and_disclaimer(self) -> None:
         engine = MontyPriceEngine()

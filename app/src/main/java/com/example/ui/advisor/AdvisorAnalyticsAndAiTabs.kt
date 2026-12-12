@@ -489,7 +489,7 @@ fun AdvisorMarketTab() {
                     Text("Observatoire Montpellier & Métropole", style = MaterialTheme.typography.titleLarge, color = IvoryWarm)
                 }
                 Text(
-                    "Référentiel prix/m², tension locative/résidentielle et performance DPE moyenne sur 9 secteurs clés.",
+                    "Hypothèses internes indicatives (non sourcées DVF) : prix/m², tension et DPE moyen sur 9 secteurs. À confirmer par des mutations officielles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = GoldChampagne
                 )
@@ -540,6 +540,11 @@ fun AdvisorMarketTab() {
                         }
                     }
                     Text(sec.description, style = MaterialTheme.typography.bodySmall, color = SlateMuted)
+                    Text(
+                        "Hypothèse interne non sourcée — ne pas présenter comme un prix de marché actuel.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
                 }
             }
         }

@@ -10,6 +10,13 @@ interface MontyPriceGaugeProps {
   result: MontyPriceIndexResult;
   compact?: boolean;
   onAskAiExplain?: (result: MontyPriceIndexResult) => void;
+  propertyContext?: {
+    address?: string;
+    postalCode?: string;
+    surfaceM2?: number;
+    propertyKind?: string;
+    dpeNumber?: string;
+  };
 }
 
 const CATEGORY_STYLE: Record<
@@ -76,7 +83,7 @@ const ZONES: { key: PriceIndexCategory; label: string; colorClass: string }[] = 
   { key: "TROP_CHER", label: "Trop cher", colorClass: "bg-rose-600" },
 ];
 
-export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: MontyPriceGaugeProps) {
+export function MontyPriceGauge({ result, compact = false, onAskAiExplain, propertyContext }: MontyPriceGaugeProps) {
   const { locale, t } = useMontyLocale();
   const [expanded, setExpanded] = useState(!compact);
   const [hoveredZone, setHoveredZone] = useState<PriceIndexCategory | null>(null);
@@ -85,6 +92,9 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
   const [ademeLoading, setAdemeLoading] = useState(false);
   const [ademeRecords, setAdemeRecords] = useState<AdemeDpeRecord[]>([]);
   const [ademeWarning, setAdemeWarning] = useState<string | null>(null);
+  const [ademeMatchLabel, setAdemeMatchLabel] = useState<string | null>(null);
+  const [ademeVerified, setAdemeVerified] = useState<boolean | null>(null);
+  const [ademeNotes, setAdemeNotes] = useState<string[]>([]);
 
   async function handleLookupAdeme(e: React.FormEvent) {
     e.preventDefault();
@@ -92,20 +102,29 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
     if (!raw) return;
     setAdemeLoading(true);
     setAdemeWarning(null);
+    setAdemeNotes([]);
     try {
       const isCp = /^\d{5}$/.test(raw);
-      const isDpeNum = /^[0-9A-Z]{10,}$/i.test(raw);
+      const isDpeNum = /^[0-9A-Z]{8,20}$/i.test(raw) && /[A-Z]/i.test(raw);
       const res = await montyApi.lookupAdemeDpe({
-        postal_code: isCp ? raw : undefined,
-        dpe_number: isDpeNum ? raw : undefined,
-        city: !isCp && !isDpeNum ? raw : undefined,
+        postal_code: isCp ? raw : result.geocoding?.postcode ?? propertyContext?.postalCode,
+        dpe_number: isDpeNum ? raw : propertyContext?.dpeNumber,
+        address: !isCp && !isDpeNum ? raw : propertyContext?.address,
+        city: !isCp && !isDpeNum && !propertyContext?.address ? raw : undefined,
+        surface_m2: propertyContext?.surfaceM2,
+        property_kind: propertyContext?.propertyKind,
         limit: 4,
       });
       setAdemeRecords(res.records ?? []);
+      setAdemeMatchLabel(res.match_label ?? null);
+      setAdemeVerified(res.is_verified_for_property ?? false);
+      setAdemeNotes(res.verification_notes ?? []);
       if (res.warning) setAdemeWarning(res.warning);
       else if ((res.records ?? []).length === 0) setAdemeWarning("Aucun DPE public trouvé pour ce critère.");
     } catch (err) {
       setAdemeWarning(err instanceof Error ? err.message : "Vérification ADEME indisponible.");
+      setAdemeMatchLabel(null);
+      setAdemeVerified(false);
     } finally {
       setAdemeLoading(false);
     }
@@ -117,8 +136,10 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
       <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-center gap-2">
         <Info className="w-4 h-4 shrink-0 text-slate-500" />
         <span>
-          Monty Price Index non affiché : données comparables insuffisantes ({result.comparables.comparables_retained_count}{" "}
-          références).
+          Données insuffisantes pour une estimation fiable :{" "}
+          {result.comparables.comparables_retained_count} comparable(s) officiel(s) retenu(s)
+          {result.provenance ? ` (minimum requis : ${result.provenance.min_comparables_required})` : ""}. Aucun
+          comparable n&apos;est inventé pour compléter l&apos;échantillon.
         </span>
       </div>
     );
@@ -364,8 +385,12 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slateMuted">
         <span className="inline-flex items-center gap-1">
           <AlertCircle className="w-3 h-3" />
-          Source : {result.comparables.source_label} • Données {result.comparables.data_date || "locales"}
-          {result.data_is_live ? " • DVF live" : " • référentiel indicatif"}
+          Source : {result.comparables.source_label} • Données {result.comparables.data_date || "non datées"} •{" "}
+          {result.data_status === "OFFICIAL_LIVE"
+            ? "DVF officiel"
+            : result.data_status === "PROVIDED_UNVERIFIED"
+            ? "comparables fournis, non vérifiés"
+            : "référentiel indicatif"}
           {typeof result.data_freshness_days === "number"
             ? ` • fraîcheur ${result.data_freshness_days} j`
             : ""}
@@ -412,7 +437,26 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
               {ademeLoading ? "Recherche..." : "Interroger ADEME"}
             </button>
           </form>
+          {ademeMatchLabel && (
+            <div
+              className={`rounded-lg px-2.5 py-1.5 border font-semibold flex flex-wrap items-center gap-2 ${
+                ademeVerified
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                  : "bg-amber-50 border-amber-300 text-amber-900"
+              }`}
+            >
+              <span>{ademeVerified ? "DPE vérifié pour ce bien" : "DPE non attribué à ce bien"}</span>
+              <span className="font-normal">• {ademeMatchLabel}</span>
+            </div>
+          )}
           {ademeWarning && <p className="text-amber-800 font-medium">{ademeWarning}</p>}
+          {ademeNotes.length > 0 && (
+            <ul className="list-disc pl-4 space-y-0.5 text-amber-900/90">
+              {ademeNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
           {ademeRecords.length > 0 && (
             <div className="space-y-1">
               {ademeRecords.map((rec) => (
@@ -423,9 +467,12 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
                   <span>
                     <strong>DPE {rec.dpe_label}</strong> / GES {rec.ges_label} • {rec.city} ({rec.postal_code})
                     {rec.surface_m2 ? ` • ${rec.surface_m2} m²` : ""}
+                    {rec.issued_date ? ` • ${new Date(rec.issued_date).toLocaleDateString("fr-FR")}` : ""}
+                    {rec.address ? ` • ${rec.address}` : ""}
                   </span>
                   <span className="font-mono text-slateMuted">
                     {rec.dpe_number || rec.issued_date}
+                    {rec.property_match ? ` • ${rec.property_match.match_label}` : ""}
                   </span>
                 </div>
               ))}
@@ -434,8 +481,22 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
         </div>
       )}
 
+      {result.provenance && (
+        <div className="rounded-xl bg-white/85 border border-black/10 p-2.5 text-[10px] text-slateMuted space-y-0.5">
+          <p className="font-bold text-obsidianInk">Traçabilité de l&apos;estimation</p>
+          <p>
+            {result.provenance.comparables_retained} comparable(s) retenu(s) sur {result.provenance.period_months} mois •
+            {result.provenance.distance_known === false
+              ? "distance des comparables non disponible"
+              : `distance moyenne ${result.provenance.avg_distance_m} m (max ${result.provenance.max_distance_m} m)`}
+          </p>
+          <p>{result.provenance.confidence_basis}</p>
+        </div>
+      )}
+
       <p className="text-[10px] text-slateMuted/90 leading-snug border-t border-black/10 pt-2">
-        {result.estimation_disclaimer || t.priceIndexDisclaimerFallback}
+        Estimation indicative calculée automatiquement — elle ne remplace pas une expertise immobilière ni une valeur
+        validée par un professionnel. {result.estimation_disclaimer || t.priceIndexDisclaimerFallback}
       </p>
     </div>
   );

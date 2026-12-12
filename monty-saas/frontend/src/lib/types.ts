@@ -249,6 +249,11 @@ export interface IndicativeEstimationResult {
   estimated_high_euro: number;
   market_tension: string;
   data_date?: string;
+  data_status?: "HYPOTHESIS" | "OFFICIAL_LIVE" | "INSUFFICIENT_DATA";
+  is_hypothesis?: boolean;
+  source?: string;
+  source_url?: string;
+  estimation_status?: "INDICATIVE_HYPOTHESIS" | "ESTIMATED" | "INSUFFICIENT_DATA";
   disclaimer: string;
 }
 
@@ -1145,16 +1150,42 @@ export interface AdemeDpeRecord {
   emission_ges_kg_m2_an: number | null;
   city: string;
   postal_code: string;
+  code_insee?: string;
   surface_m2: number | null;
   construction_year: number | null;
   issued_date: string;
+  address?: string;
+  building_type?: string;
+  geocoding_score?: number | null;
   source: string;
+  source_url?: string;
+  property_match?: {
+    address_score: number;
+    surface_delta_ratio: number | null;
+    type_match: boolean;
+    match_level: string;
+    match_label: string;
+  };
 }
+
+export type AdemeDpeMatchStatus =
+  | "verified_number"
+  | "verified_address"
+  | "probable_address"
+  | "candidates_only"
+  | "not_found"
+  | "unavailable";
 
 export interface AdemeDpeLookupResponse {
   source: string;
+  source_url?: string;
+  dataset_id?: string;
   cached: boolean;
   reachable?: boolean;
+  match_status?: AdemeDpeMatchStatus;
+  match_label?: string;
+  is_verified_for_property?: boolean;
+  verification_notes?: string[];
   count: number;
   records: AdemeDpeRecord[];
   warning?: string;
@@ -1190,6 +1221,7 @@ export interface MontyPriceIndexResult {
     data_is_live?: boolean;
     data_freshness_days?: number | null;
     data_provenance?: string;
+    data_status?: string;
     comparables_detail?: {
       mutation_id: string;
       date_mutation: string;
@@ -1206,6 +1238,25 @@ export interface MontyPriceIndexResult {
   data_is_live?: boolean;
   data_freshness_days?: number | null;
   data_provenance?: string;
+  data_status?: string;
+  estimation_status?: "ESTIMATED" | "INSUFFICIENT_DATA";
+  estimation_message?: string;
+  provenance?: {
+    source_label: string;
+    data_provenance: string;
+    data_status: string;
+    data_date: string;
+    data_freshness_days: number | null;
+    comparables_retained: number;
+    comparables_found: number;
+    min_comparables_required: number;
+    period_months: number;
+    max_distance_m: number;
+    avg_distance_m: number;
+    distance_known?: boolean;
+    max_observed_distance_m: number | null;
+    confidence_basis: string;
+  };
   geocoding?: {
     label?: string;
     latitude?: number;

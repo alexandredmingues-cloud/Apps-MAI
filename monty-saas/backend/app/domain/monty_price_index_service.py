@@ -12,8 +12,7 @@ from app.core.rbac import Permission, TenantContext
 from app.core.security import InputSanitizer
 from app.domain.country_packs import CountryCode
 from app.domain.dvf_sync_service import DvfSyncService
-from app.domain.marketplace_service import CITY_COORDINATES
-from app.domain.real_estate_engines import DvfComparable, MONTPELLIER_SECTORS
+from app.domain.real_estate_engines import DvfComparable
 
 
 class PriceIndexCategory(str, Enum):
@@ -89,6 +88,8 @@ class ComparableStats:
     data_is_live: bool = False
     data_freshness_days: int | None = None
     data_provenance: str = ""
+    data_status: str = "INSUFFICIENT"
+    distance_known: bool = True
     comparables_detail: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -116,62 +117,18 @@ class ComparableTransactionService:
         pool: list[DvfComparable] = []
         seen: set[str] = set()
         for comp in explicit_comparables or []:
+            # Une donnée de démonstration ne doit jamais devenir un comparable de marché.
+            if comp.data_kind == "SYNTHETIC_DEMO" or comp.validation_status == "SYNTHETIC":
+                continue
             if comp.mutation_id not in seen:
                 seen.add(comp.mutation_id)
                 pool.append(comp)
-        source_label = source_label_override or "Comparables fournis"
-        if not pool and allow_synthetic_fallback and postal_code and self._dvf.get_cached_comparables(postal_code):
+        source_label = source_label_override or "Comparables fournis par l'appelant (provenance à vérifier)"
+        # Aucune donnée de démonstration n'est générée : sans comparables réels, le moteur
+        # retourne explicitement DONNEES_INSUFFISANTES plutôt qu'un échantillon inventé.
+        if not pool and postal_code and self._dvf.get_cached_comparables(postal_code):
             pool = self._dvf.get_cached_comparables(postal_code)
-            source_label = f"Base DVF officielle (secteur {postal_code})"
-
-        if not pool and allow_synthetic_fallback:
-            # Référentiel secteurs Montpellier
-            combined_loc = f"{city} {sector_label}".lower()
-            for sec in MONTPELLIER_SECTORS:
-                short = sec.name.split(" (")[0].lower()
-                if short in combined_loc:
-                    base_m2 = (sec.price_m2_house or sec.price_m2_apartment) if "maison" in property_kind.lower() else sec.price_m2_apartment
-                    pool = [
-                        DvfComparable(
-                            mutation_id=f"sec-{short[:6]}-{i}",
-                            date_mutation=f"2026-0{(i % 6) + 1}-12",
-                            year=2026,
-                            price_euro=round((base_m2 + (i - 2) * 110) * max(20, surface_m2)),
-                            surface_m2=max(20, surface_m2),
-                            property_type=property_kind,
-                            distance_meters=180 + i * 160,
-                            source="referentiel_secteur",
-                        )
-                        for i in range(6)
-                    ]
-                    source_label = f"Référentiel marché local Monty ({sec.name})"
-                    break
-
-            # Référentiel national FR/PT par ville connue
-            if not pool:
-                city_key = city.strip().lower()
-                matched_city = next((k for k in CITY_COORDINATES if k in city_key), None)
-                if matched_city:
-                    _lat, _lon, c_code, region, ref_m2 = CITY_COORDINATES[matched_city]
-                    adj_m2 = round(ref_m2 * (1.07 if "maison" in property_kind.lower() else 1.0))
-                    pool = [
-                        DvfComparable(
-                            mutation_id=f"city-{matched_city}-{i}",
-                            date_mutation=f"2026-0{(i % 6) + 1}-10",
-                            year=2026,
-                            price_euro=round((adj_m2 + (i - 2) * 125) * max(20, surface_m2)),
-                            surface_m2=max(20, surface_m2),
-                            property_type=property_kind,
-                            distance_meters=350 + i * 240,
-                            source="referentiel_ville",
-                        )
-                        for i in range(5)
-                    ]
-                    source_label = (
-                        f"Référentiel marché Portugal ({matched_city.title()}, {region})"
-                        if c_code == CountryCode.PT
-                        else f"Repères DVF / marché ({matched_city.title()}, {region})"
-                    )
+            source_label = f"Lot DVF officiel importé (secteur {postal_code})"
 
         def _empty(reason: str) -> ComparableStats:
             return ComparableStats(
@@ -184,11 +141,13 @@ class ComparableTransactionService:
                 q3_price_m2=0,
                 dispersion_cv=1.0,
                 avg_distance_m=0,
+                distance_known=False,
                 source_label=reason,
                 data_date="",
                 data_is_live=False,
                 data_freshness_days=None,
                 data_provenance=source_label_override or "",
+                data_status="INSUFFICIENT",
             )
 
         if not pool:
@@ -224,8 +183,11 @@ class ComparableTransactionService:
             if not pool:
                 return _empty("Aucune mutation de surface comparable")
 
+        # distance_meters == 0 signifie « distance inconnue » pour les comparables fournis :
+        # on ne la traite jamais comme une proximité de 0 m.
         dist_filtered = [
-            c for c in pool if c.distance_meters <= config.max_comparable_distance_m
+            c for c in pool
+            if c.distance_meters <= 0 or c.distance_meters <= config.max_comparable_distance_m
         ]
         if not dist_filtered:
             return _empty("Aucune transaction comparable dans le rayon configuré")
@@ -263,7 +225,8 @@ class ComparableTransactionService:
         weighted_sum = 0.0
         weight_total = 0.0
         for val_m2, comp in retained:
-            w_dist = 1.0 / (1.0 + comp.distance_meters / 800.0)
+            effective_distance = comp.distance_meters if comp.distance_meters > 0 else 300
+            w_dist = 1.0 / (1.0 + effective_distance / 800.0)
             w_recency = 1.15 if comp.year >= 2025 else 0.85
             w = w_dist * w_recency
             weighted_sum += val_m2 * w
@@ -275,20 +238,24 @@ class ComparableTransactionService:
         mean_v = statistics.mean(r_vals)
         stdev_v = statistics.pstdev(r_vals) if len(r_vals) >= 2 else 0.0
         cv = round(stdev_v / mean_v, 3) if mean_v > 0 else 0.0
-        avg_dist = round(sum(p[1].distance_meters for p in retained) / len(retained))
+        known_distances = [p[1].distance_meters for p in retained if p[1].distance_meters > 0]
+        distance_known = bool(known_distances)
+        avg_dist = round(sum(known_distances) / len(known_distances)) if known_distances else 0
         latest_date = max(p[1].date_mutation for p in retained)
         try:
             freshness_days = max(0, (date.today() - date.fromisoformat(latest_date[:10])).days)
         except ValueError:
             freshness_days = None
         sources = {c.source for _price, c in retained}
-        data_is_live = any(src in {"dvf_cache_geo", "dvf_cache_sector", "dvf_api"} for src in sources)
+        official_sources = {"dvf_cache_geo", "dvf_cache_sector", "dvf_official_import", "dvf_geolocalisee_etalab"}
+        data_is_live = any(src in official_sources for src in sources)
         if any(src in {"dvf_cache_geo", "dvf_cache_sector"} for src in sources):
             provenance = "dvf_postgres"
-        elif "dvf_api" in sources:
-            provenance = "dvf_api"
+        elif any(src in {"dvf_official_import", "dvf_geolocalisee_etalab"} for src in sources):
+            provenance = "dvf_officiel"
         else:
-            provenance = "referentiel_indicatif"
+            provenance = "comparables_fournis_non_verifies"
+        data_status = "OFFICIAL_LIVE" if data_is_live else "PROVIDED_UNVERIFIED"
         comparables_detail = [
             {
                 "mutation_id": comp.mutation_id,
@@ -320,6 +287,8 @@ class ComparableTransactionService:
             data_is_live=data_is_live,
             data_freshness_days=freshness_days,
             data_provenance=provenance,
+            data_status=data_status,
+            distance_known=distance_known,
             comparables_detail=comparables_detail,
         )
 
@@ -419,7 +388,9 @@ class PriceConfidenceService:
         else:
             score += 5
 
-        if stats.avg_distance_m <= 600:
+        if not stats.distance_known:
+            score -= 5
+        elif stats.avg_distance_m <= 600:
             score += 15
         elif stats.avg_distance_m <= 1400:
             score += 8
@@ -571,8 +542,12 @@ class MontyPriceEngine:
                 "data_is_live": stats.data_is_live,
                 "data_freshness_days": stats.data_freshness_days,
                 "data_provenance": stats.data_provenance,
+                "data_status": stats.data_status,
+                "estimation_status": "INSUFFICIENT_DATA",
+                "estimation_message": "Données insuffisantes pour une estimation fiable.",
                 "geocoding": geocoding_info or {},
                 "adjustment_factors": [],
+                "provenance": self._provenance_payload(stats, cfg),
                 "thresholds": {
                     "excellent_deal_pct": cfg.excellent_deal_pct,
                     "very_good_deal_pct": cfg.very_good_deal_pct,
@@ -664,8 +639,11 @@ class MontyPriceEngine:
             "data_is_live": stats.data_is_live,
             "data_freshness_days": stats.data_freshness_days,
             "data_provenance": stats.data_provenance,
+            "data_status": stats.data_status,
+            "estimation_status": "ESTIMATED",
             "geocoding": geocoding_info or {},
             "adjustment_factors": factors,
+            "provenance": self._provenance_payload(stats, cfg),
             "thresholds": {
                 "excellent_deal_pct": cfg.excellent_deal_pct,
                 "very_good_deal_pct": cfg.very_good_deal_pct,
@@ -677,6 +655,43 @@ class MontyPriceEngine:
             "estimation_disclaimer": PRICE_INDEX_DISCLAIMER,
             "explanation_grounded": explanation,
             "history_record_id": history_record.id if history_record else "",
+        }
+
+    @staticmethod
+    def _provenance_payload(stats: ComparableStats, cfg: PriceIndexConfig) -> dict[str, Any]:
+        distances = [
+            detail.get("distance_meters")
+            for detail in stats.comparables_detail
+            if isinstance(detail.get("distance_meters"), (int, float))
+            and detail.get("distance_meters") > 0
+        ]
+        return {
+            "source_label": stats.source_label,
+            "data_provenance": stats.data_provenance,
+            "data_status": stats.data_status,
+            "data_date": stats.data_date,
+            "data_freshness_days": stats.data_freshness_days,
+            "comparables_retained": stats.comparables_retained_count,
+            "comparables_found": stats.comparables_found_count,
+            "min_comparables_required": cfg.min_comparables_required,
+            "period_months": cfg.max_comparable_age_months,
+            "max_distance_m": cfg.max_comparable_distance_m,
+            "avg_distance_m": stats.avg_distance_m,
+            "distance_known": stats.distance_known,
+            "max_observed_distance_m": max(distances) if distances else None,
+            "confidence_basis": (
+                "Aucun comparable officiel retenu : estimation impossible."
+                if stats.comparables_retained_count == 0
+                else (
+                    f"{stats.comparables_retained_count} comparable(s) officiel(s) sur "
+                    f"{cfg.max_comparable_age_months} mois, "
+                    + (
+                        f"distance moyenne {stats.avg_distance_m} m."
+                        if stats.distance_known
+                        else "distance des comparables non disponible."
+                    )
+                )
+            ),
         }
 
     def list_history(self, ctx: TenantContext, limit: int = 50) -> list[PriceIndexHistoryRecord]:

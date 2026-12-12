@@ -202,7 +202,16 @@ class _FakeSession:
                 grouped[item["sector_code"]] = grouped.get(item["sector_code"], 0) + 1
             return _FakeResult(
                 [
-                    {"sector_code": sec, "cnt": cnt, "last_sync": "2026-11-25T10:15:00Z"}
+                    {
+                        "sector_code": sec,
+                        "cnt": cnt,
+                        "last_sync": "2026-11-25T10:15:00Z",
+                        "usable": cnt,
+                        "synthetic": 0,
+                        "unknown": 0,
+                        "last_collected": "2026-11-25T10:15:00Z",
+                        "latest_data_year": 2026,
+                    }
                     for sec, cnt in sorted(grouped.items())
                 ]
             )

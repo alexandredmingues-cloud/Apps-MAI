@@ -30,7 +30,9 @@ from app.services.openai_news_adapter import generate_dual_audience_briefing
 news_router = APIRouter()
 _repo = NewsHubRepository()
 
-# Référentiel national multi-villes France + repères Portugal isolés (pour estimations indicatives)
+# Repères internes utilisés UNIQUEMENT pour un calcul d'hypothèse indicative.
+# Ces valeurs ne sont pas des références de marché sourcées DVF : elles sont exposées
+# avec `data_status = "HYPOTHESIS"` et ne doivent jamais être présentées comme actuelles.
 NATIONAL_BENCHMARKS_M2: dict[str, tuple[int, int, str]] = {
     "Paris (Île-de-France)": (9650, 11200, "Très forte"),
     "Lyon (Auvergne-Rhône-Alpes)": (4950, 5600, "Forte"),
@@ -318,10 +320,16 @@ async def public_indicative_estimation(body: IndicativeEstimationRequest) -> dic
         "estimated_mid_euro": mid,
         "estimated_high_euro": high,
         "market_tension": tension,
-        "data_date": "2026-11-25",
+        "data_status": "HYPOTHESIS",
+        "is_hypothesis": True,
+        "source": "Paramétrage interne Monty — repère indicatif non sourcé",
+        "source_url": "",
+        "data_date": "",
+        "estimation_status": "INDICATIVE_HYPOTHESIS",
         "disclaimer": (
-            "Fourchette indicative basée sur les repères médians nationaux Monty. "
-            "Pour un avis de valeur opposable, demandez une expertise locale avec comparables DVF exacts."
+            "Hypothèse indicative fondée sur un repère interne non sourcé : ce n'est pas une "
+            "référence de marché DVF, ni une expertise immobilière. Pour un avis de valeur, "
+            "utilisez le Monty Price Index sur comparables DVF officiels ou une expertise locale."
         ),
     }
 

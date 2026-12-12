@@ -249,8 +249,14 @@ export function computeIndicativeEstimationLocal(params: {
     estimated_mid_euro: mid,
     estimated_high_euro: Math.round((mid * 1.07) / 500) * 500,
     market_tension: sec.tension,
+    data_date: "",
+    data_status: "HYPOTHESIS",
+    is_hypothesis: true,
+    source: "Paramétrage interne Monty — repère indicatif non sourcé",
+    source_url: "",
+    estimation_status: "INDICATIVE_HYPOTHESIS",
     disclaimer:
-      "Fourchette indicative nationale basée sur les repères Monty. Ne remplace pas une expertise locale sur comparables DVF.",
+      "Hypothèse indicative fondée sur des repères internes non sourcés. Ce n'est pas une référence de marché DVF ni une expertise immobilière.",
   };
 }
 

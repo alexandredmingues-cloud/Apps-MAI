@@ -459,17 +459,34 @@ class PostgresV2OpsRepository:
                         """
                         INSERT INTO dvf_mutations_cache
                           (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters,
-                           latitude, longitude, source, synced_at)
+                           latitude, longitude, source, address_label, source_dataset, source_url, collected_at, data_year,
+                           nature_mutation, code_insee, code_postal, cadastral_refs, rooms, land_surface_m2,
+                           validation_status, data_kind, synced_at, updated_at)
                         VALUES
                           (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters,
-                           :latitude, :longitude, :source, now())
+                           :latitude, :longitude, :source, :address_label, :source_dataset, :source_url, :collected_at::timestamptz,
+                           :data_year, :nature_mutation, :code_insee, :code_postal, :cadastral_refs, :rooms, :land_surface_m2,
+                           :validation_status, :data_kind, now(), now())
                         ON CONFLICT (mutation_id) DO UPDATE SET
                           price_euro = EXCLUDED.price_euro,
                           surface_m2 = EXCLUDED.surface_m2,
                           latitude = EXCLUDED.latitude,
                           longitude = EXCLUDED.longitude,
                           source = EXCLUDED.source,
-                          synced_at = now()
+                          address_label = EXCLUDED.address_label,
+                          source_dataset = EXCLUDED.source_dataset,
+                          source_url = EXCLUDED.source_url,
+                          collected_at = EXCLUDED.collected_at,
+                          data_year = EXCLUDED.data_year,
+                          nature_mutation = EXCLUDED.nature_mutation,
+                          code_insee = EXCLUDED.code_insee,
+                          code_postal = EXCLUDED.code_postal,
+                          cadastral_refs = EXCLUDED.cadastral_refs,
+                          rooms = EXCLUDED.rooms,
+                          land_surface_m2 = EXCLUDED.land_surface_m2,
+                          validation_status = EXCLUDED.validation_status,
+                          data_kind = EXCLUDED.data_kind,
+                          updated_at = now()
                         """
                     ),
                     {
@@ -484,12 +501,28 @@ class PostgresV2OpsRepository:
                         "latitude": comp.latitude,
                         "longitude": comp.longitude,
                         "source": comp.source,
+                        "address_label": comp.address_label,
+                        "source_dataset": comp.source or "dvf",
+                        "source_url": comp.source_url,
+                        "collected_at": comp.collected_at or None,
+                        "data_year": comp.data_year or comp.year,
+                        "nature_mutation": comp.nature_mutation or None,
+                        "code_insee": comp.code_insee or None,
+                        "code_postal": comp.code_postal or None,
+                        "cadastral_refs": comp.cadastral_refs,
+                        "rooms": comp.rooms,
+                        "land_surface_m2": comp.land_surface_m2,
+                        "validation_status": comp.validation_status or "UNVERIFIED",
+                        "data_kind": comp.data_kind or "UNKNOWN",
                     },
                 )
         return len(comparables)
 
     @staticmethod
     def _row_to_dvf_comparable(row: Any) -> DvfComparable:
+        def _opt(key: str) -> Any:
+            return row[key] if key in row.keys() else None
+
         return DvfComparable(
             mutation_id=str(row["mutation_id"]),
             date_mutation=str(row["date_mutation"])[:10],
@@ -501,6 +534,18 @@ class PostgresV2OpsRepository:
             latitude=float(row["latitude"]) if row.get("latitude") is not None else None,
             longitude=float(row["longitude"]) if row.get("longitude") is not None else None,
             source=str(row.get("source") or "dvf_cache"),
+            data_kind=str(_opt("data_kind") or "UNKNOWN"),
+            validation_status=str(_opt("validation_status") or "UNVERIFIED"),
+            source_url=str(_opt("source_url") or ""),
+            collected_at=str(_opt("collected_at") or ""),
+            data_year=int(_opt("data_year")) if _opt("data_year") is not None else None,
+            nature_mutation=str(_opt("nature_mutation") or ""),
+            code_insee=str(_opt("code_insee") or ""),
+            code_postal=str(_opt("code_postal") or ""),
+            address_label=str(_opt("address_label") or "") or None,
+            cadastral_refs=str(_opt("cadastral_refs") or "") or None,
+            rooms=int(_opt("rooms")) if _opt("rooms") is not None else None,
+            land_surface_m2=int(_opt("land_surface_m2")) if _opt("land_surface_m2") is not None else None,
         )
 
     async def list_dvf_comparables_near(
@@ -525,7 +570,9 @@ class PostgresV2OpsRepository:
                         WITH candidates AS (
                           SELECT
                             mutation_id, date_mutation, year, price_euro, surface_m2, property_type,
-                            latitude, longitude, source,
+                            latitude, longitude, source, data_kind, validation_status, source_url,
+                            collected_at::text AS collected_at, data_year, nature_mutation, code_insee,
+                            code_postal, address_label, cadastral_refs, rooms, land_surface_m2,
                             6371000 * 2 * asin(least(1.0, sqrt(
                               power(sin(radians(latitude - :lat) / 2), 2) +
                               cos(radians(:lat)) * cos(radians(latitude)) *
@@ -536,10 +583,14 @@ class PostgresV2OpsRepository:
                             AND longitude IS NOT NULL
                             AND date_mutation >= :since_date
                             AND surface_m2 BETWEEN :surface_min AND :surface_max
+                            AND data_kind IN ('OFFICIAL_IMPORTED', 'GEOLOCATED', 'ENRICHED')
+                            AND validation_status IN ('VALIDATED', 'PARTIAL')
                             AND (:property_type = '' OR lower(property_type) LIKE lower(:property_type))
                         )
                         SELECT mutation_id, date_mutation::text AS date_mutation, year, price_euro, surface_m2,
-                               property_type, latitude, longitude, source,
+                               property_type, latitude, longitude, source, data_kind, validation_status, source_url,
+                               collected_at, data_year, nature_mutation, code_insee, code_postal, address_label,
+                               cadastral_refs, rooms, land_surface_m2,
                                round(distance_calc)::int AS distance_meters
                         FROM candidates
                         WHERE distance_calc <= :radius_m
@@ -579,11 +630,15 @@ class PostgresV2OpsRepository:
                     self._text(
                         """
                         SELECT mutation_id, date_mutation::text AS date_mutation, year, price_euro, surface_m2,
-                               property_type, latitude, longitude, source, distance_meters
+                               property_type, latitude, longitude, source, data_kind, validation_status, source_url,
+                               collected_at::text AS collected_at, data_year, nature_mutation, code_insee,
+                               code_postal, address_label, cadastral_refs, rooms, land_surface_m2, distance_meters
                         FROM dvf_mutations_cache
                         WHERE sector_code = :sector_code
                           AND date_mutation >= :since_date
                           AND surface_m2 BETWEEN :surface_min AND :surface_max
+                          AND data_kind IN ('OFFICIAL_IMPORTED', 'GEOLOCATED', 'ENRICHED')
+                          AND validation_status IN ('VALIDATED', 'PARTIAL')
                           AND (:property_type = '' OR lower(property_type) LIKE lower(:property_type))
                         ORDER BY date_mutation DESC, distance_meters ASC
                         LIMIT :limit
@@ -607,7 +662,13 @@ class PostgresV2OpsRepository:
                 await session.execute(
                     self._text(
                         """
-                        SELECT sector_code, COUNT(*)::int AS cnt, MAX(synced_at)::text AS last_sync
+                        SELECT sector_code, COUNT(*)::int AS cnt, MAX(synced_at)::text AS last_sync,
+                               COUNT(*) FILTER (WHERE data_kind IN ('OFFICIAL_IMPORTED', 'GEOLOCATED', 'ENRICHED')
+                                                AND validation_status IN ('VALIDATED', 'PARTIAL'))::int AS usable,
+                               COUNT(*) FILTER (WHERE data_kind = 'SYNTHETIC_DEMO')::int AS synthetic,
+                               COUNT(*) FILTER (WHERE data_kind = 'UNKNOWN')::int AS unknown,
+                               MAX(collected_at)::text AS last_collected,
+                               MAX(data_year)::int AS latest_data_year
                         FROM dvf_mutations_cache
                         GROUP BY sector_code
                         ORDER BY sector_code ASC
@@ -619,10 +680,81 @@ class PostgresV2OpsRepository:
         total = sum(int(r["cnt"] or 0) for r in rows)
         by_sector = {str(r["sector_code"]): str(r["last_sync"] or "") for r in rows}
         return {
+            "buffer_kind": "postgresql_persistent",
             "sectors_cached": sectors,
             "total_comparables_cached": total,
+            "usable_official_comparables": sum(int(r.get("usable") or 0) for r in rows),
+            "synthetic_demo_rows_excluded": sum(int(r.get("synthetic") or 0) for r in rows),
+            "unknown_provenance_rows_excluded": sum(int(r.get("unknown") or 0) for r in rows),
             "last_synced_at_by_sector": by_sector,
+            "last_collected_at_by_sector": {
+                str(r["sector_code"]): str(r.get("last_collected") or "") for r in rows
+            },
+            "latest_data_year_by_sector": {
+                str(r["sector_code"]): r.get("latest_data_year") for r in rows
+            },
         }
+
+    async def record_dvf_import_run(
+        self,
+        *,
+        sector_code: str,
+        code_insee: str,
+        data_year: int | None,
+        source_dataset: str,
+        source_url: str,
+        status: str,
+        rows_fetched: int,
+        rows_accepted: int,
+        rows_rejected: int,
+        rows_duplicates: int = 0,
+        error_message: str = "",
+    ) -> None:
+        async with self._open_system_session() as session:
+            await session.execute(
+                self._text(
+                    """
+                    INSERT INTO dvf_import_runs
+                      (sector_code, code_insee, data_year, source_dataset, source_url, status,
+                       rows_fetched, rows_accepted, rows_rejected, rows_duplicates, error_message, finished_at)
+                    VALUES
+                      (:sector_code, :code_insee, :data_year, :source_dataset, :source_url, :status,
+                       :rows_fetched, :rows_accepted, :rows_rejected, :rows_duplicates, :error_message, now())
+                    """
+                ),
+                {
+                    "sector_code": sector_code,
+                    "code_insee": code_insee or None,
+                    "data_year": data_year,
+                    "source_dataset": source_dataset,
+                    "source_url": source_url,
+                    "status": status if status in {"RUNNING", "COMPLETED", "PARTIAL", "FAILED"} else "FAILED",
+                    "rows_fetched": max(0, int(rows_fetched)),
+                    "rows_accepted": max(0, int(rows_accepted)),
+                    "rows_rejected": max(0, int(rows_rejected)),
+                    "rows_duplicates": max(0, int(rows_duplicates)),
+                    "error_message": error_message[:2000] or None,
+                },
+            )
+
+    async def list_dvf_import_runs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        async with self._open_system_session() as session:
+            rows = (
+                await session.execute(
+                    self._text(
+                        """
+                        SELECT sector_code, code_insee, data_year, source_dataset, source_url, status,
+                               rows_fetched, rows_accepted, rows_rejected, rows_duplicates, error_message,
+                               started_at::text AS started_at, finished_at::text AS finished_at
+                        FROM dvf_import_runs
+                        ORDER BY started_at DESC
+                        LIMIT :limit
+                        """
+                    ),
+                    {"limit": max(1, min(500, int(limit)))},
+                )
+            ).mappings().all()
+        return [dict(r) for r in rows]
 
     # --- Flux Partenaires Autorisés & Déduplication PostgreSQL ---
     @staticmethod

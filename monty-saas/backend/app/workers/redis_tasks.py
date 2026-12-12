@@ -206,62 +206,51 @@ async def run_dvf_sync_job(
     ctx: dict[str, Any],
     *,
     sector_codes: list[str] | None = None,
+    year: int | None = None,
 ) -> dict[str, Any]:
-    """Job planifié DVF : importe, valide et met en cache PostgreSQL + fallback si source indisponible."""
+    """Job planifié DVF : importe les millésimes officiels et persiste provenance + journal."""
     from app.domain.dvf_sync_service import DvfSyncService
 
     settings = load_settings()
     dvf_service: DvfSyncService = (
         ctx.get("dvf_service") if isinstance(ctx, dict) and ctx.get("dvf_service") else DvfSyncService()
     )
-    targets = sector_codes or ["69003", "34000", "33000", "75015"]
+    # Montpellier & communes voisines (INSEE) : pas de code postal utilisé comme commune.
+    targets = sector_codes or ["34172", "34123", "34022", "34057", "34129", "34198"]
     reports = []
+    repo = None
+    if settings.database_url:
+        from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
+        from app.db.session import get_session_factory
+
+        sf = get_session_factory(settings.database_url)
+        if sf is not None:
+            repo = PostgresV2OpsRepository(sf)
+
     for code in targets:
         rep = dvf_service.sync_sector_from_remote(
             sector_code=code,
             source_url=settings.dvf_source_url,
+            year=year,
+            code_insee=code,
+            fetcher=ctx.get("dvf_fetcher") if isinstance(ctx, dict) else None,
         )
-        if settings.database_url and rep.status == "synced_live":
-            from sqlalchemy import text
-            from app.db.session import get_session_factory
-
-            sf = get_session_factory(settings.database_url)
-            if sf is not None:
-                async with sf() as session:
-                    async with session.begin():
-                        for comp in dvf_service.get_cached_comparables(code):
-                            await session.execute(
-                                text(
-                                    """
-                                    INSERT INTO dvf_mutations_cache
-                                      (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type, distance_meters,
-                                       latitude, longitude, source, synced_at)
-                                    VALUES
-                                      (:mutation_id, :sector_code, :date_mutation::date, :year, :price_euro, :surface_m2, :property_type, :distance_meters,
-                                       :latitude, :longitude, :source, now())
-                                    ON CONFLICT (mutation_id) DO UPDATE SET
-                                      price_euro = EXCLUDED.price_euro,
-                                      surface_m2 = EXCLUDED.surface_m2,
-                                      latitude = EXCLUDED.latitude,
-                                      longitude = EXCLUDED.longitude,
-                                      source = EXCLUDED.source,
-                                      synced_at = now()
-                                    """
-                                ),
-                                {
-                                    "mutation_id": comp.mutation_id,
-                                    "sector_code": code,
-                                    "date_mutation": comp.date_mutation,
-                                    "year": comp.year,
-                                    "price_euro": comp.price_euro,
-                                    "surface_m2": comp.surface_m2,
-                                    "property_type": comp.property_type,
-                                    "distance_meters": comp.distance_meters,
-                                    "latitude": comp.latitude,
-                                    "longitude": comp.longitude,
-                                    "source": comp.source,
-                                },
-                            )
+        if repo is not None:
+            if rep.status == "synced_live":
+                await repo.upsert_dvf_comparables(code, dvf_service.get_cached_comparables(code))
+            await repo.record_dvf_import_run(
+                sector_code=code,
+                code_insee=code,
+                data_year=rep.data_year,
+                source_dataset=rep.source_dataset or "dvf_geolocalisee_etalab",
+                source_url=rep.source_url,
+                status="COMPLETED" if rep.status == "synced_live" else "FAILED",
+                rows_fetched=rep.fetched_rows,
+                rows_accepted=rep.accepted_rows,
+                rows_rejected=rep.rejected_rows,
+                rows_duplicates=rep.duplicate_rows,
+                error_message=rep.error,
+            )
         reports.append(rep.__dict__)
 
     return {

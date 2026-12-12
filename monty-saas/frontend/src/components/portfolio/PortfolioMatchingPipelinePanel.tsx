@@ -623,7 +623,16 @@ export function PortfolioMatchingPipelinePanel({
                   <strong>Délai de vente estimé :</strong> {timelineResult.low_days} à {timelineResult.high_days} jours (probable {timelineResult.likely_days} j — {timelineResult.confidence_label}).
                 </p>
               )}
-              {priceIndexResult && <MontyPriceGauge result={priceIndexResult} />}
+              {priceIndexResult && (
+                <MontyPriceGauge
+                  result={priceIndexResult}
+                  propertyContext={{
+                    surfaceM2: selectedProp?.surface,
+                    propertyKind: selectedProp?.property_type,
+                    dpeNumber: selectedProp?.dpe,
+                  }}
+                />
+              )}
             </div>
           )}
         </div>

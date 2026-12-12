@@ -19,6 +19,9 @@ class SectorBenchmark:
     tension: str
     lat: float
     lon: float
+    is_hypothesis: bool = True
+    source_label: str = "Paramétrage interne Monty — repère indicatif non sourcé"
+    as_of: str = ""
 
 
 MONTPELLIER_SECTORS: tuple[SectorBenchmark, ...] = (
@@ -524,10 +527,30 @@ class DvfComparable:
     latitude: float | None = None
     longitude: float | None = None
     source: str = "dvf"
+    data_kind: str = "UNKNOWN"
+    validation_status: str = "UNVERIFIED"
+    source_url: str = ""
+    collected_at: str = ""
+    data_year: int | None = None
+    nature_mutation: str = ""
+    code_insee: str = ""
+    code_postal: str = ""
+    address_label: str | None = None
+    cadastral_refs: str | None = None
+    rooms: int | None = None
+    land_surface_m2: int | None = None
 
     @property
     def price_per_m2(self) -> int:
         return self.price_euro // self.surface_m2 if self.surface_m2 > 0 else 0
+
+    @property
+    def is_real_market_data(self) -> bool:
+        """Seules les mutations officielles validées peuvent servir de comparables."""
+        return self.data_kind in {"OFFICIAL_IMPORTED", "GEOLOCATED", "ENRICHED"} and self.validation_status in {
+            "VALIDATED",
+            "PARTIAL",
+        }
 
 
 @dataclass(frozen=True)
@@ -600,6 +623,16 @@ class DvfValuationReport:
     min_sample_required: int = MIN_SECTOR_SAMPLE
     confidence_index: int = 0
     confidence_label: str = "Données DVF insuffisantes"
+    status: str = "ESTIMATED"
+    data_source: str = ""
+    data_collected_at: str = ""
+    period_start: str = ""
+    period_end: str = ""
+    avg_distance_m: int = 0
+    max_distance_m: int = 0
+    confidence_justification: str = ""
+    message: str = ""
+    data_status: str = "PROVIDED_UNVERIFIED"
 
 
 def _lookup_delta(selected: str, table: dict[str, float]) -> float:
@@ -622,6 +655,12 @@ def compute_dvf_valuation_report(
     reference_year: int | None = None,
 ) -> DvfValuationReport:
     ref_year = reference_year or datetime.now(timezone.utc).year
+    # Une donnée de démonstration ne doit jamais alimenter une estimation.
+    comparables = [
+        c for c in comparables
+        if not (c.data_kind == "SYNTHETIC_DEMO" or c.validation_status == "SYNTHETIC")
+    ]
+    data_status = "OFFICIAL_LIVE" if comparables and all(c.is_real_market_data for c in comparables) else "PROVIDED_UNVERIFIED"
     matching_type = [c for c in comparables if c.property_type.lower() == property_kind.lower()]
     raw_pool = matching_type if len(matching_type) >= 2 else comparables
     pool, outliers_removed = _filter_iqr_outliers(raw_pool)
@@ -640,6 +679,32 @@ def compute_dvf_valuation_report(
     base_m2 = (weighted_sum / total_weight) if total_weight > 0.0 else 0.0
     raw_m2 = round(base_m2)
     safe_surface = max(1, surface_m2)
+
+    if base_m2 <= 0 or not pool:
+        return DvfValuationReport(
+            estimated_low_euro=0,
+            estimated_mid_euro=0,
+            estimated_high_euro=0,
+            raw_dvf_price_m2=0,
+            adjusted_price_m2=0,
+            total_adjustment_percent=0,
+            valuation_score=0,
+            score_label="Données DVF insuffisantes",
+            comparables_used_count=len(pool),
+            data_date="",
+            disclaimer=(
+                "Estimation impossible : aucune mutation DVF officielle exploitable. "
+                "Aucun comparable n'est inventé pour compléter l'échantillon."
+            ),
+            justifications=["Données insuffisantes pour une estimation fiable."],
+            outliers_removed_count=outliers_removed,
+            expanded_to_neighbor_sector=False,
+            confidence_index=0,
+            confidence_label="Données DVF insuffisantes",
+            status="INSUFFICIENT_DATA",
+            message="Données insuffisantes pour une estimation fiable.",
+            data_status=data_status,
+        )
 
     dpe_map = {"A": 0.05, "B": 0.05, "C": 0.02, "D": 0.0, "E": -0.04, "F": -0.09, "G": -0.14}
     dpe_delta = dpe_map.get(dpe.strip().upper(), 0.0)
@@ -680,17 +745,25 @@ def compute_dvf_valuation_report(
     adj_m2 = round(base_m2 * (1.0 + total_delta)) if base_m2 > 0 else 0
     mid_euro = round((adj_m2 * safe_surface) / 500.0) * 500 if adj_m2 > 0 else 0
 
-    c50 = sum(1 for c in pool if c.distance_meters <= 50)
-    c100 = sum(1 for c in pool if c.distance_meters <= 100)
-    c300 = sum(1 for c in pool if c.distance_meters <= 300)
-    pts50 = 25 if c50 >= 3 else (21 if c50 == 2 else (14 if c50 == 1 else 0))
-    pts100 = 20 if c100 >= 4 else (14 if c100 >= 2 else (8 if c100 == 1 else 0))
-    pts300 = 20 if c300 >= 10 else (15 if c300 >= 5 else (9 if c300 >= 1 else 0))
+    known_distances = [c.distance_meters for c in pool if c.distance_meters is not None and c.distance_meters > 0]
+    distance_available = bool(known_distances)
+    if distance_available:
+        c50 = sum(1 for c in pool if 0 < c.distance_meters <= 50)
+        c100 = sum(1 for c in pool if 0 < c.distance_meters <= 100)
+        c300 = sum(1 for c in pool if 0 < c.distance_meters <= 300)
+        pts50 = 25 if c50 >= 3 else (21 if c50 == 2 else (14 if c50 == 1 else 0))
+        pts100 = 20 if c100 >= 4 else (14 if c100 >= 2 else (8 if c100 == 1 else 0))
+        pts300 = 20 if c300 >= 10 else (15 if c300 >= 5 else (9 if c300 >= 1 else 0))
+    else:
+        # Distance inconnue : ne jamais la traiter comme « 0 m » (ce qui gonflerait la confiance).
+        pts50 = pts100 = pts300 = 0
 
+    cv_value = 0.0
     if len(pool) >= 2:
         vals = [c.price_per_m2 for c in pool]
         mean_v = sum(vals) / len(vals)
         cv = (math.sqrt(sum((v - mean_v) ** 2 for v in vals) / len(vals)) / mean_v) if mean_v > 0 else 0.0
+        cv_value = cv
         pts_homog = 15 if cv <= 0.12 else (10 if cv <= 0.22 else 5)
     else:
         pts_homog = 6 if len(pool) == 1 else 0
@@ -722,6 +795,21 @@ def compute_dvf_valuation_report(
     low_euro = round((mid_euro * (1.0 - spread)) / 500.0) * 500 if mid_euro > 0 else 0
     high_euro = round((mid_euro * (1.0 + spread)) / 500.0) * 500 if mid_euro > 0 else 0
     latest_date = max((c.date_mutation for c in pool if c.date_mutation), default="")
+    earliest_date = min((c.date_mutation for c in pool if c.date_mutation), default="")
+    distances = [c.distance_meters for c in pool if c.distance_meters is not None and c.distance_meters > 0]
+    avg_distance = round(sum(distances) / len(distances)) if distances else 0
+    max_distance = max(distances) if distances else 0
+    data_sources = sorted({c.source for c in pool if c.source})
+    collected_dates = sorted({c.collected_at for c in pool if c.collected_at})
+    distance_note = (
+        f"distance moyenne {avg_distance} m (max {max_distance} m)"
+        if distances
+        else "distance des comparables non disponible (recherche sectorielle)"
+    )
+    confidence_justification = (
+        f"{len(pool)} comparable(s) retenu(s) sur la période {earliest_date or 'N/A'} → {latest_date or 'N/A'}, "
+        f"{distance_note}, homogénéité CV {cv_value:.2f}, score {total_score}/100."
+    ) if pool else "Aucun comparable officiel retenu."
 
     justifications = [
         f"{name} : {'+' if delta >= 0 else ''}{delta * 100:.1f}%"
@@ -752,6 +840,16 @@ def compute_dvf_valuation_report(
         min_sample_required=MIN_SECTOR_SAMPLE,
         confidence_index=confidence_index,
         confidence_label=confidence_label,
+        status="ESTIMATED",
+        data_status=data_status,
+        message="Estimation calculée sur comparables DVF officiels." if data_status == "OFFICIAL_LIVE" else "Estimation calculée sur comparables fournis non vérifiés.",
+        data_source=", ".join(data_sources) if data_sources else "comparables fournis",
+        data_collected_at=collected_dates[-1] if collected_dates else "",
+        period_start=earliest_date,
+        period_end=latest_date,
+        avg_distance_m=avg_distance,
+        max_distance_m=max_distance,
+        confidence_justification=confidence_justification,
     )
 
 
@@ -812,6 +910,11 @@ def estimate_sale_timeline(
     base_days = 38 if tension == "extrême" else (45 if tension == "très forte" else (56 if tension == "forte" else 68))
     delta = 0
     warnings: list[str] = []
+    if sector_ref is not None and dvf_price_m2 <= 0:
+        warnings.append(
+            "Repère secteur interne non sourcé utilisé faute de comparables DVF : "
+            "résultat indicatif, à confirmer par des mutations officielles."
+        )
 
     if asking_price_euro > 0:
         gap = (asking_price_euro / surface_m2 - ref_m2) / ref_m2

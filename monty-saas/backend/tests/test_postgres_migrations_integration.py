@@ -224,14 +224,14 @@ class DvfGeospatialRepositoryTests(PostgresIntegrationBase):
             """
             INSERT INTO dvf_mutations_cache
               (mutation_id, sector_code, date_mutation, year, price_euro, surface_m2, property_type,
-               distance_meters, latitude, longitude, source)
+               distance_meters, latitude, longitude, source, data_kind, validation_status)
             VALUES
-              ('near-1', '69003', '2026-06-01', 2026, 400000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
-              ('near-2', '69003', '2026-05-01', 2026, 320000, 70, 'Appartement', 0, 45.7685, 4.8357, 'dvf_cache_geo'),
-              ('far-1', '69003', '2026-04-01', 2026, 400000, 80, 'Appartement', 0, 45.9000, 4.8357, 'dvf_cache_geo'),
-              ('old-1', '69003', '2020-01-01', 2020, 300000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
-              ('terrain-1', '69003', '2026-06-01', 2026, 200000, 500, 'Terrain', 0, 45.7649, 4.8357, 'dvf_cache_geo'),
-              ('house-1', '69003', '2026-06-01', 2026, 500000, 120, 'Maison', 0, 45.7649, 4.8357, 'dvf_cache_geo')
+              ('near-1', '69003', '2026-06-01', 2026, 400000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED'),
+              ('near-2', '69003', '2026-05-01', 2026, 320000, 70, 'Appartement', 0, 45.7685, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED'),
+              ('far-1', '69003', '2026-04-01', 2026, 400000, 80, 'Appartement', 0, 45.9000, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED'),
+              ('old-1', '69003', '2020-01-01', 2020, 300000, 80, 'Appartement', 0, 45.7649, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED'),
+              ('terrain-1', '69003', '2026-06-01', 2026, 200000, 500, 'Terrain', 0, 45.7649, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED'),
+              ('house-1', '69003', '2026-06-01', 2026, 500000, 120, 'Maison', 0, 45.7649, 4.8357, 'dvf_cache_geo', 'GEOLOCATED', 'VALIDATED')
             """
         )
 

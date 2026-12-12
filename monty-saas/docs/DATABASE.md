@@ -7,6 +7,20 @@
 - `0011` : Tables gouvernance V3 (`lead_keyword_rules`, `agency_module_flags`) avec politiques RLS.
 - `0012` : Seuils 6 paliers Monty Price Index (`excellent_deal_pct`) et table `seller_pack_orders` pour suivi serveur des paiements Stripe.
 
+## Données DVF et provenance (migration `0032_dvf_provenance_import`)
+
+`dvf_mutations_cache` porte désormais la provenance complète de chaque mutation :
+`source_url`, `collected_at`, `data_year`, `validation_status`, `data_kind`,
+`updated_at`, plus les références cadastrales et l'adresse. `data_kind` distingue
+`OFFICIAL_IMPORTED` / `GEOLOCATED` / `ENRICHED` / `SYNTHETIC_DEMO` / `UNKNOWN`.
+Les estimations n'exploitent que les trois premiers avec `validation_status` ∈
+{`VALIDATED`, `PARTIAL`} ; les données de démonstration sont exclues par requête.
+
+La table `dvf_import_runs` journalise chaque import (secteur, INSEE, millésime,
+dataset, URL, statut, lignes lues/acceptées/rejetées/doublons, erreur).
+La migration est réversible et ne supprime aucune donnée utilisateur.
+Voir `docs/DATA_SOURCES.md` pour le registre des sources et les quotas.
+
 ## Cloud Firestore (`firestore.rules` & `firestore.test.js`)
 
 - `properties` : création/maintien de `publisherType: "AGENCE"` réservés aux comptes disposant d'un claim serveur `advisor: true` ou `staff: true`. Les annonces `PARTICULIER` restent soumises à modération (`A_VERIFIER` → `PUBLIEE` par `staff: true`).

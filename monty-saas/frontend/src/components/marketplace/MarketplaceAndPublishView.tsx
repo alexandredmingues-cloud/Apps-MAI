@@ -1295,7 +1295,15 @@ export function MarketplaceAndPublishView({
                       </div>
 
                       {effectivePriceIndex ? (
-                        <MontyPriceGauge result={effectivePriceIndex} compact={true} />
+                        <MontyPriceGauge
+                          result={effectivePriceIndex}
+                          compact={true}
+                          propertyContext={{
+                            surfaceM2: listing.surface_m2,
+                            propertyKind: listing.property_kind,
+                            dpeNumber: listing.dpe,
+                          }}
+                        />
                       ) : (
                         <button
                           type="button"

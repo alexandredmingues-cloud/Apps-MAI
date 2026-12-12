@@ -37,6 +37,11 @@ class ComparableIn(BaseModel):
     surface_m2: int = Field(ge=10, le=2500)
     property_type: str = Field(min_length=2, max_length=40)
     distance_meters: int = Field(ge=0, le=15000)
+    source: str = Field(default="", max_length=80)
+    source_url: str = Field(default="", max_length=500)
+    collected_at: str = Field(default="", max_length=40)
+    data_kind: str = Field(default="UNKNOWN", max_length=32)
+    validation_status: str = Field(default="UNVERIFIED", max_length=32)
 
 
 class PriceIndexEvaluateRequest(BaseModel):
@@ -68,6 +73,9 @@ async def lookup_ademe_dpe_diagnostics(
     postal_code: str = Query(default="", max_length=10),
     city: str = Query(default="", max_length=80),
     dpe_number: str = Query(default="", max_length=32),
+    address: str = Query(default="", max_length=180),
+    surface_m2: float | None = Query(default=None, gt=0, le=5000),
+    property_kind: str = Query(default="", max_length=40),
     limit: int = Query(default=5, ge=1, le=15),
 ) -> dict[str, Any]:
     try:
@@ -76,6 +84,9 @@ async def lookup_ademe_dpe_diagnostics(
             postal_code=postal_code,
             city=city,
             dpe_number=dpe_number,
+            address=address,
+            surface_m2=surface_m2,
+            property_kind=property_kind,
             limit=limit,
         )
     except ValueError as exc:
@@ -97,7 +108,11 @@ async def evaluate_monty_price_index(
             surface_m2=c.surface_m2,
             property_type=c.property_type,
             distance_meters=c.distance_meters,
-            source="comparables_fournis",
+            source=c.source or "comparables_fournis",
+            source_url=c.source_url,
+            collected_at=c.collected_at,
+            data_kind=c.data_kind,
+            validation_status=c.validation_status,
         )
         for c in body.comparables
     ]
@@ -157,7 +172,6 @@ async def evaluate_monty_price_index(
                     source_label = f"DVF PostgreSQL secteur {body.postal_code} (distance non géolocalisée)"
 
     explicit_pool = live_comps or comps or None
-    allow_synthetic = not live_requested or (sf is None and not explicit_pool)
     try:
         res = monty_price_engine.evaluate_property(
             agency_id=agency_id,
@@ -178,7 +192,7 @@ async def evaluate_monty_price_index(
             explicit_comparables=explicit_pool,
             record_history=tenant is not None,
             config_override=cfg_override,
-            allow_synthetic_fallback=allow_synthetic,
+            allow_synthetic_fallback=False,
             source_label_override=source_label if live_comps else "",
             filter_surface=bool(live_comps),
             geocoding_info=geocoding_info,
