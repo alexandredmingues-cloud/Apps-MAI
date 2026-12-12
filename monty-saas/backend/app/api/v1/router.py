@@ -181,6 +181,159 @@ async def health_check(
     )
 
 
+class ReadinessResponse(BaseModel):
+    status: str
+    database_configured: bool
+    database_reachable: bool | None = None
+    migrations_current: bool | None = None
+    migration_head: str | None = None
+    migration_applied: str | None = None
+    persistence_write_ok: bool | None = None
+    storage_backend: str = "local"
+    storage_writable: bool | None = None
+    rls_enforced: bool | None = None
+    checked_at: str = ""
+
+
+_READINESS_CACHE: dict[str, object] = {"at": 0.0, "payload": None}
+_READINESS_CACHE_TTL_SECONDS = 60.0
+
+
+@router.get("/health/ready", response_model=ReadinessResponse, tags=["System"])
+async def readiness_check(
+    settings: Settings = Depends(get_settings),
+    sf=Depends(get_db_session_factory),
+) -> ReadinessResponse:
+    """Sonde de disponibilité : config, connexion, migrations, écriture réelle et stockage.
+
+    Les écritures sont mises en cache 60 s pour qu'un poller ne provoque pas une écriture
+    (et une suppression) de fichier à chaque appel.
+    """
+    now_mono = time.monotonic()
+    cached = _READINESS_CACHE.get("payload")
+    if cached is not None and now_mono - float(_READINESS_CACHE["at"]) < _READINESS_CACHE_TTL_SECONDS:
+        return cached  # type: ignore[return-value]
+
+    db_reachable: bool | None = None
+    rls_enforced: bool | None = None
+    persistence_write_ok: bool | None = None
+    migrations_current: bool | None = None
+    migration_head: str | None = None
+    migration_applied: str | None = None
+
+    if sf is not None:
+        try:
+            async with sf() as session:
+                await session.execute(text("SELECT 1"))
+            db_reachable = True
+        except Exception:
+            db_reachable = False
+
+    if db_reachable:
+        try:
+            async with sf() as session:
+                rls_enforced = bool(
+                    (
+                        await session.execute(
+                            text(
+                                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                                "WHERE rolname = current_user"
+                            )
+                        )
+                    ).scalar()
+                )
+        except Exception:
+            rls_enforced = None
+        try:
+            async with sf() as session:
+                applied = (
+                    await session.execute(text("SELECT version_num FROM alembic_version"))
+                ).scalar()
+                migration_applied = str(applied) if applied else None
+        except Exception:
+            migration_applied = None
+
+        try:
+            async with sf() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("CREATE TEMP TABLE monty_health_probe (id int PRIMARY KEY, note text)")
+                    )
+                    await session.execute(
+                        text("INSERT INTO monty_health_probe VALUES (1, 'ok')")
+                    )
+                    probe = (
+                        await session.execute(text("SELECT note FROM monty_health_probe WHERE id = 1"))
+                    ).scalar()
+                    if probe != "ok":
+                        raise RuntimeError("Sonde de persistance incohérente.")
+            persistence_write_ok = True
+        except Exception:
+            persistence_write_ok = False
+
+        try:
+            import pathlib
+
+            from alembic.config import Config as AlembicConfig
+            from alembic.script import ScriptDirectory
+
+            alembic_dir = pathlib.Path(__file__).resolve().parents[3]
+            alembic_ini = alembic_dir / "alembic.ini"
+            alembic_cfg = AlembicConfig(str(alembic_ini))
+            alembic_cfg.set_main_option("script_location", str(alembic_dir / "alembic"))
+            migration_head = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+            migrations_current = bool(
+                migration_head and migration_applied == migration_head
+            )
+        except Exception:
+            migrations_current = None
+
+    storage_writable: bool | None = None
+    storage_backend = settings.storage_backend_configured
+    if settings.storage_persistent:
+        try:
+            import uuid
+
+            from app.core.storage import ObjectStorageAdapter
+
+            adapter = ObjectStorageAdapter(settings)
+            probe_key = f"_healthcheck/{uuid.uuid4().hex}.txt"
+            adapter.put_bytes(
+                object_key=probe_key,
+                raw_bytes=b"monty-readiness",
+                content_type="text/plain",
+            )
+            adapter.delete_object(object_key=probe_key)
+            storage_writable = True
+        except Exception:
+            storage_writable = False
+
+    ready = (
+        db_reachable is True
+        and migrations_current is True
+        and persistence_write_ok is True
+        and rls_enforced is True
+        and (storage_writable is not False)
+        and (settings.storage_persistent or not settings.is_production)
+    )
+    payload = ReadinessResponse(
+        status="ready" if ready else "degraded",
+        database_configured=bool(settings.database_url),
+        database_reachable=db_reachable,
+        migrations_current=migrations_current,
+        migration_head=migration_head,
+        migration_applied=migration_applied,
+        persistence_write_ok=persistence_write_ok,
+        storage_backend=storage_backend,
+        storage_writable=storage_writable,
+        rls_enforced=rls_enforced,
+        checked_at=datetime.now(timezone.utc).isoformat(),
+    )
+    _READINESS_CACHE["at"] = now_mono
+    _READINESS_CACHE["payload"] = payload
+    return payload
+
+
 class DevSessionRequest(BaseModel):
     user_id: str = Field(min_length=3, max_length=128)
     agency_id: str = Field(min_length=3, max_length=128)

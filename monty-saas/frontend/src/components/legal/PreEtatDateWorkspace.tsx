@@ -16,47 +16,111 @@ import { montyApi } from "@/lib/api-client";
 import type { CoproLotPayload, PreEtatDateComputeResult, PreEtatDatePayload, RnicCoproRecord } from "@/lib/types";
 import { NotariesAndRnicPanel } from "./NotariesAndRnicPanel";
 
-const INITIAL_LOTS: CoproLotPayload[] = [
+// Données d'exemple : chargées uniquement à la demande explicite de l'utilisateur.
+const EXAMPLE_LOTS: CoproLotPayload[] = [
   { lot_number: "14", nature: "Appartement T3", tantiemes_generaux: 420, confidence: 0.96, validated: true },
   { lot_number: "42", nature: "Cave", tantiemes_generaux: 14, confidence: 0.72, validated: false },
   { lot_number: "88", nature: "Parking sous-sol", tantiemes_generaux: 31, confidence: 0.94, validated: true },
 ];
 
 export function PreEtatDateWorkspace() {
-  const [dossierRef, setDossierRef] = useState("DOS-2026-LYON-14");
-  const [sellerName, setSellerName] = useState("Camille & Thomas Delacroix");
-  const [propertyAddress, setPropertyAddress] = useState("14 Rue Garibaldi, 69006 Lyon");
-  const [syndicName, setSyndicName] = useState("Syndic Rhône & Saône");
-  const [totalTantiemes, setTotalTantiemes] = useState(10000);
-  const [lots, setLots] = useState<CoproLotPayload[]>(INITIAL_LOTS);
+  const [dossierRef, setDossierRef] = useState("");
+  const [sellerName, setSellerName] = useState("");
+  const [propertyAddress, setPropertyAddress] = useState("");
+  const [syndicName, setSyndicName] = useState("");
+  const [totalTantiemes, setTotalTantiemes] = useState(0);
+  const [lots, setLots] = useState<CoproLotPayload[]>([]);
 
-  const [annualBudget, setAnnualBudget] = useState(64000);
-  const [chargesN1, setChargesN1] = useState(2976);
-  const [chargesN2, setChargesN2] = useState(2810);
-  const [worksVoted, setWorksVoted] = useState(950);
+  const [annualBudget, setAnnualBudget] = useState(0);
+  const [chargesN1, setChargesN1] = useState(0);
+  const [chargesN2, setChargesN2] = useState(0);
+  const [worksVoted, setWorksVoted] = useState(0);
   const [sellerUnpaid, setSellerUnpaid] = useState(0);
-  const [alurBalance, setAlurBalance] = useState(980);
-  const [quarterCalled, setQuarterCalled] = useState(744);
-  const [saleDate, setSaleDate] = useState("2026-11-25");
-  const [customSyndicFee, setCustomSyndicFee] = useState(420);
+  const [alurBalance, setAlurBalance] = useState(0);
+  const [quarterCalled, setQuarterCalled] = useState(0);
+  const [saleDate, setSaleDate] = useState("");
+  const [customSyndicFee, setCustomSyndicFee] = useState(0);
 
-  // Confiance extraction PDF (simulation réaliste modifiable)
-  const [budgetConfidence, setBudgetConfidence] = useState(0.76);
+  // Confiance extraction PDF : aucune valeur n'est supposée tant que l'utilisateur ne la saisit pas.
+  const [budgetConfidence, setBudgetConfidence] = useState(0);
   const [validatedFields, setValidatedFields] = useState<string[]>([]);
+  const [isExampleData, setIsExampleData] = useState(false);
+  const [result, setResult] = useState<PreEtatDateComputeResult | null>(null);
 
-  // Checklist L. 721-2 CCH (8 pièces obligatoires)
+  // Checklist L. 721-2 CCH (8 pièces obligatoires) : décochée par défaut, l'utilisateur atteste.
   const [checklist, setChecklist] = useState({
-    has_fiche_synthetique: true,
-    has_reglement_copro_edd: true,
-    has_pv_ag_3_years: true,
-    has_carnet_entretien: true,
-    has_dtg_or_pppt: true,
-    has_financial_annex: true,
-    has_pending_procedures_statement: true,
-    has_alur_works_fund_statement: true,
+    has_fiche_synthetique: false,
+    has_reglement_copro_edd: false,
+    has_pv_ag_3_years: false,
+    has_carnet_entretien: false,
+    has_dtg_or_pppt: false,
+    has_financial_annex: false,
+    has_pending_procedures_statement: false,
+    has_alur_works_fund_statement: false,
   });
 
-  const [result, setResult] = useState<PreEtatDateComputeResult | null>(null);
+  function loadExampleData() {
+    setDossierRef("DOS-2026-LYON-14");
+    setSellerName("Camille & Thomas Delacroix");
+    setPropertyAddress("14 Rue Garibaldi, 69006 Lyon");
+    setSyndicName("Syndic Rhône & Saône");
+    setTotalTantiemes(10000);
+    setLots(EXAMPLE_LOTS.map((lot) => ({ ...lot })));
+    setAnnualBudget(64000);
+    setChargesN1(2976);
+    setChargesN2(2810);
+    setWorksVoted(950);
+    setSellerUnpaid(0);
+    setAlurBalance(980);
+    setQuarterCalled(744);
+    setSaleDate("2026-11-25");
+    setCustomSyndicFee(420);
+    setBudgetConfidence(0.76);
+    setChecklist({
+      has_fiche_synthetique: true,
+      has_reglement_copro_edd: true,
+      has_pv_ag_3_years: true,
+      has_carnet_entretien: true,
+      has_dtg_or_pppt: true,
+      has_financial_annex: true,
+      has_pending_procedures_statement: true,
+      has_alur_works_fund_statement: true,
+    });
+    setIsExampleData(true);
+  }
+
+  function clearForm() {
+    setDossierRef("");
+    setSellerName("");
+    setPropertyAddress("");
+    setSyndicName("");
+    setTotalTantiemes(0);
+    setLots([]);
+    setAnnualBudget(0);
+    setChargesN1(0);
+    setChargesN2(0);
+    setWorksVoted(0);
+    setSellerUnpaid(0);
+    setAlurBalance(0);
+    setQuarterCalled(0);
+    setSaleDate("");
+    setCustomSyndicFee(0);
+    setBudgetConfidence(0);
+    setValidatedFields([]);
+    setChecklist({
+      has_fiche_synthetique: false,
+      has_reglement_copro_edd: false,
+      has_pv_ag_3_years: false,
+      has_carnet_entretien: false,
+      has_dtg_or_pppt: false,
+      has_financial_annex: false,
+      has_pending_procedures_statement: false,
+      has_alur_works_fund_statement: false,
+    });
+    setResult(null);
+    setIsExampleData(false);
+  }
+
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -170,6 +234,20 @@ export function PreEtatDateWorkspace() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={loadExampleData}
+            className="px-3 py-2.5 min-h-[44px] rounded-xl bg-emeraldSurface border border-goldAntique/40 text-ivoryWarm font-semibold text-xs"
+          >
+            Charger un exemple
+          </button>
+          <button
+            type="button"
+            onClick={clearForm}
+            className="px-3 py-2.5 min-h-[44px] rounded-xl bg-emeraldSurface border border-goldAntique/40 text-ivoryWarm font-semibold text-xs"
+          >
+            Effacer
+          </button>
+          <button
+            type="button"
             disabled={loading}
             onClick={handleCompute}
             className="px-4 py-2.5 min-h-[44px] rounded-xl bg-goldChampagne text-emeraldDeep font-bold text-xs hover:opacity-90 disabled:opacity-50"
@@ -196,6 +274,13 @@ export function PreEtatDateWorkspace() {
           </button>
         </div>
       </div>
+
+      {isExampleData && (
+        <p className="text-xs rounded-xl bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
+          Données d&apos;exemple chargées : elles ne correspondent à aucun dossier réel. Remplacez-les par les
+          informations vérifiées du dossier avant tout calcul ou export.
+        </p>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-xs text-red-900 flex items-center gap-2">
@@ -274,7 +359,7 @@ export function PreEtatDateWorkspace() {
                   onClick={() =>
                     setLots((prev) => [
                       ...prev,
-                      { lot_number: String(prev.length + 101), nature: "Lot annexe", tantiemes_generaux: 10, confidence: 0.95, validated: true },
+                      { lot_number: "", nature: "", tantiemes_generaux: 0, confidence: 0, validated: false },
                     ])
                   }
                   className="inline-flex items-center gap-1 text-xs font-semibold text-emeraldDeep hover:underline"

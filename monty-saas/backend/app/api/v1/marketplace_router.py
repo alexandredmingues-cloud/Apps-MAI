@@ -233,7 +233,10 @@ async def search_marketplace_listings(
         )
     formatted_hits = [
         {
-            "listing": _listing_dto(h.listing),
+            # `moderation_note` reste interne à l'agence : jamais exposée sur l'API publique.
+            "listing": {
+                k: v for k, v in _listing_dto(h.listing).items() if k != "moderation_note"
+            },
             "distance_km": h.distance_km,
             "estimated_minutes": h.estimated_minutes,
             "transport_badge": h.transport_badge,

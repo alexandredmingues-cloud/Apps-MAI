@@ -1191,11 +1191,13 @@ export interface MontyPriceIndexResult {
     q3_price_m2: number;
     dispersion_cv: number;
     avg_distance_m: number;
+    distances_known_count?: number;
     source_label: string;
     data_date: string;
     data_is_live?: boolean;
     data_freshness_days?: number | null;
     data_provenance?: string;
+    is_synthetic?: boolean;
     comparables_detail?: {
       mutation_id: string;
       date_mutation: string;
@@ -1212,6 +1214,7 @@ export interface MontyPriceIndexResult {
   data_is_live?: boolean;
   data_freshness_days?: number | null;
   data_provenance?: string;
+  is_synthetic?: boolean;
   geocoding?: {
     label?: string;
     latitude?: number;

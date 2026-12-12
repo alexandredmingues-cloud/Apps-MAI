@@ -31,7 +31,8 @@ import type {
 
 type PipelineTab = "properties" | "matching" | "visits" | "transactions";
 
-// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques) : jamais présenté comme une donnée DVF réelle.
+// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques). Utilisé uniquement lorsque
+// l'utilisateur active explicitement le mode démonstration ; jamais présenté comme un DVF réel.
 const DEMO_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
   mutation_id: `dvf-2025-${idx + 1}`,
   date_mutation: `2025-0${(idx % 9) + 1}-14`,
@@ -91,6 +92,9 @@ export function PortfolioMatchingPipelinePanel({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  // Les comparables de démonstration ne sont jamais utilisés implicitement : l'utilisateur
+  // doit activer explicitement ce mode, sinon le calcul est refusé faute de données DVF réelles.
+  const [useDemoComparables, setUseDemoComparables] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -185,6 +189,14 @@ export function PortfolioMatchingPipelinePanel({
 
   async function handleRunScoreMonty() {
     if (!selectedProp) return;
+    if (!useDemoComparables) {
+      setErrorMsg(
+        "Données DVF réelles indisponibles pour ce bien : aucun jeu de comparables vérifié n'est " +
+          "synchronisé. Synchronisez le cache DVF (code postal) ou activez explicitement le mode " +
+          "démonstration — aucune estimation n'est produite à partir de données fictives par défaut."
+      );
+      return;
+    }
     setErrorMsg(null);
     setLoading(true);
     try {
@@ -584,10 +596,30 @@ export function PortfolioMatchingPipelinePanel({
             </button>
           </div>
 
-          <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
-            Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
-            flux DVF réel. Résultat non contractuel.
-          </p>
+          <div className="rounded-lg border border-borderSubtle bg-ivoryWarm px-3 py-2 space-y-2">
+            <label className="flex items-start gap-2 text-[11px] text-slateMuted">
+              <input
+                type="checkbox"
+                checked={useDemoComparables}
+                onChange={(e) => setUseDemoComparables(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Activer le mode démonstration (16 comparables DVF synthétiques) — aucune donnée DVF réelle n&apos;est utilisée.
+              </span>
+            </label>
+            {useDemoComparables ? (
+              <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
+                Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
+                flux DVF réel. Résultat non contractuel.
+              </p>
+            ) : (
+              <p className="text-[11px] rounded-lg bg-rose-50 border border-rose-300 text-rose-900 px-3 py-2">
+                Aucune donnée DVF réelle n&apos;est disponible pour ce bien. Le calcul est refusé par défaut afin de ne
+                jamais présenter une donnée fictive comme réelle.
+              </p>
+            )}
+          </div>
 
           {dvfResult && (
             <div className="space-y-4">
