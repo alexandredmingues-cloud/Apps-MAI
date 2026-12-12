@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import unittest
+import urllib.parse
 import uuid
 
 import httpx
@@ -694,6 +695,26 @@ RLS_TABLES = (
     "stripe_webhook_events",
 )
 APP_ROLE = "monty_app"
+
+
+def _app_dsn_password() -> str:
+    """Mot de passe du rôle applicatif tel que configuré pour les tests, si présent.
+
+    `RuntimeRoleGuardTests` change temporairement ce mot de passe ; restaurer la valeur
+    du DSN évite de casser les tests suivants qui se connectent avec `TEST_DATABASE_URL`.
+    """
+    dsn = os.environ.get("TEST_DATABASE_URL", "").strip()
+    if not dsn:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(dsn.replace("+asyncpg", "").replace("+psycopg", ""))
+    except ValueError:
+        return ""
+    if parsed.username != APP_ROLE or not parsed.password:
+        return ""
+    return parsed.password
+
+
 SERVICE_ROLE = "monty_service"
 AUTH_ROLE = "monty_auth"
 
@@ -2504,7 +2525,7 @@ class RuntimeRoleGuardTests(PostgresIntegrationBase):
         self._execute(f"ALTER ROLE {APP_ROLE} PASSWORD 'monty_app_test'")
 
     def tearDown(self) -> None:
-        restore = os.environ.get("MONTY_APP_PASSWORD", "").strip()
+        restore = os.environ.get("MONTY_APP_PASSWORD", "").strip() or _app_dsn_password()
         if restore:
             escaped = restore.replace("'", "''")
             self._execute(f"ALTER ROLE {APP_ROLE} PASSWORD '{escaped}'")
