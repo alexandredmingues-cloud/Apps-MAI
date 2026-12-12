@@ -151,12 +151,17 @@ class PostgresIntegrationBase(unittest.TestCase):
         return result
 
     def _provision_rls_secret(self) -> None:
-        """Provisionne le secret HMAC comme le ferait un opérateur (superuser, hors ligne)."""
+        """Provisionne le secret HMAC sous le rôle propriétaire dédié."""
         with psycopg.connect(_psycopg_dsn()) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT to_regprocedure('public.monty_set_rls_context_secret(text)')")
                 if cur.fetchone()[0] is None:
                     return
+                cur.execute("SET ROLE monty_auth")
+                cur.execute("SELECT current_user, session_user")
+                effective_role, login_role = cur.fetchone()
+                self.assertEqual(effective_role, "monty_auth")
+                self.assertEqual(login_role, conn.info.user)
                 cur.execute("SELECT monty_set_rls_context_secret(%s)", (TEST_RLS_SECRET,))
             conn.commit()
 
@@ -269,6 +274,28 @@ class DvfGeospatialRepositoryTests(PostgresIntegrationBase):
 
 
 class AlembicUpgradePathTests(PostgresIntegrationBase):
+    def test_rls_secret_is_owned_and_provisioned_only_by_monty_auth(self) -> None:
+        self._alembic("upgrade", "head")
+        with psycopg.connect(_psycopg_dsn(), autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT pg_get_userbyid(p.proowner),
+                           has_function_privilege('monty_app', p.oid, 'EXECUTE'),
+                           has_function_privilege('monty_service', p.oid, 'EXECUTE')
+                    FROM pg_proc p
+                    WHERE p.oid = to_regprocedure('public.monty_set_rls_context_secret(text)')
+                    """
+                )
+                owner, app_can_execute, service_can_execute = cur.fetchone()
+                self.assertEqual(owner, "monty_auth")
+                self.assertFalse(app_can_execute)
+                self.assertFalse(service_can_execute)
+
+                # Le rôle d'administration doit assumer explicitement le propriétaire.
+                cur.execute("SET ROLE monty_auth")
+                cur.execute("SELECT monty_set_rls_context_secret(%s)", (TEST_RLS_SECRET,))
+
     def test_upgrade_from_empty_database_reaches_head(self) -> None:
         self._alembic("upgrade", "head")
         (version,) = self._fetchall("SELECT version_num FROM alembic_version")[0]

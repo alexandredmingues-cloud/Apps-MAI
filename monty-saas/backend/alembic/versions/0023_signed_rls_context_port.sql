@@ -26,24 +26,62 @@ CREATE TABLE IF NOT EXISTS monty_private.rls_context_secrets (
 REVOKE ALL ON monty_private.rls_context_secrets FROM PUBLIC;
 
 -- Le propriétaire est le rôle des RPC SECURITY DEFINER : lui seul peut lire le secret.
+-- Sur Supabase, le rôle postgres n'est pas SUPERUSER mais dispose de CREATEROLE et
+-- BYPASSRLS. Ces deux capacités sont précisément nécessaires pour créer les rôles
+-- 0021 ; le rôle de migration peut donc recevoir l'appartenance à monty_auth qu'il
+-- vient de créer. Un migrateur moins privilégié reste refusé.
 DO $$
+DECLARE
+  v_session_role text := session_user;
+  v_is_superuser boolean;
+  v_can_create_roles boolean;
+  v_can_bypass_rls boolean;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'monty_auth') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'monty_auth') THEN
     RAISE EXCEPTION
       '0023: rôle monty_auth absent — exécuter scripts/init_db_roles.sql avant les migrations.';
   END IF;
-  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = session_user)
-     AND NOT pg_has_role(session_user, 'monty_auth', 'MEMBER') THEN
-    RAISE EXCEPTION
-      '0023: le rôle de migration doit être superuser ou membre de monty_auth '
-      '(GRANT monty_auth TO <role_de_migration>) pour transférer monty_private.';
+
+  SELECT r.rolsuper, r.rolcreaterole, r.rolbypassrls
+    INTO v_is_superuser, v_can_create_roles, v_can_bypass_rls
+  FROM pg_catalog.pg_roles AS r
+  WHERE r.rolname = v_session_role;
+
+  IF NOT COALESCE(v_is_superuser, false) THEN
+    IF NOT (COALESCE(v_can_create_roles, false) AND COALESCE(v_can_bypass_rls, false)) THEN
+      RAISE EXCEPTION
+        '0023: le rôle de migration doit être superuser ou disposer de CREATEROLE et BYPASSRLS.';
+    END IF;
+
+    -- PostgreSQL 16+ distingue ADMIN, INHERIT et SET. Le créateur d'un rôle
+    -- CREATEROLE reçoit ADMIN OPTION mais SET FALSE par défaut : MEMBER ne suffit
+    -- donc pas pour ALTER ... OWNER. On exige explicitement le droit SET.
+    IF NOT pg_has_role(v_session_role, 'monty_auth', 'SET') THEN
+      BEGIN
+        EXECUTE format(
+          'GRANT monty_auth TO %I WITH SET TRUE, INHERIT FALSE',
+          v_session_role
+        );
+      EXCEPTION WHEN insufficient_privilege THEN
+        RAISE EXCEPTION
+          '0023: impossible d''activer SET ROLE monty_auth pour le rôle de migration. '
+          'Accorder explicitement ADMIN OPTION et SET OPTION sur monty_auth.';
+      END;
+    END IF;
+
+    IF NOT pg_has_role(v_session_role, 'monty_auth', 'SET') THEN
+      RAISE EXCEPTION
+        '0023: le rôle de migration doit pouvoir SET ROLE monty_auth pour transférer monty_private.';
+    END IF;
   END IF;
 END $$;
 
 ALTER SCHEMA monty_private OWNER TO monty_auth;
 ALTER TABLE monty_private.rls_context_secrets OWNER TO monty_auth;
 
--- Provisionnement hors ligne uniquement (superuser). Jamais exécutable par monty_app.
+-- Provisionnement hors ligne réservé au superuser ou au rôle d'administration
+-- Supabase (CREATEROLE + BYPASSRLS) membre de monty_auth. La fonction n'est
+-- exécutable que sous monty_auth ; monty_app et monty_service n'y ont aucun accès.
 CREATE OR REPLACE FUNCTION public.monty_set_rls_context_secret(p_secret text)
 RETURNS void
 LANGUAGE plpgsql
@@ -52,13 +90,22 @@ SET search_path = pg_catalog, public, monty_private, extensions, pg_temp
 AS $$
 DECLARE
   v_is_superuser boolean;
+  v_can_create_roles boolean;
+  v_can_bypass_rls boolean;
 BEGIN
-  SELECT r.rolsuper INTO v_is_superuser
+  SELECT r.rolsuper, r.rolcreaterole, r.rolbypassrls
+    INTO v_is_superuser, v_can_create_roles, v_can_bypass_rls
   FROM pg_catalog.pg_roles AS r
   WHERE r.rolname = session_user;
 
-  IF NOT COALESCE(v_is_superuser, false) THEN
-    RAISE EXCEPTION 'Only a PostgreSQL superuser may provision the RLS context secret'
+  IF NOT COALESCE(v_is_superuser, false)
+     AND NOT (
+       COALESCE(v_can_create_roles, false)
+       AND COALESCE(v_can_bypass_rls, false)
+       AND pg_has_role(session_user, 'monty_auth', 'SET')
+     ) THEN
+    RAISE EXCEPTION
+      'Only a PostgreSQL superuser or an authorized CREATEROLE+BYPASSRLS migration role may provision the RLS context secret'
       USING ERRCODE = '42501';
   END IF;
   IF p_secret IS NULL OR length(p_secret) < 32 THEN
