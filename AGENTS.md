@@ -40,3 +40,11 @@ Bootstrap : `scripts/init_db_roles.sql`.
 
 - Aucune donnée simulée présentée comme réelle : les composants de score sans donnée renvoient `null`, jamais une valeur inventée.
 - Toute estimation expose sa source, sa date et son niveau de confiance.
+
+## État de convergence (2026-12-12)
+
+- Chaîne fusionnée : #58 → #63 → #64 → #60 → #75 → #81 → #82 → #85, puis intégration finale #88.
+- Tête migrations : `0039_neutral_lead_assign`.
+- Validation du tip `main` : 533 tests backend OK (PostgreSQL 17 + Redis réels), frontend typecheck/lint/build OK, 21/21 E2E Playwright.
+- RLS : rôle runtime `monty_app` `NOSUPERUSER`/`NOBYPASSRLS` ; ne jamais désactiver RLS pour faire passer un test.
+- Reste bloqué : #5 (migrations 0013–0018 incompatibles avec la chaîne actuelle, thèmes déjà couverts) ; #2 identité (périmètre Claude) ; #4 Flutter (brouillon).
