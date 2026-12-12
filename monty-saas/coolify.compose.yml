@@ -1,0 +1,174 @@
+# MON-AGENT — profil de déploiement Coolify.
+# Coolify doit déployer ce fichier comme ressource Docker Compose.
+# Les domaines publics sont configurés service par service dans l'interface Coolify.
+# Aucun port de base de données/cache n'est publié sur l'hôte.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: monty
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in Coolify}
+      POSTGRES_DB: monty_saas
+      MONTY_APP_PASSWORD: ${MONTY_APP_PASSWORD:?Configure MONTY_APP_PASSWORD in Coolify}
+      MONTY_SERVICE_PASSWORD: ${MONTY_SERVICE_PASSWORD:?Configure MONTY_SERVICE_PASSWORD in Coolify}
+    volumes:
+      - monty_pg_data:/var/lib/postgresql/data
+      - ./backend/scripts/init_db_roles.sql:/docker-entrypoint-initdb.d/10_init_db_roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monty -d monty_saas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [monty_internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Configure REDIS_PASSWORD in Coolify}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - monty_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [monty_internal]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      ENABLE_DEV_AUTH: "false"
+      DATABASE_URL: ${DATABASE_URL:?Configure runtime DATABASE_URL for monty_app}
+      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:?Configure migration DATABASE_URL_SYNC}
+      SERVICE_DATABASE_URL: ${SERVICE_DATABASE_URL:?Configure SERVICE_DATABASE_URL for monty_service}
+      REDIS_URL: ${REDIS_URL:?Configure authenticated REDIS_URL}
+      JWT_SECRET: ${JWT_SECRET:?Configure a unique JWT_SECRET of at least 32 characters}
+      RLS_CONTEXT_SECRET: ${RLS_CONTEXT_SECRET:?Configure a distinct RLS_CONTEXT_SECRET of at least 32 characters}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set the exact public frontend origin}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      PLATFORM_ADMIN_USER_IDS: ${PLATFORM_ADMIN_USER_IDS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL_SONNET: ${ANTHROPIC_MODEL_SONNET:-claude-sonnet-4-6}
+      ANTHROPIC_MODEL_HAIKU: ${ANTHROPIC_MODEL_HAIKU:-claude-haiku-4-5}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-monty-vault}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_REGION: ${S3_REGION:-eu-west-3}
+      APK_SIGNING_CERT_SHA256: ${APK_SIGNING_CERT_SHA256:-}
+      APKSIGNER_BIN: ${APKSIGNER_BIN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    expose: ["8000"]
+    volumes:
+      - monty_backend_storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [monty_internal]
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["arq", "app.workers.redis_tasks.WorkerSettings"]
+    environment:
+      ENVIRONMENT: production
+      ENABLE_DEV_AUTH: "false"
+      DATABASE_URL: ${DATABASE_URL:?Configure runtime DATABASE_URL for monty_app}
+      SERVICE_DATABASE_URL: ${SERVICE_DATABASE_URL:?Configure SERVICE_DATABASE_URL for monty_service}
+      REDIS_URL: ${REDIS_URL:?Configure authenticated REDIS_URL}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      RLS_CONTEXT_SECRET: ${RLS_CONTEXT_SECRET:?Configure RLS_CONTEXT_SECRET}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set the exact public frontend origin}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      PLATFORM_ADMIN_USER_IDS: ${PLATFORM_ADMIN_USER_IDS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL_FAST: ${OPENAI_MODEL_FAST:-gpt-4.1-mini}
+      OPENAI_MODEL_COMPLEX: ${OPENAI_MODEL_COMPLEX:-gpt-4.1}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL_SONNET: ${ANTHROPIC_MODEL_SONNET:-claude-sonnet-4-6}
+      ANTHROPIC_MODEL_HAIKU: ${ANTHROPIC_MODEL_HAIKU:-claude-haiku-4-5}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AI_DAILY_BUDGET_EURO: ${AI_DAILY_BUDGET_EURO:-15.0}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      RNIC_DATA_GOUV_RESOURCE_ID: ${RNIC_DATA_GOUV_RESOURCE_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-monty-vault}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_REGION: ${S3_REGION:-eu-west-3}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [monty_internal]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?Set the public HTTPS API URL before building}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?Set the public HTTPS API URL}
+    expose: ["3000"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [monty_internal]
+
+volumes:
+  monty_pg_data:
+  monty_redis_data:
+  monty_backend_storage:
+
+networks:
+  monty_internal:
+    driver: bridge
