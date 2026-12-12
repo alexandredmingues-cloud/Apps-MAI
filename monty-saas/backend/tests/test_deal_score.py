@@ -271,6 +271,10 @@ class DealScoreEndpointTests(unittest.TestCase):
         self.assertTrue(body["agency_id"])
         self.assertIn("missing_data", body)
 
+    def test_requires_an_authenticated_agency_session(self) -> None:
+        response = self.client.post("/api/v1/crm/deal-score", json=self._payload())
+        self.assertIn(response.status_code, (401, 403), response.text)
+
     def test_rejects_invalid_payload(self) -> None:
         token = self._register()
         payload = self._payload()
