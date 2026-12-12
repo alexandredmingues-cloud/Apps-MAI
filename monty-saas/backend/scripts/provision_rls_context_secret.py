@@ -1,12 +1,15 @@
 """Provisionne le secret HMAC du contexte RLS (migration 0023), côté base.
 
-Idempotent. À exécuter avec un rôle superuser **après** `alembic upgrade head` :
+Idempotent. À exécuter après `alembic upgrade head` avec un superuser ou un rôle
+d'administration compatible Supabase (CREATEROLE + BYPASSRLS), membre de
+`monty_auth`. Le script passe explicitement sous `monty_auth` avant l'écriture.
 
-    DATABASE_URL_SYNC=postgresql://monty:... python scripts/provision_rls_context_secret.py
+    DATABASE_URL_SYNC=postgresql://... python scripts/provision_rls_context_secret.py
 
 Le secret provient de `RLS_CONTEXT_SECRET` (ou, hors production, de `JWT_SECRET`) via
 `load_settings().effective_rls_context_secret` : API et base partagent ainsi la même
-valeur par construction, sans duplication de logique.
+valeur par construction, sans duplication de logique. Ne jamais afficher ni journaliser
+le secret en clair.
 """
 
 from __future__ import annotations
@@ -63,6 +66,9 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 2
+            # Le secret n'est modifiable qu'en assumant le rôle propriétaire dédié.
+            # session_user reste le login d'administration et est vérifié dans la fonction.
+            cur.execute("SET ROLE monty_auth")
             cur.execute("SELECT monty_set_rls_context_secret(%s)", (secret,))
     print(f"Secret du contexte RLS provisionné : {_masked(secret)}")
     return 0

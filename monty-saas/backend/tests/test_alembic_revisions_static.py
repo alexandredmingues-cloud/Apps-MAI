@@ -371,7 +371,7 @@ class RlsSignedContextMigrationTests(unittest.TestCase):
         self.assertIn("CREATE SCHEMA IF NOT EXISTS monty_private", self.sql)
         self.assertIn("REVOKE ALL ON SCHEMA monty_private FROM PUBLIC", self.sql)
         self.assertIn("monty_private.rls_context_secrets", self.sql)
-        self.assertIn("Only a PostgreSQL superuser may provision the RLS context secret", self.sql)
+        self.assertIn("Only a PostgreSQL superuser or an authorized CREATEROLE+BYPASSRLS migration role may provision the RLS context secret", self.sql)
 
     def test_payload_verification_is_hmac_and_fails_closed(self) -> None:
         body = self.sql[self.sql.index("FUNCTION public.monty_verified_rls_payload()") :]
