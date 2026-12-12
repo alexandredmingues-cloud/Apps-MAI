@@ -1314,3 +1314,112 @@ avec `monty_app` (`NOSUPERUSER`, `NOBYPASSRLS`), `alembic upgrade head` → `003
 5. Décisions produit toujours ouvertes : 403 vs 404, quasi-identifiants RGPD, précédence du budget
    dans le formulaire frontend (§15.7).
 
+---
+
+# 17. Contrôle des commits Hands et de leur CI — 2026-12-03
+
+- Agent : BACKEND
+- Branche : `fix/site-completion-2026-12-02` (PR #64)
+- Objet : récupérer les nouveaux commits, vérifier leur CI, reproduire localement.
+- Verdict : **CI verte sur la tête `aa7e95a`, reproduite localement (474 tests, 0 skip)**.
+  Le seul statut rouge est **Vercel (quota de déploiement)**, pas du code.
+
+## 17.1 Récupération des commits
+
+```
+fd7454d -> aa7e95a   fix/site-completion-2026-12-02   (+15 commits Hands)
+```
+
+Mes 4 commits du ré-audit et de la mission #65 sont **tous conservés** (aucune réécriture
+d'historique) :
+
+```
+12c84d6 PRESENT   c573dc3 PRESENT   eab5c76 PRESENT   c3f2b1f PRESENT
+```
+
+**Piège rencontré et à retenir** : ce worktree a un refspec restreint
+(`+refs/heads/main:refs/remotes/origin/main`). Un `git fetch origin` ordinaire ne rafraîchit donc
+**pas** la branche de PR et laisse croire que la tête distante est `fd7454d`. Il faut :
+
+```bash
+git fetch origin refs/heads/fix/site-completion-2026-12-02:refs/remotes/origin/fix/site-completion-2026-12-02
+```
+
+## 17.2 CI des nouveaux commits (check-runs GitHub)
+
+| Commit | Backend PG16 | Frontend | Playwright E2E | Remarque |
+|---|---|---|---|---|
+| `4464688` | success | success | success | |
+| `2b301f5` | success | success | success | |
+| `dd92ac8` | success | success | success | |
+| `3e4e413` | success | success | success | |
+| `670d998` | success | success | success | ajoute la déduplication push/PR |
+| `1f48d56` | success | success | success | test ARQ réel exécuté |
+| `78cb9a9`, `31dcf15`, `e0ebbe0`, `9e4c9fb`, `d1f2ef6`, `52decaa` | — | — | — | aucun check-run : commits poussés en lot, seul le sommet du lot est testé |
+| `352e6ff` | success | success | success | |
+| `35907b2` | success | success | success | |
+| `aa7e95a` (tête) | success | success | success | 3 check-runs « cancelled » = doublons annulés par `670d998` |
+
+Journal du job backend de la tête :
+
+```
+Ran 474 tests in 165.861s
+OK          (0 skipped)
+```
+
+Le test ARQ réel `test_api_and_worker_restart_during_arq_import` **s'exécute** en CI (service
+`redis:7` provisionné, `TEST_REDIS_URL` défini) : il n'est pas ignoré.
+
+## 17.3 Seul statut rouge : Vercel
+
+```
+Vercel – apps-mai      failure  "Deployment rate limited — retry in 24 hours"
+Vercel – apps-monagent failure  "Deployment rate limited — retry in 24 hours"
+=> mergeable_state: "unstable"
+```
+
+Ce n'est pas un échec de build ni de test : le compte Vercel a atteint son quota de déploiements sur
+l'offre gratuite. Conséquence factuelle : **aucune preview Vercel ne peut être produite pendant 24 h**,
+donc aucune validation visuelle de la bêta via Vercel avant ce délai.
+
+## 17.4 Reproduction locale indépendante
+
+Environnement reconstruit : PostgreSQL 17 local, base `monty_pr64_test`, rôle `monty_app`
+(`NOSUPERUSER`, `NOBYPASSRLS`), `alembic upgrade head` → **`0036_global_no_runtime_delete`**,
+Redis 7 local, `apksigner` + `openssl`.
+
+| Commande | Résultat |
+|---|---|
+| `python -m compileall -q app tests` | OK |
+| `python -m unittest discover -s tests` (sans Redis) | 474 tests, OK, **1 skip** (test ARQ réel) |
+| `python -m unittest tests.test_arq_worker_restart -v` (avec Redis) | OK, 13,9 s |
+| `python -m unittest discover -s tests` (avec Redis) | **474 tests, OK, 0 skip**, 153,1 s |
+
+Les chiffres locaux sont identiques à ceux de la CI (474 / 0 skip).
+
+## 17.5 Ce que Hands a ajouté (lecture rapide)
+
+- Migrations `0033_users_rls_hardening`, `0034_firebase_rpc_trust`, `0035_firebase_client_identity`,
+  `0036_global_no_runtime_delete` : RLS forcée sur `users`, échange Firebase qui ne fait plus confiance
+  à un drapeau fourni par l'appelant, identité interne réelle pour les clients Firebase, suppression
+  du `DELETE` runtime sur les tables globales.
+- `tests/test_arq_worker_restart.py` (test réel API + worker avec Redis) et
+  `tests/test_arq_worker_recovery.py` (rejeu idempotent après redémarrage) : le point « redémarrage
+  ARQ » de la mission #65, qui était partiel dans mon rapport §16.2, est désormais couvert par un test
+  réel exécuté en CI.
+- Playwright E2E CRM acquéreur/vendeur côté frontend (`monty-saas/frontend/playwright.config.ts`),
+  également vert en CI.
+- Durcissement HTTP supplémentaire (`test_http_hardening.py` +65 lignes), rate-limit des
+  authentifications publiques, confiance Render pour l'IP cliente.
+
+## 17.6 Ce qui reste avant de déclarer la bêta prête
+
+1. **Vercel** : quota épuisé, aucune preview possible pendant 24 h ; les deux projets répondent
+   `failure` pour cette raison uniquement.
+2. **Supabase distant** : `Supabase Preview` = `skipped`. Aucune preuve d'exécution sur le projet
+   Supabase réel ; toutes les preuves PostgreSQL sont locales (PG 17) ou CI (PG 16).
+3. **Protection de `main` (#66)** : toujours non appliquée (`rulesets: []`). Runbook en §16.1.
+4. **PR #64** : toujours en **brouillon**, base `integration/pr54-pr56-2026-12-01` et non `main`.
+   Aucune fusion effectuée par moi.
+5. `mergeable_state: unstable` tant que Vercel reste en échec ; `mergeable: true` sur le plan du code.
+
