@@ -4,8 +4,13 @@
 
 - `monty-saas/frontend` : Next.js (App Router) + TypeScript. `npm run lint`, `npx tsc --noEmit`, `npm run build`.
 - `monty-saas/backend` : FastAPI + SQLAlchemy async + Alembic + PostgreSQL (RLS). Tests : `python -m unittest discover -s tests` (pytest fonctionne aussi).
-- `android/` : app Kotlin + Firebase, **indépendante** du SaaS web. Ne pas mélanger les deux périmètres.
+- `app/` : application Android Kotlin + Firebase, **indépendante** du SaaS web. Ne pas mélanger les deux périmètres.
 - Migrations Alembic : `monty-saas/backend/alembic/versions` (tête actuelle : `0039_neutral_lead_assign`).
+
+## Dépendances backend
+
+- Runtime (image Docker) : `monty-saas/backend/requirements.txt` — aucune dépendance de test.
+- Développement local : `pip install -r monty-saas/backend/requirements-dev.txt` (ajoute `pytest`).
 
 ## Tests backend avec PostgreSQL réel
 
