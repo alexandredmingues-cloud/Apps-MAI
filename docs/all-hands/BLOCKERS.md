@@ -1,7 +1,61 @@
 # Blocages et décisions attendues
 
-Aucun blocage technique nouveau n'a été vérifié lors de la création de cette configuration.
+Chaque blocage est daté, attribué et appuyé par une preuve. Aucun blocage n'est déclaré sans vérification.
 
-Pour chaque blocage réel, documenter : identifiant, date, responsable, preuve, cause certaine ou hypothèse, impact, 2 à 5 options, avantages/inconvénients, risques, coûts, recommandation et décision attendue.
+## B-001 — P0 — Déploiement production de l'API en échec depuis 13 jours
 
-Ne jamais inventer un blocage. Continuer les tâches indépendantes.
+- Constaté le : 2026-12-12T23:50Z par MON-AGENT 00.
+- Preuve : 9 déploiements `monty-saas-api` en `failure` consécutifs (2026-11-30T19:34:47Z → 2026-12-12T23:47:59Z). Dernier succès : `341a4816e8`, 2026-11-27T09:54:20Z. Déploiements frontend verts sur les mêmes SHA.
+- Impact : le code servi par l'API de production n'est pas celui de `main` ; écart de 15 jours. Cause (build, migration Alembic, provisioning RLS, health check) non déterminée.
+- Cause certaine : inconnue. Hypothèses non vérifiées : échec `alembic upgrade head` sur la base de production, échec de `scripts/provision_rls_context_secret.py`, échec `pip install`/`apt-get apksigner`, ou health check `/api/v1/health`.
+- Accès manquant : logs Render (`https://dashboard.render.com/web/srv-dc2rbo6k1f9s738stfj0/deploys/dep-dcetqbnlk1mc73a3d3j0`). Aucun démon Docker local pour reproduire le build.
+
+Options :
+1. **Humain transmet les logs Render du déploiement** — avantages : diagnostic immédiat, aucun risque ; inconvénients : action humaine requise. Recommandé.
+2. **Autoriser un accès lecture Render (clé API en secret)** — avantages : diagnostic reproductible par l'agent ; inconvénients : nouveau secret, portée à définir.
+3. **Reproduire le build en local avec Docker** — avantages : isole la phase build ; inconvénients : Docker indisponible ici, ne couvre pas les migrations de production.
+4. **Ne rien faire** — avantages : nul ; inconvénients : API de production figée, risque de divergence croissante.
+
+Décision attendue : option 1 ou 2, avec les logs ou l'autorisation correspondante.
+
+## B-002 — P0 — Protection de `main` non vérifiable
+
+- Constaté le : 2026-12-12T23:50Z.
+- Preuve : `GET /branches/main/protection` → HTTP 403 « Resource not accessible by integration » ; `GET /rulesets` → `[]`.
+- Impact : impossible de prouver qu'une revue et une CI sont obligatoires avant fusion ; 8 fusions ont eu lieu dans `main` le 2026-12-12 entre 23:25Z et 23:48Z.
+- Dépendance : issue #66 ouverte.
+
+Options :
+1. **Humain confirme la configuration réelle dans GitHub Settings** (capture ou description) — avantages : rapide, sans risque ; inconvénients : preuve non machine-vérifiable.
+2. **Humain accorde un jeton avec permission Administration (lecture)** — avantages : vérification automatisable ; inconvénients : élévation de permission à valider.
+3. **Humain active la protection** (revue obligatoire, checks requis, pas de force-push) — avantages : corrige la cause ; inconvénients : peut bloquer les fusions en cours tant que la CI Android est rouge.
+
+Décision attendue : option 1, 2 ou 3.
+
+## B-003 — P1 — Job CI Android en échec sur `main`
+
+- Constaté le : 2026-12-12T23:50Z.
+- Preuve : job `150848920744`, étape « Inject real google-services.json when available », `printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d` → exit 4.
+- Impact : la CI `main` ne peut pas être verte ; les PR #89, #90, #91 héritent du même job rouge.
+- Note de périmètre : Android est hors périmètre produit ; la correction touche un secret, donc hors autonomie agent.
+
+Options :
+1. **Humain corrige la valeur du secret `GOOGLE_SERVICES_JSON_BASE64`** — avantages : rétablit la CI ; inconvénients : manipulation de secret.
+2. **Humain supprime le secret** — l'étape serait alors ignorée (`if: env.GOOGLE_SERVICES_JSON_BASE64 != ''`) et le stub CI resterait utilisé ; avantages : simple, réversible ; inconvénients : plus de vérification de configuration réelle en CI.
+3. **Rendre l'étape tolérante à un secret invalide en mode debug** (modification de workflow) — avantages : robustesse ; inconvénients : masque une configuration défectueuse, hors périmètre Android.
+
+Décision attendue : option 1 ou 2. Recommandation : option 1.
+
+## B-004 — P2 — Dette de backlog
+
+- Constaté le : 2026-12-12T23:50Z.
+- Preuve : 38 PR ouvertes (36 brouillons, 34 inactives depuis plus de 2 jours), 257 branches dont 155 `docs/master-progress-*`.
+- Impact : revue et audit coûteux, risque de fusions contradictoires.
+- Limite : la fermeture de PR ou la suppression de branches est une action non autorisée dans l'audit initial.
+
+Options :
+1. **Triage documentaire** (liste, regroupement, recommandation de fermeture) sans action destructive — autonomie agent. Recommandé.
+2. **Fermeture des PR obsolètes après validation humaine** — avantages : nettoie ; inconvénients : perte d'historique de discussion.
+3. **Statut quo** — avantages : nul ; inconvénients : dette croissante.
+
+Décision attendue : autorisation de l'option 1 seule, ou de 1 puis 2.
