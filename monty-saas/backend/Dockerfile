@@ -5,6 +5,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# apksigner + openssl sont requis pour vérifier cryptographiquement les APK publiés.
+# Sans eux, l'API refuse (fail-closed) tout upload APK.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends apksigner openssl \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

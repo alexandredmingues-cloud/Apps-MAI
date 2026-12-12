@@ -137,7 +137,7 @@ export function BuyerSearchTools({
     setAlertEmail("");
     setAlertFeedback(
       syncedRemote
-        ? `Alerte enregistrée et transmise à votre conseiller Monty : ≤ ${maxMinutes} min (${transportMode}) de ${originAddress}.`
+        ? `Alerte enregistrée et transmise à votre conseiller MON-AGENT : ≤ ${maxMinutes} min (${transportMode}) de ${originAddress}.`
         : `Alerte sauvegardée sur cet appareil : biens à ≤ ${maxMinutes} min (${transportMode}) de ${originAddress} jusqu'à ${maxPrice.toLocaleString("fr-FR")} €.`
     );
   }
@@ -220,7 +220,7 @@ export function BuyerSearchTools({
                 onChange={(e) => setAlertRgpd(e.target.checked)}
                 className="rounded border-borderSubtle"
               />
-              <span>J&apos;accepte de recevoir des alertes Monty (révocable à tout moment, Art. 6.1.a RGPD).</span>
+              <span>J&apos;accepte de recevoir des alertes MON-AGENT (révocable à tout moment, Art. 6.1.a RGPD).</span>
             </label>
             <button
               type="submit"
@@ -279,7 +279,7 @@ export function BuyerSearchTools({
               Je ne trouve pas mon bien, faites ma recherche
             </h3>
             <p className="text-xs text-ivoryWarm/80 max-w-2xl">
-              Confiez vos critères réels (temps de trajet, budget validé, nombre de pièces) à un conseiller Monty Pro :
+              Confiez vos critères réels (temps de trajet, budget validé, nombre de pièces) à un conseiller MON-AGENT Pro :
               nous activons le matching sur les biens off-market et les nouvelles entrées.
             </p>
           </div>
@@ -297,7 +297,7 @@ export function BuyerSearchTools({
             <p className="font-bold text-goldChampagne flex items-center gap-1.5 text-sm">
               <CheckCircle2 className="w-4 h-4" />
               {conciergeSyncMode === "api"
-                ? "Demande enregistrée et transmise au CRM Monty Pro"
+                ? "Demande enregistrée et transmise au CRM MON-AGENT Pro"
                 : "Demande de recherche personnalisée enregistrée (mode local)"}
             </p>
             <p className="text-ivoryWarm/85">
@@ -391,7 +391,7 @@ export function BuyerSearchTools({
                     className="rounded border-goldAntique/40"
                   />
                   <span>
-                    Consentement RGPD : j&apos;autorise uniquement les conseillers Monty à me recontacter pour cette
+                    Consentement RGPD : j&apos;autorise uniquement les conseillers MON-AGENT à me recontacter pour cette
                     recherche.
                   </span>
                 </label>
