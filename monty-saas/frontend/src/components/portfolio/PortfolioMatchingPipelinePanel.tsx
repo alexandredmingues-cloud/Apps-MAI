@@ -16,6 +16,7 @@ import { MontyPriceGauge } from "@/components/price-index/MontyPriceGauge";
 import { hasInMemoryAccessToken, montyApi } from "@/lib/api-client";
 import type {
   CrmContact,
+  DealScoreResult,
   DvfComparableInput,
   DvfValuationResult,
   MatchingCalculationResult,
@@ -31,7 +32,8 @@ import type {
 
 type PipelineTab = "properties" | "matching" | "visits" | "transactions";
 
-// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques) : jamais présenté comme une donnée DVF réelle.
+// Jeu de comparables de DÉMONSTRATION (valeurs synthétiques). Utilisé uniquement lorsque
+// l'utilisateur active explicitement le mode démonstration ; jamais présenté comme un DVF réel.
 const DEMO_DVF_COMPARABLES: DvfComparableInput[] = Array.from({ length: 16 }, (_, idx) => ({
   mutation_id: `dvf-2025-${idx + 1}`,
   date_mutation: `2025-0${(idx % 9) + 1}-14`,
@@ -74,6 +76,7 @@ export function PortfolioMatchingPipelinePanel({
   const [buyerContacts, setBuyerContacts] = useState<CrmContact[]>([]);
   const [selectedBuyerId, setSelectedBuyerId] = useState("");
   const [matchResult, setMatchResult] = useState<MatchingCalculationResult | null>(null);
+  const [dealScore, setDealScore] = useState<DealScoreResult | null>(null);
 
   // Visites & Transactions
   const [visits, setVisits] = useState<PortfolioVisit[]>([]);
@@ -91,6 +94,9 @@ export function PortfolioMatchingPipelinePanel({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  // Les comparables de démonstration ne sont jamais utilisés implicitement : l'utilisateur
+  // doit activer explicitement ce mode, sinon le calcul est refusé faute de données DVF réelles.
+  const [useDemoComparables, setUseDemoComparables] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -185,6 +191,14 @@ export function PortfolioMatchingPipelinePanel({
 
   async function handleRunScoreMonty() {
     if (!selectedProp) return;
+    if (!useDemoComparables) {
+      setErrorMsg(
+        "Données DVF réelles indisponibles pour ce bien : aucun jeu de comparables vérifié n'est " +
+          "synchronisé. Synchronisez le cache DVF (code postal) ou activez explicitement le mode " +
+          "démonstration — aucune estimation n'est produite à partir de données fictives par défaut."
+      );
+      return;
+    }
     setErrorMsg(null);
     setLoading(true);
     try {
@@ -234,6 +248,7 @@ export function PortfolioMatchingPipelinePanel({
   async function handleRunMatching() {
     if (!selectedProp) return;
     setErrorMsg(null);
+    setDealScore(null);
     setLoading(true);
     try {
       if (!selectedBuyer) {
@@ -268,6 +283,41 @@ export function PortfolioMatchingPipelinePanel({
         buyer_essential_criteria: criteria.essential_criteria ?? [],
       });
       setMatchResult(res);
+
+      const market = priceIndexResult?.comparables;
+      const marketIsSynthetic = Boolean(priceIndexResult?.is_synthetic ?? market?.is_synthetic);
+      const hasMarket = Boolean(market && market.median_price_m2 > 0 && !marketIsSynthetic);
+      const deal = await montyApi.computeDealScore({
+        budget_max: budgetMax,
+        budget_min: criteria.min_budget_euro ?? 0,
+        sectors: criteria.sectors?.length ? criteria.sectors : [],
+        property_types: criteria.property_types ?? [],
+        min_surface: criteria.min_surface_m2 ?? 0,
+        max_surface: criteria.max_surface_m2,
+        min_rooms: criteria.min_rooms ?? 0,
+        max_rooms: criteria.max_rooms,
+        min_bedrooms: criteria.min_bedrooms ?? 0,
+        max_bedrooms: criteria.max_bedrooms,
+        essential_criteria: criteria.essential_criteria ?? [],
+        price: selectedProp.price,
+        surface: selectedProp.surface,
+        rooms: selectedProp.rooms,
+        bedrooms: selectedProp.bedrooms,
+        property_type: selectedProp.property_type,
+        sector: selectedProp.sector,
+        city: selectedProp.sector.split(" ")[0] ?? "",
+        dpe: selectedProp.dpe,
+        ...(hasMarket
+          ? {
+              market_median_price_m2: market!.median_price_m2,
+              market_comparables: market!.comparables_retained_count,
+              market_data_is_live: Boolean(priceIndexResult?.data_is_live ?? market!.data_is_live),
+              market_freshness_days: priceIndexResult?.data_freshness_days ?? undefined,
+              market_source: market!.source_label,
+            }
+          : { market_is_synthetic: marketIsSynthetic }),
+      });
+      setDealScore(deal);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Connectez une session Pro pour exécuter le Matching.");
     } finally {
@@ -584,10 +634,30 @@ export function PortfolioMatchingPipelinePanel({
             </button>
           </div>
 
-          <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
-            Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
-            flux DVF réel. Résultat non contractuel.
-          </p>
+          <div className="rounded-lg border border-borderSubtle bg-ivoryWarm px-3 py-2 space-y-2">
+            <label className="flex items-start gap-2 text-[11px] text-slateMuted">
+              <input
+                type="checkbox"
+                checked={useDemoComparables}
+                onChange={(e) => setUseDemoComparables(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Activer le mode démonstration (16 comparables DVF synthétiques) — aucune donnée DVF réelle n&apos;est utilisée.
+              </span>
+            </label>
+            {useDemoComparables ? (
+              <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2">
+                Données simulées : ce calcul utilise 16 comparables DVF de démonstration (valeurs synthétiques) et non le
+                flux DVF réel. Résultat non contractuel.
+              </p>
+            ) : (
+              <p className="text-[11px] rounded-lg bg-rose-50 border border-rose-300 text-rose-900 px-3 py-2">
+                Aucune donnée DVF réelle n&apos;est disponible pour ce bien. Le calcul est refusé par défaut afin de ne
+                jamais présenter une donnée fictive comme réelle.
+              </p>
+            )}
+          </div>
 
           {dvfResult && (
             <div className="space-y-4">
@@ -681,6 +751,72 @@ export function PortfolioMatchingPipelinePanel({
                   <strong>Points de vigilance :</strong> {matchResult.incompatible_criteria.join(" • ")}
                 </p>
               )}
+            </div>
+          )}
+
+          {dealScore && (
+            <div className="rounded-xl bg-ivoryWarm border border-borderSubtle p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <p className="text-lg font-bold text-emeraldDeep">
+                  Deal Score : {dealScore.score} / 100 — {dealScore.grade}
+                </p>
+                <span className="rounded-full border border-borderSubtle px-2 py-0.5 text-[11px] font-semibold text-slateMuted">
+                  Confiance {dealScore.confidence_label} ({Math.round(dealScore.confidence * 100)} %)
+                </span>
+                {!dealScore.is_reliable && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    Indicatif
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {dealScore.components.map((component) => (
+                  <div key={component.key} className="rounded-lg border border-borderSubtle bg-ivoryCard p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emeraldDeep">{component.label}</span>
+                      <span className="tabular-nums text-slateMuted">
+                        {component.score === null ? "n/d" : `${Math.round(component.score)} / 100`}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full rounded-full bg-ivoryWarm">
+                      <div
+                        className="h-1.5 rounded-full bg-emeraldDeep"
+                        style={{ width: `${component.score === null ? 0 : Math.max(2, Math.min(100, component.score))}%` }}
+                      />
+                    </div>
+                    {component.score === null && component.alerts[0] && (
+                      <p className="mt-1 text-[11px] text-slateMuted">{component.alerts[0]}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {dealScore.reasons.length > 0 && (
+                <div className="text-emerald-800">
+                  <strong>Éléments favorables :</strong>
+                  <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                    {dealScore.reasons.slice(0, 5).map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </div>
+              )}
+              {dealScore.alerts.length > 0 && (
+                <div className="text-red-800">
+                  <strong>Points de vigilance :</strong>
+                  <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                    {dealScore.alerts.slice(0, 5).map((alert) => <li key={alert}>{alert}</li>)}
+                  </ul>
+                </div>
+              )}
+              {dealScore.missing_data.length > 0 && (
+                <p className="text-slateMuted">
+                  <strong>Données manquantes :</strong> {dealScore.missing_data.join(" • ")}
+                </p>
+              )}
+              <p className="text-[11px] text-slateMuted">
+                Score calculé uniquement à partir des données disponibles pour ce bien et cet acquéreur.
+                Aucune donnée de marché n&apos;est extrapolée lorsqu&apos;elle manque.
+              </p>
             </div>
           )}
         </div>

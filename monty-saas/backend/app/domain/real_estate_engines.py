@@ -714,7 +714,11 @@ def compute_dvf_valuation_report(
     weighted_sum = 0.0
     total_weight = 0.0
     for c in pool:
-        ring_w = 3.0 if c.distance_meters <= 50 else (2.0 if c.distance_meters <= 100 else 1.0)
+        # Distance inconnue (0) : poids neutre, aucune proximité supposée.
+        ring_w = (
+            3.0 if 0 < c.distance_meters <= 50
+            else (2.0 if 0 < c.distance_meters <= 100 else 1.0)
+        )
         age = max(0, min(6, ref_year - c.year))
         recency_w = 1.4 if age == 0 else (1.25 if age == 1 else (1.0 if age == 2 else 0.7))
         w = ring_w * recency_w
@@ -764,9 +768,9 @@ def compute_dvf_valuation_report(
     adj_m2 = round(base_m2 * (1.0 + total_delta)) if base_m2 > 0 else 0
     mid_euro = round((adj_m2 * safe_surface) / 500.0) * 500 if adj_m2 > 0 else 0
 
-    c50 = sum(1 for c in pool if c.distance_meters <= 50)
-    c100 = sum(1 for c in pool if c.distance_meters <= 100)
-    c300 = sum(1 for c in pool if c.distance_meters <= 300)
+    c50 = sum(1 for c in pool if 0 < c.distance_meters <= 50)
+    c100 = sum(1 for c in pool if 0 < c.distance_meters <= 100)
+    c300 = sum(1 for c in pool if 0 < c.distance_meters <= 300)
     pts50 = 25 if c50 >= 3 else (21 if c50 == 2 else (14 if c50 == 1 else 0))
     pts100 = 20 if c100 >= 4 else (14 if c100 >= 2 else (8 if c100 == 1 else 0))
     pts300 = 20 if c300 >= 10 else (15 if c300 >= 5 else (9 if c300 >= 1 else 0))

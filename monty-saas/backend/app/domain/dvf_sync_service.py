@@ -13,7 +13,7 @@ from app.domain.real_estate_engines import DvfComparable, validate_dvf_comparabl
 @dataclass(frozen=True)
 class DvfSyncReport:
     sector_code: str
-    status: str  # "synced_live" | "fallback_cached"
+    status: str  # "synced_live" | "fallback_cached" | "unavailable"
     fetched_rows: int
     accepted_rows: int
     rejected_rows: int
@@ -26,23 +26,10 @@ class DvfSyncService:
     """Import DVF planifié avec validation Pydantic/métier, cache et fallback résilient."""
 
     def __init__(self) -> None:
-        self._cache_by_sector: dict[str, list[DvfComparable]] = {
-            "69003": [
-                DvfComparable(
-                    mutation_id=f"seed-69003-{i}",
-                    date_mutation=f"2026-0{(i % 6) + 1}-15",
-                    year=2026,
-                    price_euro=(5100 + (i % 4) * 120) * (70 + (i % 3) * 5),
-                    surface_m2=70 + (i % 3) * 5,
-                    property_type="Appartement",
-                    distance_meters=40 + i * 15,
-                )
-                for i in range(16)
-            ]
-        }
-        self._last_sync_iso_by_sector: dict[str, str] = {
-            "69003": "2026-11-25T02:00:00Z",
-        }
+        # Le cache ne contient que des mutations réellement importées depuis une source DVF.
+        # Aucune valeur de démonstration n'est injectée : un cache vide doit rester vide.
+        self._cache_by_sector: dict[str, list[DvfComparable]] = {}
+        self._last_sync_iso_by_sector: dict[str, str] = {}
 
     def ingest_raw_rows(
         self,
@@ -53,15 +40,18 @@ class DvfSyncService:
     ) -> DvfSyncReport:
         accepted: list[DvfComparable] = []
         rejected = 0
-        for idx, row in enumerate(raw_rows):
+        for row in raw_rows:
             try:
-                mut_id = str(row.get("id_mutation") or row.get("mutation_id") or f"dvf-{sector_code}-{idx}").strip()
+                mut_id = str(row.get("id_mutation") or row.get("mutation_id") or "").strip()
+                if not mut_id:
+                    # Un identifiant fabriqué ferait passer une ligne non traçable pour une mutation DVF.
+                    raise ValueError("Mutation DVF sans identifiant")
                 date_mut = str(row.get("date_mutation") or "")[:10]
                 year = int(row.get("year") or (date_mut[:4] if len(date_mut) >= 4 else 0))
                 price_euro = int(float(row.get("valeur_fonciere") or row.get("price_euro") or 0))
                 surface_m2 = int(float(row.get("surface_reelle_bati") or row.get("surface_m2") or 0))
                 prop_type = str(row.get("type_local") or row.get("property_type") or "Appartement").strip()
-                dist_m = int(row.get("distance_meters") or 120)
+                dist_m = int(row.get("distance_meters") or 0)  # 0 = distance inconnue, jamais inventée
                 lat_raw = row.get("latitude")
                 if lat_raw is None:
                     lat_raw = row.get("lat")
@@ -120,7 +110,7 @@ class DvfSyncService:
         latest_cached = max((c.date_mutation for c in cached), default="N/A")
         return DvfSyncReport(
             sector_code=sector_code,
-            status="fallback_cached",
+            status="fallback_cached" if cached else "unavailable",
             fetched_rows=len(raw_rows),
             accepted_rows=len(cached),
             rejected_rows=rejected,
@@ -151,7 +141,7 @@ class DvfSyncService:
             now_iso = datetime.now(timezone.utc).isoformat()
             return DvfSyncReport(
                 sector_code=sector_code,
-                status="fallback_cached",
+                status="fallback_cached" if cached else "unavailable",
                 fetched_rows=0,
                 accepted_rows=len(cached),
                 rejected_rows=0,
@@ -168,4 +158,7 @@ class DvfSyncService:
             "sectors_cached": sorted(self._cache_by_sector.keys()),
             "total_comparables_cached": sum(len(v) for v in self._cache_by_sector.values()),
             "last_synced_at_by_sector": dict(self._last_sync_iso_by_sector),
+            # Toute entrée du cache provient d'un import DVF réel ; un cache vide n'est pas "live".
+            "data_is_live": bool(self._cache_by_sector),
+            "source": "dvf_sync",
         }
