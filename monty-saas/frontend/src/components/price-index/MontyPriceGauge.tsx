@@ -180,6 +180,11 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${confidenceBadge}`}>
             {result.confidence_label}
           </span>
+          {result.is_synthetic && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-900">
+              Données synthétiques
+            </span>
+          )}
         </div>
         {/* Mini barre 5 zones */}
         <button
@@ -333,7 +338,11 @@ export function MontyPriceGauge({ result, compact = false, onAskAiExplain }: Mon
                     <td className="pr-2 py-1">{comp.price_euro.toLocaleString("fr-FR")} €</td>
                     <td className="pr-2 py-1">{comp.surface_m2} m²</td>
                     <td className="pr-2 py-1">{comp.price_per_m2.toLocaleString("fr-FR")} €</td>
-                    <td className="pr-2 py-1">{comp.distance_meters.toLocaleString("fr-FR")} m</td>
+                    <td className="pr-2 py-1">
+                      {comp.distance_meters > 0
+                        ? `${comp.distance_meters.toLocaleString("fr-FR")} m`
+                        : "n/d"}
+                    </td>
                     <td className="py-1">{comp.source}</td>
                   </tr>
                 ))}

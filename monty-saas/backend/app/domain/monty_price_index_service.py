@@ -53,6 +53,12 @@ PRICE_INDEX_DISCLAIMER = (
     "et de critères déclaratifs. Ne constitue pas une expertise immobilière certifiée."
 )
 
+SYNTHETIC_PRICE_INDEX_DISCLAIMER = (
+    "Estimation indicative calculée sur un référentiel de démonstration synthétique, "
+    "et non sur des transactions DVF réelles. Résultat non contractuel, à ne pas présenter "
+    "comme une donnée de marché vérifiée."
+)
+
 
 @dataclass(frozen=True)
 class PriceIndexHistoryRecord:
@@ -90,6 +96,8 @@ class ComparableStats:
     data_freshness_days: int | None = None
     data_provenance: str = ""
     comparables_detail: list[dict[str, Any]] = field(default_factory=list)
+    is_synthetic: bool = False
+    distances_known_count: int = 0
 
 
 class ComparableTransactionService:
@@ -119,10 +127,12 @@ class ComparableTransactionService:
             if comp.mutation_id not in seen:
                 seen.add(comp.mutation_id)
                 pool.append(comp)
+        pool_origin = "explicit" if pool else ""
         source_label = source_label_override or "Comparables fournis"
         if not pool and allow_synthetic_fallback and postal_code and self._dvf.get_cached_comparables(postal_code):
             pool = self._dvf.get_cached_comparables(postal_code)
-            source_label = f"Base DVF officielle (secteur {postal_code})"
+            pool_origin = "cache"
+            source_label = f"Comparables DVF synchronisés (secteur {postal_code})"
 
         if not pool and allow_synthetic_fallback:
             # Référentiel secteurs Montpellier
@@ -144,7 +154,8 @@ class ComparableTransactionService:
                         )
                         for i in range(6)
                     ]
-                    source_label = f"Référentiel marché local Monty ({sec.name})"
+                    source_label = f"Référentiel indicatif synthétique — non DVF ({sec.name})"
+                    pool_origin = "synthetic"
                     break
 
             # Référentiel national FR/PT par ville connue
@@ -168,10 +179,11 @@ class ComparableTransactionService:
                         for i in range(5)
                     ]
                     source_label = (
-                        f"Référentiel marché Portugal ({matched_city.title()}, {region})"
+                        f"Référentiel indicatif synthétique — non DVF (Portugal, {matched_city.title()}, {region})"
                         if c_code == CountryCode.PT
-                        else f"Repères DVF / marché ({matched_city.title()}, {region})"
+                        else f"Référentiel indicatif synthétique — non DVF ({matched_city.title()}, {region})"
                     )
+                    pool_origin = "synthetic"
 
         def _empty(reason: str) -> ComparableStats:
             return ComparableStats(
@@ -225,7 +237,9 @@ class ComparableTransactionService:
                 return _empty("Aucune mutation de surface comparable")
 
         dist_filtered = [
-            c for c in pool if c.distance_meters <= config.max_comparable_distance_m
+            # distance_meters == 0 signifie « distance inconnue » (jamais une valeur inventée).
+            c for c in pool
+            if c.distance_meters <= 0 or c.distance_meters <= config.max_comparable_distance_m
         ]
         if not dist_filtered:
             return _empty("Aucune transaction comparable dans le rayon configuré")
@@ -263,7 +277,8 @@ class ComparableTransactionService:
         weighted_sum = 0.0
         weight_total = 0.0
         for val_m2, comp in retained:
-            w_dist = 1.0 / (1.0 + comp.distance_meters / 800.0)
+            # Distance inconnue (0) : poids neutre réduit, aucune proximité inventée.
+            w_dist = 1.0 / (1.0 + comp.distance_meters / 800.0) if comp.distance_meters > 0 else 0.5
             w_recency = 1.15 if comp.year >= 2025 else 0.85
             w = w_dist * w_recency
             weighted_sum += val_m2 * w
@@ -275,18 +290,27 @@ class ComparableTransactionService:
         mean_v = statistics.mean(r_vals)
         stdev_v = statistics.pstdev(r_vals) if len(r_vals) >= 2 else 0.0
         cv = round(stdev_v / mean_v, 3) if mean_v > 0 else 0.0
-        avg_dist = round(sum(p[1].distance_meters for p in retained) / len(retained))
+        known_distances = [p[1].distance_meters for p in retained if p[1].distance_meters > 0]
+        avg_dist = round(sum(known_distances) / len(known_distances)) if known_distances else 0
         latest_date = max(p[1].date_mutation for p in retained)
         try:
             freshness_days = max(0, (date.today() - date.fromisoformat(latest_date[:10])).days)
         except ValueError:
             freshness_days = None
         sources = {c.source for _price, c in retained}
-        data_is_live = any(src in {"dvf_cache_geo", "dvf_cache_sector", "dvf_api"} for src in sources)
+        data_is_live = pool_origin in {"cache"} or any(
+            src in {"dvf_cache_geo", "dvf_cache_sector", "dvf_api"} for src in sources
+        )
         if any(src in {"dvf_cache_geo", "dvf_cache_sector"} for src in sources):
             provenance = "dvf_postgres"
         elif "dvf_api" in sources:
             provenance = "dvf_api"
+        elif pool_origin == "explicit":
+            provenance = "comparables_fournis"
+            if source_label == "Comparables fournis":
+                source_label = "Comparables fournis non vérifiés — non DVF"
+        elif pool_origin == "cache":
+            provenance = "dvf_sync"
         else:
             provenance = "referentiel_indicatif"
         comparables_detail = [
@@ -321,6 +345,8 @@ class ComparableTransactionService:
             data_freshness_days=freshness_days,
             data_provenance=provenance,
             comparables_detail=comparables_detail,
+            is_synthetic=(pool_origin == "synthetic"),
+            distances_known_count=len(known_distances),
         )
 
 
@@ -571,6 +597,7 @@ class MontyPriceEngine:
                 "data_is_live": stats.data_is_live,
                 "data_freshness_days": stats.data_freshness_days,
                 "data_provenance": stats.data_provenance,
+                "is_synthetic": stats.is_synthetic,
                 "geocoding": geocoding_info or {},
                 "adjustment_factors": [],
                 "thresholds": {
@@ -664,6 +691,7 @@ class MontyPriceEngine:
             "data_is_live": stats.data_is_live,
             "data_freshness_days": stats.data_freshness_days,
             "data_provenance": stats.data_provenance,
+            "is_synthetic": stats.is_synthetic,
             "geocoding": geocoding_info or {},
             "adjustment_factors": factors,
             "thresholds": {
@@ -674,7 +702,9 @@ class MontyPriceEngine:
                 "overpriced_pct": cfg.overpriced_pct,
             },
             "calculated_at": calculated_at,
-            "estimation_disclaimer": PRICE_INDEX_DISCLAIMER,
+            "estimation_disclaimer": (
+                SYNTHETIC_PRICE_INDEX_DISCLAIMER if stats.is_synthetic else PRICE_INDEX_DISCLAIMER
+            ),
             "explanation_grounded": explanation,
             "history_record_id": history_record.id if history_record else "",
         }
