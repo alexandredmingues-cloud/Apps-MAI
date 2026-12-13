@@ -6,7 +6,7 @@ import { MarketplaceAndPublishView } from "@/components/marketplace/MarketplaceA
 export const metadata: Metadata = {
   title: "Annonces & Recherche par Temps de Trajet | MON-AGENT Immobilier",
   description:
-    "Recherchez des biens immobiliers (particuliers & agences) en France et au Portugal selon votre temps de trajet réel en train, tramway, bus, vélo, à pied ou en voiture, avec comparateur DVF et délai estimé.",
+    "Recherchez des biens immobiliers (particuliers & agences) en France et au Portugal selon une estimation de temps de trajet en train, tramway, bus, vélo, à pied ou en voiture (modèle distance × détour / vitesse moyenne, hors trafic temps réel), avec comparateur DVF et délai estimé.",
 };
 
 export default function PublicListingsPage() {

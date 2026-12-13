@@ -1163,6 +1163,12 @@ export function MarketplaceAndPublishView({
             <span>Astuce : cochez jusqu&apos;à 3 biens pour ouvrir le comparateur transparent DVF / Trajet / Notaire.</span>
           </div>
 
+          <p className="text-[11px] text-slateMuted">
+            Temps de trajet <strong>estimés</strong> : distance à vol d&apos;oiseau × coefficient de détour, à la vitesse
+            moyenne du mode choisi. Ce n&apos;est pas un calcul d&apos;itinéraire ni du trafic temps réel — vérifiez les
+            horaires avant toute décision.
+          </p>
+
           {comparedHits.length >= 2 && (
             <section className="rounded-2xl bg-emeraldDeep text-ivoryWarm p-5 border border-goldAntique/40 space-y-3 overflow-x-auto">
               <div className="flex items-center justify-between">

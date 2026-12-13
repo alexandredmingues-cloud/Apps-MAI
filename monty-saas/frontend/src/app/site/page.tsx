@@ -53,7 +53,7 @@ export default function MontyPublicWebsitePage() {
             </h1>
             <p className="text-base sm:text-lg text-ivoryWarm/85 leading-relaxed max-w-2xl">
               « L&apos;humain avant tout. La technologie au service du conseiller immobilier. »
-              Recherchez votre bien selon votre trajet réel, estimez la valeur et le délai de vente,
+              Recherchez votre bien selon votre trajet estimé, estimez la valeur et le délai de vente,
               simulez votre financement et suivez l&apos;actualité immobilière vérifiée.
             </p>
             <div className="space-y-3 pt-1">
@@ -165,7 +165,7 @@ export default function MontyPublicWebsitePage() {
               </h3>
               <p className="text-sm text-slateMuted leading-relaxed">
                 Accédez librement aux biens publiés par des particuliers vendeurs et des agences partenaires,
-                filtrés par budget, DPE/certificat énergétique, distance ou temps de trajet réel + comparateur.
+                filtrés par budget, DPE/certificat énergétique, distance ou temps de trajet estimé + comparateur.
               </p>
             </Link>
 
@@ -208,10 +208,11 @@ export default function MontyPublicWebsitePage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               <div className="rounded-xl bg-ivoryWarm border border-borderSubtle p-4 space-y-1">
-                <p className="font-bold text-emeraldDeep">1. Recherche par trajet réel (6 modes)</p>
+                <p className="font-bold text-emeraldDeep">1. Recherche par trajet estimé (6 modes)</p>
                 <p className="text-slateMuted">
-                  Là où les portails classiques imposent un code postal ou un simple cercle km, MON-AGENT calcule le temps réel en
-                  Train/TER, Tram/Métro, Bus, Vélo, À pied ou Voiture.
+                  Là où les portails classiques imposent un code postal ou un simple cercle km, MON-AGENT estime le temps de
+                  trajet en Train/TER, Tram/Métro, Bus, Vélo, À pied ou Voiture à partir de la distance, du mode et d&apos;un
+                  coefficient de détour — sans trafic temps réel ni calcul d&apos;itinéraire.
                 </p>
               </div>
               <div className="rounded-xl bg-ivoryWarm border border-borderSubtle p-4 space-y-1">
