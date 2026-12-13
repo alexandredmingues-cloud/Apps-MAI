@@ -113,7 +113,10 @@ async def _revalidate_session(ctx: TenantContext, sf, settings: Settings) -> boo
     non UUID de développement ne sont acceptés que hors production.
     """
     if sf is None:
-        return True
+        # En production, une session doit être revalidée contre l'état persistant
+        # (compte actif, appartenance et rôle). Sans base, refuser l'accès plutôt
+        # que conserver des droits potentiellement révoqués.
+        return not settings.is_production
     if ctx.user_id.startswith("fb:"):
         if not ctx.email:
             return False
