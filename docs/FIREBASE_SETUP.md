@@ -50,6 +50,10 @@ rm -f /tmp/gs.b64
 ## Vérifications automatiques
 
 ```bash
+# 0. Injection depuis le secret (jamais `base64 -d` brut : tolère les espaces,
+#    l'alphabet URL-safe et les guillemets, et n'écrit jamais un fichier tronqué)
+python3 scripts/inject_google_services.py --output app/google-services.json
+
 # 1. Présence + structure + package + OAuth web + SHA-1
 python3 scripts/verify_firebase_config.py \
   --expected-project "$FIREBASE_EXPECTED_PROJECT_ID" \
@@ -61,6 +65,52 @@ bash scripts/check_firebase_stub.sh release
 # 3. Après build : preuve que l'APK contient google_app_id (config réelle, pas le stub)
 bash scripts/verify_apk_firebase_resources.sh app/build/outputs/apk/release/app-release.apk
 ```
+
+### Codes de sortie
+
+| Script | Code | Signification |
+| --- | --- | --- |
+| `inject_google_services.py` | `0` | fichier écrit (mode `0600`) |
+| | `10` | secret absent : fichier existant conservé, ce n'est pas une erreur |
+| | `3` | base64 invalide ou JSON invalide : **aucun** fichier écrit |
+| `verify_firebase_config.py` | `0` | configuration valide |
+| | `2` | fichier absent |
+| | `3` | JSON ou structure invalide |
+| | `4` | incohérence (project_id, package, OAuth web, SHA-1) |
+
+### Règle des deux secrets
+
+`GOOGLE_SERVICES_JSON_BASE64` et `FIREBASE_EXPECTED_PROJECT_ID` doivent décrire **le même
+projet Firebase**. En cas de désaccord, la vérification échoue avec une annotation
+`::error::` qui nomme le secret à corriger et affiche le `project_id` réellement présent
+dans le fichier injecté (information publique). La valeur du secret attendu n'est jamais
+affichée. Seule une différence de guillemets, d'espaces ou de casse est tolérée (avec
+avertissement), car l'identifiant GCP est en minuscules.
+
+### Tests
+
+```bash
+python3 -m unittest discover -s scripts/tests -v
+```
+
+Le job CI `Firebase config scripts (unit tests)` exécute cette suite.
+
+### Dépannage — « Process completed with exit code 4 »
+
+Symptôme dans le job `Android Kotlin Unit Tests & Firebase Config Check` :
+
+```text
+[FAIL] project_id='gen-lang-client-0330245181' ne correspond pas au secret FIREBASE_EXPECTED_PROJECT_ID
+##[error]Process completed with exit code 4.
+```
+
+Le code `4` vient de `verify_firebase_config.py` (incohérence), **pas** de `base64 -d`.
+Le fichier injecté est authentique : son empreinte SHA-1 correspond au secret
+`FIREBASE_EXPECTED_SHA1`. Le seul écart est le `project_id`, ce qui signifie que les deux
+secrets désignent deux projets Firebase différents. Correction possible uniquement par un
+humain, dans **Settings → Secrets and variables → Actions** : aligner
+`FIREBASE_EXPECTED_PROJECT_ID` sur le `project_id` du fichier injecté, ou remplacer
+`GOOGLE_SERVICES_JSON_BASE64` par le `google-services.json` du projet attendu.
 
 `app/build.gradle.kts` applique aussi le garde Gradle :
 

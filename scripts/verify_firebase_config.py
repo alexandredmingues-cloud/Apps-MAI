@@ -29,6 +29,27 @@ def _normalize_sha1(value: str) -> str:
     return value.replace(":", "").replace(" ", "").strip().lower()
 
 
+def _normalize_project_id(value: str) -> str:
+    """Strip whitespace and quotes pasted into the secret, then casefold.
+
+    GCP project ids are lower-case, so a case difference is a copy/paste
+    artefact, not a different project. The comparison stays a single-project
+    allowlist: no other value is ever accepted.
+    """
+    text = (value or "").strip()
+    while len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    return text.casefold()
+
+
+def _annotate(message: str) -> None:
+    """Surface an actionable error in the GitHub Actions check run."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title=Configuration Firebase incohérente::{escaped}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", default=os.environ.get("GOOGLE_SERVICES_JSON", "app/google-services.json"))
@@ -56,6 +77,7 @@ def main() -> int:
         return 3
 
     errors: list[str] = []
+    hints: list[str] = []
     project_info = data.get("project_info") or {}
     project_id = str(project_info.get("project_id") or "").strip()
     project_number = str(project_info.get("project_number") or "").strip()
@@ -63,7 +85,24 @@ def main() -> int:
         errors.append("project_info.project_id absent.")
     expected_project = args.expected_project.strip()
     if expected_project and project_id != expected_project:
-        errors.append(f"project_id='{project_id}' != attendu '{expected_project}'.")
+        if _normalize_project_id(project_id) == _normalize_project_id(expected_project):
+            print(
+                "[WARN] FIREBASE_EXPECTED_PROJECT_ID diffère par des guillemets, des espaces "
+                "ou la casse : comparaison normalisée acceptée, mais nettoyer le secret.",
+                file=sys.stderr,
+            )
+        else:
+            errors.append(
+                f"project_id='{project_id}' ne correspond pas au secret "
+                f"FIREBASE_EXPECTED_PROJECT_ID (valeur masquée, "
+                f"{len(expected_project)} caractères)."
+            )
+            hints.append(
+                "Les deux secrets décrivent des projets Firebase différents : "
+                "soit aligner FIREBASE_EXPECTED_PROJECT_ID sur le project_id du fichier "
+                "injecté, soit remplacer GOOGLE_SERVICES_JSON_BASE64 par le "
+                "google-services.json du projet attendu. Décision humaine requise."
+            )
 
     clients = data.get("client") or []
     if not isinstance(clients, list) or not clients:
@@ -122,6 +161,9 @@ def main() -> int:
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)
+        for hint in hints:
+            print(f"[HINT] {hint}", file=sys.stderr)
+        _annotate(" ".join(errors + hints))
         return 4
 
     print("[OK] google-services.json valide")
