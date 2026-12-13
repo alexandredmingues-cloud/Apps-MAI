@@ -115,3 +115,56 @@ Agent : MON-AGENT 00. Branche : `docs/all-hands-mon-agent-team-2026-12-13` (PR #
 - Testé : CI du commit consultée ; aucun test local exécuté (commit documentaire).
 - Fusionné : non. Déployé : non.
 - Non vérifié : valeur réelle des secrets Firebase (HTTP 403).
+
+## 2026-12-13T00:09–00:35Z — Cycle 00-4 : revue indépendante de la PR #96 (Sentry / Starlette)
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun déploiement, aucun changement de code produit, aucun secret touché. La branche de la PR #96 n'a pas été modifiée.
+
+### Déclencheur
+- Événement `pull_request.opened` (source `mon-agent-pr`) : PR #96, branche `fix/sentry-sdk-starlette-compat-2026-12-13`, commit `c0aa955990`, **brouillon**, 2 fichiers (+52/−1).
+
+### Ce que la PR propose
+- `monty-saas/backend/requirements.txt` : `sentry-sdk[fastapi]` 2.19.2 → 2.78.0.
+- `monty-saas/backend/tests/test_sentry_startup.py` : 2 tests `unittest` (démarrage de `create_app()` en sous-processus avec `SENTRY_DSN`, et non-initialisation sans DSN).
+
+### Vérifications refaites par le CTO (environnement reconstruit, indépendant de l'auteur)
+| Vérification | Résultat |
+|---|---|
+| Reproduction sur la pile de #89 (`fastapi 0.168.0`, `starlette 1.10.0`, `sentry-sdk 2.19.2`) | **Échec confirmé** : `ImportError: jinja2 must be installed to use Jinja2Templates` |
+| Nouveau test sur cette pile cassée | **FAIL** (1 échec) — le test attrape bien la régression |
+| Même pile avec `sentry-sdk 2.78.0` | **OK** (2 tests) |
+| Pile de `main` + `sentry-sdk 2.78.0` (`/tmp/venv96`) | **535 tests OK** (162 ignorés) |
+| Pile #89 + #96 combinée (arborescence complète) | **535 tests OK** (162 ignorés) |
+| `pip check` (pile #96) | `No broken requirements found.` |
+| `pip-audit -r requirements.txt --no-deps` (pile #96) | 28 vulnérabilités, toutes hors Sentry : `starlette` 14, `python-multipart` 12, `pytest` 2 ; `sentry-sdk 2.78.0` = 0 |
+| `pip-audit` pile #89 + #96 | **0 vulnérabilité** |
+| Activation réelle de Sentry dans le sous-processus de test | `sentry_sdk.get_client().is_active() == True` |
+| DSN malformé (`sentry_sdk.init(dsn='not-a-dsn')`) | **lève `BadDsn`** → non protégé par `init_sentry`, l'API ne démarrerait pas |
+
+Conclusion technique : le correctif est réel, reproductible, sans régression détectée, et il lève effectivement la réserve bloquante de #89. Compatibilité #89 + #96 confirmée (aucune ligne de `requirements.txt` en conflit).
+
+### CI de la PR #96 (head `c0aa955990`)
+- Verts : Backend FastAPI & PostgreSQL, Backend tests PostgreSQL 16, Frontend Next.js Typecheck & Build, Frontend lint/typecheck/build, Firestore Security Rules, Android Release guard, Vercel.
+- Rouges : « Android Kotlin Unit Tests & Firebase Config Check » et « Emulator install, launch, auth & backend calls » → **B-003 préexistant sur `main`** (incohérence de secrets Firebase), sans lien avec le diff.
+- Playwright E2E (CRM) : relancé par le webhook, statut non conclusif à l'heure du rapport.
+
+### Réserves de revue (publiées sur la PR)
+1. **Bloquant d'exploitation** : `init_sentry` ne protège que `import sentry_sdk`. `sentry_sdk.init()` peut lever (`BadDsn` sur DSN malformé, ou toute intégration future) et empêche alors le démarrage de l'API. Un garde-fou fail-open (try/except + log) est recommandé (A-08).
+2. `SENTRY_AGENT_HINTS` dans le test est **inerte** : la variable n'est lue par aucun fichier du dépôt.
+3. Le test force `DATABASE_URL=""` alors que `create_app()` n'ouvre pas de connexion : cela réduit la fidélité au runtime sans bénéfice.
+4. Le test ne prouve que le code de sortie ; une assertion `sentry_sdk.get_client().is_active()` dans le sous-processus rendrait la preuve plus forte.
+
+### Critères de fusion
+| Critère | État |
+|---|---|
+| Protections GitHub | **Non satisfait / non vérifiable** — `GET /branches/main/protection` → 403, `/rulesets` → `[]` (B-002) |
+| Dépendances | **Satisfait** — `pip check` OK, aucune vuln Sentry, combinaison #89+#96 sans conflit |
+| CI verte | **Partiellement** — tous les jobs applicatifs verts ; 2 checks Android rouges préexistants (B-003) |
+| Revue indépendante sécurité/QA | **Non satisfait** — 0 revue sur la PR ; revue CTO 00 seulement, 08/09 non sollicités |
+| Autorisation humaine (fusion `main` = production) | **Absente** |
+
+### Statuts
+- Réalisé : revue de code et de dépendances, reproduction de la régression, vérification du correctif, revue de la CI, recommandations, mise à jour de `STATUS.md`, `DECISIONS.md` (D-2026-12-13-06) et `WORK_LOG.md`, rapport d'issue #87.
+- Testé : oui — 535 tests backend (pile #96), 535 tests (pile #89+#96), 2 tests de non-régression sur pile cassée puis corrigée, `pip check`, `pip-audit`, `BadDsn`.
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : comportement de `sentry-sdk 2.78.0` sous charge et en production ; envoi réel d'événements vers Sentry (DSN de test `example.invalid`, aucun événement émis) ; valeur des secrets Firebase (403) ; protection réelle de `main`.

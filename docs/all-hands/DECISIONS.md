@@ -50,6 +50,14 @@ Décideur : OpenHands. L'ancienne automatisation « vérification quotidienne (6
 ### D-2026-12-13-05 — Artefacts de test supprimés
 Décideur : OpenHands. Les tests de déclenchement ont utilisé une branche `smoke/...`, une PR brouillon #95 et un statut de commit `failure`. Après preuve, la branche a été supprimée, la PR #95 fermée, le statut remis en `success` et les runs de test annulés. Aucune production, aucun déploiement, aucune fusion.
 
+### D-2026-12-13-06 — PR #96 : correctif Sentry validé techniquement, ne pas fusionner maintenant
+Décideur : MON-AGENT 00. Contexte : événement `pull_request.opened` sur la PR #96 (branche `fix/sentry-sdk-starlette-compat-2026-12-13`, commit `c0aa955990`), qui lève la réserve de D-2026-12-12-06 sur #89.
+Revue : faite par le CTO (00), indépendante de la session auteure, sur un environnement reconstruit à partir de `requirements.txt` et non sur les affirmations de la PR.
+Vérifications reproduites : régression `ImportError: jinja2 must be installed` confirmée sur la pile de #89 (`fastapi 0.168.0`, `starlette 1.10.0`, `sentry-sdk 2.19.2`) ; le nouveau test échoue sur cette pile (il attrape donc la régression) ; `sentry-sdk 2.78.0` sur la même pile → démarrage OK ; pile de `main` + `sentry-sdk 2.78.0` → 535 tests OK (162 ignorés) ; pile #89+#96 → 535 tests OK, `pip-audit` 0 vulnérabilité, `pip check` OK ; `sentry-sdk 2.78.0` ne porte aucune vulnérabilité connue ; les 28 vulnérabilités restantes sont celles de #89 (`starlette` 14, `python-multipart` 12, `pytest` 2).
+Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) aucune revue indépendante 08/09 documentée ; (3) protection de `main` non vérifiable (B-002) ; (4) fusion dans `main` = déploiement production automatique, donc autorisation humaine explicite requise (D-2026-12-12-02).
+Réserves techniques à traiter avant fusion : (a) `init_sentry` ne protège que l'import ; un DSN malformé lève `BadDsn` et empêche le démarrage → garde-fou fail-open recommandé (A-08) ; (b) variable `SENTRY_AGENT_HINTS` inerte dans le test (lue par aucun code) ; (c) le test force `DATABASE_URL=""` sans nécessité ; (d) le test ne vérifie que le code de sortie, pas l'activation réelle du client Sentry.
+Preuve : commentaire de revue sur la PR #96 et section cycle 00-4 de `WORK_LOG.md`.
+
 ## Décisions non prises (en attente humaine)
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
 - vérification ou activation de la protection de `main` (B-002, issue #66) ;
