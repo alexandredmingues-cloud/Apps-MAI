@@ -1,7 +1,7 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-13T00:20Z — installation effective (options 2+3), audit initial, diagnostic B-003 et vérification du push `6276006`.
-Dernier audit : 2026-12-13T00:20Z (vérification du push `6276006`, lecture seule) — détail dans `WORK_LOG.md` et `AUDIT_INITIAL_2026-12-12.md`.
+Dernière mise à jour : 2026-12-13T00:14Z — installation effective (options 2+3), audit initial, diagnostic B-003 et vérification du push `6276006`.
+Dernier audit : 2026-12-13T00:14Z (vérification du push `6276006`, lecture seule) — détail dans `WORK_LOG.md` et `AUDIT_INITIAL_2026-12-12.md`.
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
