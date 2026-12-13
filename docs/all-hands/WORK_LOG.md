@@ -43,3 +43,30 @@ Agent : MON-AGENT 00. Branche : `docs/all-hands-mon-agent-team-2026-12-13` (PR #
 - Fusionné : non.
 - Déployé : non.
 - Non vérifié : logs Render, existence réelle d'une protection de branche, qualité des PR #89/#90/#91.
+
+## 2026-12-13T00:00–00:10Z — Installation effective (options 2+3)
+
+Agent : OpenHands, sur autorisation explicite de l'utilisateur (issue #87, 2026-12-12T23:43:53Z). Aucune fusion, aucun déploiement, aucune production.
+
+### Réalisé
+- 13 profils d'agents OpenHands créés (`mon-agent-00-cto` à `mon-agent-12-product-owner`), avec instructions de rôle issues de `AGENTS.md` et règles communes. Tous valident via `materialize` (`valid=true`).
+- 4 nouvelles automatisations : CTO horaire (`08ea8c31…`), CTO sur push (`ffa98ff6…`), CTO sur pull request (`a430fbef…`), CTO sur échec CI (`e3a840a5…`).
+- Ancienne surveillance quotidienne conservée et mise à jour : `d17d1faf-e968-43d0-8c6c-6814af6b4933`, prompt 13 rôles, profil CTO, `0 8 * * *` Europe/Paris.
+- 3 sources webhook personnalisées et 3 hooks GitHub signés HMAC SHA-256, après constat que la source GitHub intégrée ne livrait pas les événements.
+
+### Testé
+- Cron CTO : run `c64fb5a5-aeba-4b06-9ec6-5cb422ba8bd8` — `COMPLETED` le 2026-12-13T23:58:32Z, conversation `b32ef97c-4ee9-4446-8442-c1b18d683f93`.
+- Push : run `7e3c1f67-ea69-42c4-9053-2b479f102e91` — `CANCELLED` après preuve de déclenchement (`trigger_source=event`).
+- PR : run `54511fbd-a11c-49c8-b87b-58474b0ee257` — `CANCELLED` après preuve, PR smoke #95 fermée.
+- CI : run `7355a562-675c-49fe-822d-8c32edd3ac81` — `CANCELLED` après preuve, statut `failure` remis en `success`.
+- Délégation réelle : agent 08 (cybersécurité) sur la PR #89, conversation `a15aa5ba4b5f44bb9553d34b89483960`, profil `71b1d3e2-35f9-49a1-940d-45cac9868cc4`, revue rendue.
+
+### Non vérifié
+- Cause racine de la non-livraison du connecteur GitHub intégré (B-005).
+- Qualité des PR #89–#92 : revue indépendante partielle, aucune fusion.
+- Comportement en production : aucun appel de production effectué.
+
+### Artefacts de test
+- Branche `smoke/mon-agent-trigger-2026-12-12` supprimée.
+- PR #95 fermée.
+- Statut `mon-agent-smoke-test` remis en `success`.

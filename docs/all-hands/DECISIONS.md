@@ -33,6 +33,23 @@ Décideur : MON-AGENT 00, sur la base de la revue indépendante de l'agent 08 (c
 Motif : avec Starlette 1.10.0 et sentry-sdk 2.19.2, `import app.main` échoue si `SENTRY_DSN` est défini (`ImportError: jinja2 must be installed to use Jinja2Templates` via `sentry_sdk.integrations.starlette.patch_templates`). Le correctif de vulnérabilités est réel (`pip-audit` : 0 vulnérabilité connue) mais la régression est bloquante.
 Conditions avant fusion : corriger la régression (sentry-sdk 2.78.0 testé, ou jinja2, ou try/except autour de `sentry_sdk.init`), ajouter un test couvrant `create_app()` avec `SENTRY_DSN`, relancer `pip-audit`, `pip check` et la suite backend, puis revue humaine.
 
+## Décisions du cycle d'installation — 2026-12-13
+
+### D-2026-12-13-01 — 13 profils d'agents créés comme équivalent natif
+Décideur : OpenHands, sur autorisation explicite de l'utilisateur (issue #87, 2026-12-12T23:43:53Z). Les 13 rôles de `AGENTS.md` sont créés comme profils d'agents OpenHands (`/api/agent-profiles`), avec instructions de rôle et règles communes. Ce sont des configurations sélectionnables et délégables, pas 13 processus autonomes permanents. Preuve : 13 profils `mon-agent-00-*` à `mon-agent-12-*`, tous `materialize.valid=true`.
+
+### D-2026-12-13-02 — Cadence horaire, pas de 24/7 continu
+Décideur : OpenHands. Le scheduler accepte une granularité minimale de 60 s ; la cadence retenue est horaire (`0 * * * *`, Europe/Paris) pour le CTO, avec un timeout maximal de 1800 s par run. OpenHands n'offre pas de runtime persistant 24/7 : la formulation correcte est « exécution planifiée et événementielle », pas « 24/7 continu ». Coût et quotas à surveiller.
+
+### D-2026-12-13-03 — Déclencheurs GitHub via webhooks personnalisés vérifiés
+Décideur : OpenHands. Le connecteur GitHub intégré n'a pas livré les événements push/PR/CI lors des tests (aucun run créé). Solution retenue et vérifiée : 3 sources webhook personnalisées dans le service d'automatisation + 3 hooks de dépôt GitHub signés HMAC SHA-256. Les runs ont été créés avec `trigger_source=event` pour les trois familles d'événements. Ne pas affirmer que le connecteur intégré fonctionne.
+
+### D-2026-12-13-04 — Surveillance quotidienne de secours conservée
+Décideur : OpenHands. L'ancienne automatisation « vérification quotidienne (6 agents) » n'est pas supprimée : son prompt est remplacé par la nouvelle organisation à 13 rôles et elle reste active à `0 8 * * *` Europe/Paris, en lecture seule, comme filet de sécurité du CTO horaire. Preuve : automatisation `d17d1faf-e968-43d0-8c6c-6814af6b4933`, profil CTO, état ACTIVE.
+
+### D-2026-12-13-05 — Artefacts de test supprimés
+Décideur : OpenHands. Les tests de déclenchement ont utilisé une branche `smoke/...`, une PR brouillon #95 et un statut de commit `failure`. Après preuve, la branche a été supprimée, la PR #95 fermée, le statut remis en `success` et les runs de test annulés. Aucune production, aucun déploiement, aucune fusion.
+
 ## Décisions non prises (en attente humaine)
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
 - vérification ou activation de la protection de `main` (B-002, issue #66) ;

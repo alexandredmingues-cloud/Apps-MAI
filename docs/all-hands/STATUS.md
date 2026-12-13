@@ -1,7 +1,8 @@
 # Tableau de bord All Hands — MON-AGENT
 
+Dernière mise à jour : 2026-12-13T00:10Z — installation effective (options 2+3) et audit initial.
 Dernier audit : 2026-12-12T23:50Z (cycle 00-1, lecture seule) — détail dans `AUDIT_INITIAL_2026-12-12.md`.
-Exécution 24/7 : **non activée / non vérifiée**. Aucun scheduler ni déclencheur persistant n'a été configuré ou testé par ce cycle.
+Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
 
@@ -19,23 +20,67 @@ Exécution 24/7 : **non activée / non vérifiée**. Aucun scheduler ni déclenc
 | Branches | 257 (155 `docs/master-progress-*`) | API `/branches` |
 | PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée | API `/pulls/4` |
 
+## Installation effective (2026-12-13)
+
+### Profils d'agents OpenHands (13/13)
+| Rôle | Profil | ID |
+|---|---|---|
+| 00 CTO / orchestrateur | `mon-agent-00-cto` | `1f2b4345-de0e-40ad-bbc1-e050930bc5b5` |
+| 01 Architecture | `mon-agent-01-architecte` | `779efab6-057e-48df-8975-63b2120c2822` |
+| 02 Supabase / PostgreSQL | `mon-agent-02-supabase-postgresql` | `084e1190-5db0-4613-bcc8-c74d5b237b43` |
+| 03 Données immobilières | `mon-agent-03-donnees-immobilieres` | `5a2edfe5-dadd-434a-bf01-b1c61fa75e51` |
+| 04 Data Engineer | `mon-agent-04-data-engineer` | `2fdb468b-ca13-4f85-9bed-c1666166d976` |
+| 05 Estimation | `mon-agent-05-estimation` | `face3fc2-9dd3-4422-a97f-4ea9e900e673` |
+| 06 Backend / API / CRM | `mon-agent-06-backend-api-crm` | `f5f3b72c-d5b7-4a6e-b992-cd16a93c461e` |
+| 07 Frontend / UX | `mon-agent-07-frontend-ux` | `af9e695a-00c7-4cc4-9f4a-7d5edc3730ea` |
+| 08 Cybersécurité | `mon-agent-08-cybersecurite` | `71b1d3e2-35f9-49a1-940d-45cac9868cc4` |
+| 09 QA | `mon-agent-09-qa` | `c7e6ba53-d593-4284-a70a-c17b51c3f806` |
+| 10 DevOps | `mon-agent-10-devops` | `df74efd5-9c44-4b57-aae3-1deb1f28de81` |
+| 11 IA immobilière | `mon-agent-11-ia-immobiliere` | `644381d0-ee82-4123-912f-7cbceb7a70cb` |
+| 12 Product Owner | `mon-agent-12-product-owner` | `126a1a24-d11d-434d-8249-9a1777a50193` |
+
+### Automatisations actives (5)
+| Automatisation | ID | Déclencheur | État |
+|---|---|---|---|
+| CTO orchestrateur (reprise backlog) | `08ea8c31-070f-4562-bed2-7c8fca9a6313` | cron `0 * * * *` Europe/Paris | ACTIVE |
+| Surveillance quotidienne de secours (13 rôles) | `d17d1faf-e968-43d0-8c6c-6814af6b4933` | cron `0 8 * * *` Europe/Paris | ACTIVE |
+| CTO sur push | `ffa98ff6-1077-4a67-983a-8fece5e4dfa6` | event `push` (source `mon-agent-push`) | ACTIVE |
+| CTO sur pull request | `a430fbef-4c17-45d7-81a4-877fdf303a61` | event `pull_request` (source `mon-agent-pr`) | ACTIVE |
+| CTO sur échec CI | `e3a840a5-8cbc-410f-b7e9-5424abd0bdcd` | event `ci` (source `mon-agent-ci`) | ACTIVE |
+
+### Déclencheurs GitHub (vérifiés)
+Le connecteur GitHub intégré n'a pas livré les événements lors des tests. Solution vérifiée : 3 sources webhook personnalisées + 3 hooks de dépôt GitHub signés HMAC SHA-256.
+
+| Source automation | ID source | Hook GitHub | Événements |
+|---|---|---|---|
+| `mon-agent-push` | `84f8820c-377c-419f-b314-1e7463aeb188` | `724344676` | `push` |
+| `mon-agent-pr` | `ada026df-c6d8-4607-8b55-270632e4f0e8` | `724344678` | `pull_request` |
+| `mon-agent-ci` | `75280552-7883-4210-b0a3-31be2ded5236` | `724344708` | `check_run`, `check_suite`, `workflow_run`, `status` |
+
+### Preuves de test
+- Cron CTO : run `c64fb5a5-aeba-4b06-9ec6-5cb422ba8bd8` — `COMPLETED` le 2026-12-13T23:58:32Z, conversation `b32ef97c-4ee9-4446-8442-c1b18d683f93`.
+- Push : run `7e3c1f67-ea69-42c4-9053-2b479f102e91` — `CANCELLED` après preuve de déclenchement (`trigger_source=event`).
+- PR : run `54511fbd-a11c-49c8-b87b-58474b0ee257` — `CANCELLED` après preuve, PR smoke #95 fermée.
+- CI : run `7355a562-675c-49fe-822d-8c32edd3ac81` — `CANCELLED` après preuve, statut `failure` remis en `success`.
+- Artefacts de test supprimés : branche `smoke/mon-agent-trigger-2026-12-12`, PR #95, statut `mon-agent-smoke-test`.
+
 ## Agents
 
 | Agent | Mission | Statut |
 |---|---|---|
-| 00 | CTO / orchestration | Cycle 00-1 réalisé (audit + registres) |
-| 01 | Architecture | À lancer |
-| 02 | Supabase / PostgreSQL | À lancer |
-| 03 | Sources officielles | À lancer |
-| 04 | Pipelines data | À lancer |
-| 05 | Estimation | À lancer |
-| 06 | Backend / CRM | À lancer |
-| 07 | Frontend / UX | À lancer |
-| 08 | Cybersécurité | Délégation 00-1 : revue lecture seule PR #89 |
-| 09 | QA | À lancer |
-| 10 | DevOps | À lancer |
-| 11 | IA | À lancer |
-| 12 | Product Owner | À lancer |
+| 00 | CTO / orchestration | Actif — cron horaire + déclencheurs ; cycle 00-1 réalisé |
+| 01 | Architecture | Profil créé — à lancer sur tâche |
+| 02 | Supabase / PostgreSQL | Profil créé — à lancer sur tâche |
+| 03 | Sources officielles | Profil créé — à lancer sur tâche |
+| 04 | Pipelines data | Profil créé — à lancer sur tâche |
+| 05 | Estimation | Profil créé — à lancer sur tâche |
+| 06 | Backend / CRM | Profil créé — à lancer sur tâche |
+| 07 | Frontend / UX | Profil créé — à lancer sur tâche |
+| 08 | Cybersécurité | Profil créé ; revue #89 rendue (réserves) |
+| 09 | QA | Profil créé — à lancer sur tâche |
+| 10 | DevOps | Profil créé — à lancer sur tâche |
+| 11 | IA | Profil créé — à lancer sur tâche |
+| 12 | Product Owner | Profil créé — à lancer sur tâche |
 
 Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 23:50Z par des sessions parallèles. Leur auteur ne peut pas être rattaché avec certitude à un profil de cette table.
 

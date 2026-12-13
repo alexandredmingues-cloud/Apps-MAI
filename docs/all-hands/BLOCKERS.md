@@ -59,3 +59,25 @@ Options :
 3. **Statut quo** — avantages : nul ; inconvénients : dette croissante.
 
 Décision attendue : autorisation de l'option 1 seule, ou de 1 puis 2.
+
+## B-005 — P1 — Connecteur GitHub intégré : événements non livrés lors des tests
+
+- Constaté le : 2026-12-13T00:05Z par OpenHands.
+- Preuve : trois automatisations créées sur la source intégrée `github` (push, `pull_request.*`, `check_run/check_suite/workflow_run/status`) sont restées à 0 run après un push réel sur `smoke/mon-agent-trigger-2026-12-12` et après 60 s d'attente. Les automatisations ont ensuite disparu de la liste (soft-delete côté service).
+- Impact : les déclencheurs GitHub intégrés ne peuvent pas être considérés comme opérationnels.
+- Contournement vérifié : 3 sources webhook personnalisées (`mon-agent-push`, `mon-agent-pr`, `mon-agent-ci`) + 3 hooks de dépôt GitHub signés HMAC SHA-256. Les runs sont créés avec `trigger_source=event`.
+- Cause racine : non déterminée (intégration GitHub/App, routage des webhooks ou liaison du compte). Nécessite les logs de la plateforme ou une vérification de l'intégration GitHub dans l'UI OpenHands.
+
+Options :
+1. **Conserver le contournement par webhooks personnalisés** — avantages : vérifié, indépendant du connecteur intégré ; inconvénients : 3 hooks à maintenir, secret à rotationner. Recommandé à court terme.
+2. **Réinstaller l'application GitHub via l'UI OpenHands** — avantages : rétablit le connecteur natif ; inconvénients : action humaine, peut interrompre les hooks actuels.
+3. **Ouvrir un ticket support OpenHands** avec les preuves ci-dessus — avantages : correction de fond ; inconvénients : délai.
+
+Décision attendue : option 1 (court terme) puis 2 ou 3.
+
+## B-006 — P2 — Pas de runtime persistant 24/7
+
+- Constaté le : 2026-12-13T00:10Z.
+- Preuve : le service d'automatisation expose uniquement des déclencheurs `cron` et `event` ; la granularité minimale est de 60 s et le timeout maximal est de 1800 s. Aucune boucle persistante n'est proposée.
+- Impact : l'expression « 24/7 continu » est inexacte. La capacité réelle est une reprise horaire + des réactions aux événements GitHub.
+- Décision attendue : accepter cette limite ou augmenter la fréquence (coût/quotas à valider).
