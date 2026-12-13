@@ -1,7 +1,7 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-13T00:35Z — installation effective (options 2+3), audit initial, diagnostic B-003, vérification du push `6276006` et **revue indépendante de la PR #96** (Sentry/Starlette).
-Dernier audit : 2026-12-13T00:35Z (revue de la PR #96, lecture seule) — détail dans `WORK_LOG.md` (cycles 00-1 à 00-4) et `AUDIT_INITIAL_2026-12-12.md`.
+Dernière mise à jour : 2026-12-13T00:42Z — installation effective (options 2+3), audit initial, diagnostic B-003, vérification des push `6276006` et `fab2b92` (PR #97), **revue indépendante de la PR #96** (Sentry/Starlette).
+Dernier audit : 2026-12-13T00:42Z (revue de la PR #96 puis vérification du push `fab2b92`, lecture seule) — détail dans `WORK_LOG.md` (cycles 00-1 à 00-5) et `AUDIT_INITIAL_2026-12-12.md`.
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
@@ -17,12 +17,15 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | PR #96 `fix/sentry-sdk-starlette-compat-2026-12-13` | `open`, **brouillon**, 2 fichiers (+52/−1), non fusionnée, `mergeable_state=unstable` | API `/pulls/96` |
 | CI PR #96 (head `c0aa955990`) | Backend FastAPI/PostgreSQL, Backend PG16, Frontend Next.js, Firestore, Android Release guard **verts** ; 2 checks Android **rouges** = B-003 préexistant, sans lien avec le diff | Check-runs `c0aa955990` ; runs `49044006164`, `49044006218` |
 | Revue PR #96 | Faite par 00 (CTO), **indépendante de l'auteur** : correctif reproduit puis vérifié ; verdict **réserves** ; aucune revue 08/09 | `WORK_LOG.md` cycle 00-4 |
+| CI branche `fix/ci-firebase-expected-project-2026-12-13` (commit `fab2b923fa`, PR #97) | Frontend, Firestore, Android Release et Backend verts ; Android rouge préexistant (B-003) ; Backend PG16 du workflow CRM en cours | Runs `49044337141`, `49044337077`, `49044323693` |
+| Reproduction locale du contrôle Firebase | exit 4 sur mismatch de `project_id`, exit 0 sur valeur correcte | `scripts/verify_firebase_config.py` + `google-services.json` synthétique, 2026-12-13T00:18Z |
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
 | Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets |
-| PR ouvertes | 38 (36 brouillons, 24 vers `main`) | API `/pulls` |
-| Branches | 257 (155 `docs/master-progress-*`) | API `/branches` |
-| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée | API `/pulls/4` |
+| PR ouvertes | 43 (41 brouillons, 29 vers `main`) | API `/pulls`, 2026-12-13T00:20Z |
+| PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
+| Branches | 262 (155 `docs/master-progress-*`) | API `/branches`, 2026-12-13T00:20Z |
+| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4` |
 
 ## Installation effective (2026-12-13)
 
@@ -95,8 +98,8 @@ Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 2
 | A-01 | P0 | Diagnostiquer l'échec de déploiement Render `monty-saas-api` | Humain (logs) puis 10 DevOps | Bloqué : accès dashboard |
 | A-02 | P0 | Vérifier/activer la protection de `main` | Humain | Bloqué : droits |
 | A-03 | P0 | Séparer fusion `main` et déploiement production | 10 DevOps | À lancer |
-| A-04 | P1 | Rétablir le job CI Android (secret `GOOGLE_SERVICES_JSON_B64`) | Humain | Bloqué : secret |
-| A-05 | P2 | Réduire la dette : 38 PR, 257 branches | 00 + 12 | À lancer |
+| A-04 | P1 | Rétablir le job CI Android (aligner `FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) | Humain | Bloqué : secret (B-003) |
+| A-05 | P2 | Réduire la dette : 43 PR, 262 branches | 00 + 12 | À lancer |
 | A-06 | P1 | Revue indépendante #89 / #90 / #91 | 08, 09 | #89 revue rendue : **réserves, ne pas fusionner** (régression Sentry) ; #90/#91 à faire |
 | A-07 | P1 | Corriger la régression Sentry de #89 (sentry-sdk 2.78.0 ou jinja2 ou try/except) + test de non-régression | Auteur de #89 | **Correctif proposé par PR #96** (`c0aa955990`), revue CTO rendue : réserves. Non fusionné |
 | A-08 | P1 | Garde-fou fail-open autour de `sentry_sdk.init` : un `SENTRY_DSN` malformé lève `BadDsn` et empêche le démarrage de l'API | Auteur de #96 | À lancer (recommandation de revue) |

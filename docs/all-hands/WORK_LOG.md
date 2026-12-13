@@ -168,3 +168,37 @@ Conclusion technique : le correctif est réel, reproductible, sans régression d
 - Testé : oui — 535 tests backend (pile #96), 535 tests (pile #89+#96), 2 tests de non-régression sur pile cassée puis corrigée, `pip check`, `pip-audit`, `BadDsn`.
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : comportement de `sentry-sdk 2.78.0` sous charge et en production ; envoi réel d'événements vers Sentry (DSN de test `example.invalid`, aucun événement émis) ; valeur des secrets Firebase (403) ; protection réelle de `main`.
+
+## 2026-12-13T00:12–00:42Z — Cycle 00-5 : vérification du push `fab2b92`
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun déploiement, aucun changement de code produit, aucun secret lu ni modifié.
+
+### Déclencheur
+- Événement `mon-agent-push` : création de `refs/heads/fix/ci-firebase-expected-project-2026-12-13` (commit `fab2b923fa`, auteur `openhands`, 2026-12-13T00:12:00Z). Branche dédiée issue de `main` (`f623fbc492`) — pas un push sur `main`.
+
+### Contenu du commit
+- 1 fichier, documentation seule : `docs/FIREBASE_SETUP.md` (+52). Aucun fichier applicatif, migration, workflow ou secret.
+- Le texte ajouté documente l'échec B-003 : cause = incohérence entre `GOOGLE_SERVICES_JSON_BASE64` et `FIREBASE_EXPECTED_PROJECT_ID`, pas un échec de `base64 -d`.
+
+### CI du commit (PR #97, brouillon)
+- Run `49044337141` (Monty CI — Tri-Platform) : Frontend, Firestore, Android Release et Backend FastAPI/PostgreSQL verts ; Android Kotlin **rouge**. Le run est en `failure` du seul fait du job Android.
+- Run `49044337077` (Android Instrumented Tests) : **rouge** à l'étape « Inject google-services.json from secret ».
+- Run `49044323693` (MON-AGENT Web CRM Validation, push) : Frontend lint/typecheck/build vert ; job Backend PostgreSQL 16 encore en cours à la clôture du cycle.
+- Cause unique des échecs : `verify_firebase_config.py` exit 4, `project_id='gen-lang-client-0330245181' != attendu '***'` — B-003, **préexistant sur `main`** (runs `49042818734`, `49042818764`). Aucun lien avec le contenu du push.
+
+### Vérification locale (nouvelle preuve)
+- `google-services.json` synthétique créé hors dépôt (`/tmp`, supprimé ensuite), avec `FIREBASE_EXPECTED_SHA1` renseigné :
+  - `FIREBASE_EXPECTED_PROJECT_ID=projet-different` → une seule ligne `[FAIL] project_id='gen-lang-client-0330245181' != attendu 'projet-different'.`, exit 4 ;
+  - `FIREBASE_EXPECTED_PROJECT_ID=gen-lang-client-0330245181` → `[OK] google-services.json valide`, exit 0.
+- Confirme le document : exit 4 vient du contrôle de cohérence, pas du décodage base64, et un seul champ diverge.
+- Limite : le `google-services.json` réel et la valeur du secret restent illisibles (HTTP 403) ; l'identité du projet Firebase de référence est une décision humaine (B-003).
+
+### Conclusion
+- Aucun correctif de code justifié : le garde-fou est correct, la cause est un secret et Android est hors périmètre produit (D-2026-12-12-05).
+- Le document ajouté par le push est exact et n'affaiblit pas le contrôle ; il reste sur `fix/ci-firebase-expected-project-2026-12-13` via PR #97 (brouillon), à revoir indépendamment.
+
+### Statuts
+- Réalisé : identification commit/auteur/branche/fichiers, vérification CI, reproduction locale, mise à jour de `STATUS.md` et `WORK_LOG.md`, rapport d'issue #87.
+- Testé : `scripts/verify_firebase_config.py` exécuté localement (exit 4 puis exit 0).
+- Fusionné : non. Déployé : non.
+- Non vérifié : valeur réelle des secrets Firebase (HTTP 403), projet de référence, job Backend PostgreSQL 16 du workflow CRM encore en cours.
