@@ -70,3 +70,26 @@ Agent : OpenHands, sur autorisation explicite de l'utilisateur (issue #87, 2026-
 - Branche `smoke/mon-agent-trigger-2026-12-12` supprimée.
 - PR #95 fermée.
 - Statut `mon-agent-smoke-test` remis en `success`.
+
+## 2026-12-13T00:09–00:20Z — Cycle 00-2 : diagnostic de l'échec CI Android (B-003)
+
+Agent : MON-AGENT 00. Branche : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun déploiement, aucun changement de code, aucun test désactivé.
+
+### Déclencheur
+- Événement `mon-agent-ci` : run `49044006218` (« Android Instrumented Tests — Emulator », `failure`), PR #96, branche `fix/sentry-sdk-starlette-compat-2026-12-13`, commit `c0aa955990`.
+
+### Diagnostic
+- Le `base64 -d` de l'étape « Inject google-services.json from secret » **réussit**. L'échec vient de `python3 scripts/verify_firebase_config.py` : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, puis exit 4.
+- Même message sur le job `150856873437` (Monty CI, « Inject real google-services.json when available ») et sur le run `49042818764` (push sur `main`, `f623fbc492`) → échec **préexistant sur `main`**, sans lien avec la PR #96.
+- Reproduction locale avec un `google-services.json` synthétique : exit 0 si `project_id` == valeur attendue, exit 4 sinon. Script et workflow corrects ; l'ancien diagnostic « `base64 -d` exit 4 » de l'audit du 2026-12-12 était erroné.
+- `GET /actions/secrets` et `/actions/variables` → HTTP 403 : la valeur configurée n'est pas lisible par l'agent.
+
+### Conclusion
+- Cause racine : incohérence entre `GOOGLE_SERVICES_JSON_BASE64` (projet `gen-lang-client-0330245181`) et `FIREBASE_EXPECTED_PROJECT_ID`. Correction = modification de secret, hors autonomie agent. Aucun correctif de code inventé.
+- Effet secondaire : l'étape « Build, install, launch and run instrumented tests » est sautée, donc les tests instrumentés ne s'exécutent jamais.
+
+### Statuts
+- Réalisé : diagnostic, reproduction locale, mise à jour de `BLOCKERS.md` (B-003) et `STATUS.md`, rapport d'issue #87.
+- Testé : reproduction locale du code de sortie 4 (fichier synthétique, hors dépôt).
+- Fusionné : non. Déployé : non.
+- Non vérifié : valeur réelle des secrets, accès en lecture aux secrets/variables (403), comportement des tests instrumentés (jamais exécutés).

@@ -12,7 +12,7 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | HEAD `main` | `f623fbc492` (2026-12-12T23:55:37Z, documentaire) — audit fait sur `09770f588a` | API `/commits/main` |
 | CI `main` — Frontend, Firestore, Release guard | verts | Run `49042122113` |
 | CI `main` — Backend FastAPI/PostgreSQL | vert sur HEAD `09770f588a` | Run `49042122113` |
-| CI `main` — Android Kotlin / google-services | **rouge** (seul job en échec) | Job `150848920744`, `base64 -d` exit 4 |
+| CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
 | Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets |

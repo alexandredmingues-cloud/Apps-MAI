@@ -32,19 +32,26 @@ Options :
 
 Décision attendue : option 1, 2 ou 3.
 
-## B-003 — P1 — Job CI Android en échec sur `main`
+## B-003 — P1 — Job CI Android en échec sur toutes les branches (secrets Firebase incohérents)
 
-- Constaté le : 2026-12-12T23:50Z.
-- Preuve : job `150848920744`, étape « Inject real google-services.json when available », `printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d` → exit 4.
-- Impact : la CI `main` ne peut pas être verte ; les PR #89, #90, #91 héritent du même job rouge.
-- Note de périmètre : Android est hors périmètre produit ; la correction touche un secret, donc hors autonomie agent.
+- Constaté le : 2026-12-12T23:50Z. Diagnostic corrigé le 2026-12-13T00:15Z.
+- Cause racine (vérifiée) : **incohérence entre deux secrets**, pas un défaut de code. Le `base64 -d` réussit ; c'est `python3 scripts/verify_firebase_config.py` qui sort en code 4 parce que le `project_id` du fichier injecté (`gen-lang-client-0330245181`) ne correspond pas à la valeur du secret `FIREBASE_EXPECTED_PROJECT_ID` (masquée dans les logs). Le garde-fou fait son travail ; la configuration est erronée.
+- Preuves :
+  - Run `49044006218` (PR #96, commit `c0aa955990`), job `150856873271`, étape « Inject google-services.json from secret » : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4`.
+  - Run `49044006164` (Monty CI — Tri-Platform), job `150856873437`, étape « Inject real google-services.json when available » : message et code de sortie identiques.
+  - Run `49042818764` (push sur `main`, `f623fbc492`) : message identique → **préexistant sur `main`**, indépendant de la branche et de la PR #96.
+  - Reproduction locale (`scripts/verify_firebase_config.py` avec un `google-services.json` synthétique) : exit 0 quand `project_id` == valeur attendue, exit 4 avec le message exact ci-dessus quand la valeur diffère. Le script et le workflow ne sont donc pas en cause.
+  - `GET /repos/.../actions/secrets` et `/actions/variables` → HTTP 403 « Resource not accessible by integration » : la valeur réellement configurée ne peut pas être lue par l'agent.
+- Impact : deux workflows rouges (`Android Instrumented Tests — Emulator`, `Monty CI — Tri-Platform Verification`) sur toutes les branches. L'étape « Build, install, launch and run instrumented tests » est **sautée** : aucune couverture instrumentée n'est exécutée. La PR #96 porte 2 checks rouges de cette seule cause, sans lien avec son correctif Sentry.
+- Note de périmètre : Android est hors périmètre produit et la correction exige la modification d'un secret → **hors autonomie agent, décision humaine**. Aucune modification de code ou de workflow n'est justifiée : le contrôle est correct et le désactiver affaiblirait le garde-fou.
 
 Options :
-1. **Humain corrige la valeur du secret `GOOGLE_SERVICES_JSON_BASE64`** — avantages : rétablit la CI ; inconvénients : manipulation de secret.
-2. **Humain supprime le secret** — l'étape serait alors ignorée (`if: env.GOOGLE_SERVICES_JSON_BASE64 != ''`) et le stub CI resterait utilisé ; avantages : simple, réversible ; inconvénients : plus de vérification de configuration réelle en CI.
-3. **Rendre l'étape tolérante à un secret invalide en mode debug** (modification de workflow) — avantages : robustesse ; inconvénients : masque une configuration défectueuse, hors périmètre Android.
+1. **Aligner `FIREBASE_EXPECTED_PROJECT_ID` sur `gen-lang-client-0330245181`** si c'est bien le projet Firebase de référence — avantages : rétablit la CI en une minute, aucun code à changer ; inconvénients : manipulation de secret, à confirmer par le propriétaire du projet.
+2. **Remplacer `GOOGLE_SERVICES_JSON_BASE64`** par le `google-services.json` du projet attendu, si le projet de référence est celui du secret — avantages : corrige la vraie source ; inconvénients : vérifier ensuite `FIREBASE_EXPECTED_SHA1` et l'empreinte du keystore, plus long.
+3. **Supprimer `FIREBASE_EXPECTED_PROJECT_ID`** — avantages : CI verte immédiatement ; inconvénients : supprime le contrôle d'identité du projet, non recommandé.
+4. **Ne rien faire** — avantages : nul ; inconvénients : CI rouge permanente, tests instrumentés jamais exécutés.
 
-Décision attendue : option 1 ou 2. Recommandation : option 1.
+Décision attendue : option 1 ou 2, en précisant quel projet Firebase (`gen-lang-client-0330245181` ou l'autre) est la référence de production. Recommandation : option 1.
 
 ## B-004 — P2 — Dette de backlog
 
