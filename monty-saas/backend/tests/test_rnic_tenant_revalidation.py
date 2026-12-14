@@ -229,5 +229,52 @@ class RnicTenantRevalidationTests(unittest.TestCase):
         self.assertEqual(create_order.await_args.kwargs["buyer_user_id"], USER_ID)
 
 
+    def test_revalidation_exception_degrades_to_public_without_granting_access(self) -> None:
+        with patch.object(
+            PostgresAuthRepository,
+            "validate_session",
+            new=AsyncMock(side_effect=RuntimeError("database unavailable")),
+        ), patch.object(
+            rnic_router_module,
+            "search_rnic_coproprietes",
+            return_value={"count": 0, "coproprietes": []},
+        ) as search:
+            res = self.client.get(
+                "/api/v1/rnic/search",
+                params={"postal_code": "34000"},
+                headers=self._bearer(),
+            )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertFalse(search.call_args.kwargs["has_full_access"])
+
+    def test_firebase_identity_is_revalidated_by_verified_email(self) -> None:
+        token = create_access_token(
+            subject_user_id="fb:firebase-user-123",
+            agency_id=AGENCY_ID,
+            role=MontyRole.DIRECTOR.value,
+            secret=self.settings.effective_jwt_secret,
+            ttl_seconds=600,
+            email="agent@example.com",
+        )
+        with patch.object(
+            PostgresAuthRepository,
+            "validate_firebase_session",
+            new=AsyncMock(return_value=False),
+        ) as validate_firebase:
+            res = self.client.get(
+                "/api/v1/rnic/access-status",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(validate_firebase.await_args.kwargs, {
+            "email": "agent@example.com",
+            "agency_id": AGENCY_ID,
+            "role": "DIRECTOR",
+        })
+        self.assertEqual(res.json()["role"], "PUBLIC")
+        self.assertFalse(res.json()["free_tier_eligible"])
+        self.assertFalse(res.json()["has_full_access"])
+
+
 if __name__ == "__main__":
     unittest.main()
