@@ -340,3 +340,41 @@ Conclusion : ni le script ni le workflow ne sont en cause ; c'est bien l'incohé
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), exécution des tests instrumentés (étape sautée).
 
+## 2026-12-14T00:15–00:20Z — Cycle 00-9 : vérification du push `26db311b` (documentaire)
+
+Agent : MON-AGENT 00, déclenché par l'événement GitHub `push` (source `mon-agent-push`). Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 non touchée.
+
+### 1. Événement identifié
+| Élément | Valeur |
+|---|---|
+| Commit | `26db311b77b7d19719cb0656f226713e7d00495b` |
+| Auteur / committer | `openhands <openhands@all-hands.dev>` (2026-12-14T00:15:40Z) |
+| Branche | `docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**, `forced: false` |
+| Parent | `3dbf6594a457a0c5262300c5c2d4ebe183a3ca5e` |
+| Diff | 3 fichiers, +46/−1 : `docs/all-hands/{STATUS,BLOCKERS,WORK_LOG}.md` |
+| PR associée | #86, `open`, **brouillon**, base `main`, 19 commits, 8 fichiers, +962/−0, `mergeable_state=unstable` |
+| Nature | **Documentation seule** : rapport du cycle 00-8. Aucun code, workflow, migration, secret ni configuration modifié. |
+
+### 2. CI du commit (runs `49183826586` et `49183826624`)
+| Check | Résultat |
+|---|---|
+| Backend FastAPI & PostgreSQL Tests | **succès** — `Ran 533 tests … OK (skipped=11)` + `Ran 4 tests … OK` (job `151302702873`) |
+| Frontend Next.js Typecheck & Build | succès |
+| Firestore Security Rules | succès |
+| Android Release — Firebase stub & signing guard | succès |
+| Vercel Preview Comments | succès |
+| Supabase Preview | sauté (attendu, sans objet sur cette branche) |
+| Android Kotlin Unit Tests & Firebase Config Check | **échec** — exit 4 (job `151302702897`) |
+| Emulator install, launch, auth & backend calls | **échec** — exit 4, étape 9 « Inject google-services.json from secret » (job `151302702901`) |
+
+Logs des deux échecs : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4.` — signature **identique** aux cycles 00-7/00-8 et à `main` (`f623fbc492`) : **B-003 préexistant**, sans lien avec le diff documentaire.
+
+### 3. Décision
+- **Aucun correctif de code**, aucun garde-fou désactivé, aucune PR de correction créée : le défaut est une incohérence de secrets GitHub (`FIREBASE_EXPECTED_PROJECT_ID` vs `GOOGLE_SERVICES_JSON_BASE64`), hors autonomie agent (B-003, options et recommandation inchangées).
+- `main` inchangé : `f623fbc492695126d31f04723c5c4bef33f515d2` (2026-12-12T23:55:37Z). Aucun push direct sur `main`.
+
+### 4. Statuts
+- Réalisé : identification commit/auteur/branche/fichiers, vérification CI et logs, mise à jour de `WORK_LOG.md`, `STATUS.md`, `BLOCKERS.md`, rapport d'issue #87.
+- Testé : CI du commit relue dans les logs de jobs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), protection de `main` (B-002), comportement en production (B-001).
