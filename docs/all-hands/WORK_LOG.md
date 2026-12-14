@@ -389,3 +389,58 @@ Les cycles 00-7 (`3dbf659`, push `109a18c`) et 00-8 (`26db311`, triage CI) ont �
 - Testé : CI du commit relue dans les logs de jobs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), protection de `main` (B-002), comportement en production (B-001), exécution des tests instrumentés (étape sautée).
+
+## 2026-12-14T00:19–00:36Z — Cycle 00-10 : vérification du push `5d76640` (documentaire)
+
+Agent : MON-AGENT 00, déclenché par l'automatisation « CTO sur push » (`mon-agent-push`). Branche de travail : `docs/all-hands-cycle-00-9-push-8b5bd3b` (PR #102, brouillon), qui porte déjà le cycle 00-9. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
+### 1. Événement identifié
+| Élément | Valeur |
+|---|---|
+| Commit | `5d766408788a8e72ba7cd32d18cdeaaf99dc6e25` |
+| Auteur / committer | `openhands <openhands@all-hands.dev>` (2026-12-14T00:18:35Z) |
+| Pusher déclaré | `alexandredmingues-cloud` (jeton du propriétaire utilisé par la session) |
+| Branche | `docs/all-hands-cycle-00-9-push-8b5bd3b` — **pas `main`**, `forced: false`, `created: true` |
+| Parent | `26db311b77b7d19719cb0656f226713e7d00495b` (cycle 00-8, branche docs partagée) |
+| Diff | 2 fichiers, **+54/−3** : `docs/all-hands/STATUS.md`, `docs/all-hands/WORK_LOG.md` |
+| Nature | **Documentation seule** : compte rendu du push `8b5bd3b`. Aucun code, workflow, script, migration, secret ni configuration modifié. |
+| PR associée | #102, `open`, **brouillon**, base = `docs/all-hands-mon-agent-team-2026-12-13`, head `5d76640` |
+| Position vs `main` | `main` = `f623fbc492` (2026-12-12T23:55:37Z), **inchangé** |
+
+Le push est **normal et non suspect** : branche dédiée, pas de force-push, pas d'écriture sur `main`, contenu relu ligne par ligne.
+
+### 2. Vérification CI du commit (`5d76640`)
+- `GET /actions/runs?head_sha=5d76640…` → **0 run**. Aucun workflow GitHub Actions n'a été déclenché.
+- Cause vérifiée dans les fichiers de workflow : `monty-ci.yml` et `android-instrumented.yml` ne se déclenchent que sur `push`/`pull_request` vers `main` ou `develop` ; `web-crm-validation.yml` sur `push` vers `agent/**`, `fix/**`, `test/**` et sur PR vers `main`, `develop` ou `integration/**`. PR #102 cible la branche docs, donc **aucun filtre ne correspond**.
+- Check-runs disponibles : `Vercel Preview Comments` **succès** (`151303806116`) ; `Supabase Preview` **ignoré** (`151303798515`).
+- Conclusion : **aucun échec imputable à ce push**. En revanche, ce commit documentaire n'est pas couvert par la CI applicative ; la preuve de non-régression reste celle du commit `8b5bd3b`, re-vérifiée ci-dessous.
+
+### 3. Re-vérification des affirmations du cycle 00-9 (`8b5bd3b`)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Backend FastAPI & PostgreSQL Tests | **succès** | job `151302160103` : `Ran 533 tests in 136.988s` + `Ran 4 tests in 1.715s`, `OK (skipped=11)` |
+| Frontend Next.js Typecheck & Build | succès | job `151302160102` |
+| Firestore Security Rules | succès | job `151302159844` |
+| Android Release — Firebase stub & signing guard | succès | job `151302159920` |
+| Vercel Preview Comments | succès | check-run `151302187292` |
+| Android Kotlin Unit Tests & Firebase Config Check | **échec** | job `151302159991` : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4.` |
+| Emulator install, launch, auth & backend calls | **échec** | job `151302159775` : même message, même code 4 |
+| Supabase Preview | ignoré | check-run `151302135777` |
+
+Runs `49183651664` et `49183651697`, tous deux sur `docs/all-hands-mon-agent-team-2026-12-13`, commit `8b5bd3b` — affirmations du cycle 00-9 **confirmées**.
+
+### 4. Diagnostic et décision
+- Les 2 échecs restent **B-003**, préexistant sur `main`, sans lien avec un diff documentaire.
+- **Aucun correctif de code** : le défaut est une incohérence de secrets GitHub (`FIREBASE_EXPECTED_PROJECT_ID` vs `GOOGLE_SERVICES_JSON_BASE64`), hors autonomie agent. Désactiver le garde-fou affaiblirait la CI. Options et recommandation inchangées dans `BLOCKERS.md` § B-003.
+- **Règle anti-boucle** : chaque commit documentaire produit un nouveau push, donc un nouveau cycle. Ce cycle met à jour la PR #102 existante (aucune nouvelle branche ni PR) et **clôt la chaîne** : les pushes suivants strictement documentaires ne nécessitent plus de mise à jour de `WORK_LOG.md`/`STATUS.md` tant qu'aucun fait nouveau (code, CI, sécurité, production) n'apparaît.
+
+### 5. Audit de reprise (lecture seule)
+- `main` : `f623fbc492695126d31f04723c5c4bef33f515d2` — **inchangé**.
+- PR ouvertes : **47** (45 brouillons, 32 vers `main`) ; branches : **272** — dette B-004 toujours ouverte.
+- PR #4 (Flutter) : non consultée en écriture, non modifiée.
+
+### 6. Statuts
+- Réalisé : identification commit/auteur/branche/fichiers, revue du diff, vérification CI, re-vérification des preuves 00-9, audit de reprise, mise à jour de `WORK_LOG.md` et `STATUS.md`, rapport d'issue #87.
+- Testé : CI relue via API et logs de jobs (533 + 4 tests backend OK ; 2 échecs Android = B-003). Aucun test local exécuté : aucun code modifié.
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), protection de `main` (B-002), comportement en production (B-001).

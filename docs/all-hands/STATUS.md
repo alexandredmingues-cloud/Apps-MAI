@@ -1,8 +1,8 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-14T00:31Z — cycle 00-9 : vérification du push `8b5bd3b` (documentation seule, branche dédiée) — CI applicative verte, 2 échecs Android = **B-003 préexistant**, aucun correctif de code.
-Dernière mise à jour (cycle 00-8) : 2026-12-14T00:26Z — cycle 00-8 : triage de l'échec CI reçu (`mon-agent-ci`, runs `49183294396` / `49183294377`) — **B-003, récidive préexistante**, aucun correctif de code possible sans modification de secret.
-Dernier audit : 2026-12-14T00:31Z — `main` inchangé (`f623fbc492`), 46 PR ouvertes, 271 branches ; push reçu `8b5bd3b` = documentation seule sur branche dédiée, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-9).
+Dernière mise à jour : 2026-12-14T00:36Z — cycle 00-10 : vérification du push `5d76640` (documentation seule, branche dédiée, PR #102) — **aucun workflow GitHub Actions déclenché** (filtres de branches) ; Vercel vert, Supabase ignoré ; aucun échec imputable au push, aucun correctif de code.
+Dernière mise à jour (cycle 00-9) : 2026-12-14T00:31Z — vérification du push `8b5bd3b` : CI applicative verte, 2 échecs Android = **B-003 préexistant**.
+Dernier audit : 2026-12-14T00:36Z — `main` inchangé (`f623fbc492`), 47 PR ouvertes (45 brouillons, 32 vers `main`), 272 branches ; push reçu `5d76640` = documentation seule sur branche dédiée, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-10).
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
@@ -16,7 +16,8 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `6276006`) | 4 jobs verts, Android rouge préexistant (B-003) | Runs `49043979673` (Backend, Frontend, Firestore, Release verts) et `49043979693` |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `109a18c`, cycle 00-6, vérifié 00-7) | Backend **533 tests OK (11 ignorés)**, Frontend, Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges** = B-003 (`project_id='gen-lang-client-0330245181'`, exit 4) | Runs `49183294396` et `49183294377` ; jobs `151301014159` (Backend), `151301014165` et `151301013877` (Android) |
-| CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `8b5bd3b`, cycle 00-9) | Backend **533 tests + 4 tests OK**, Frontend, Firestore, Android Release guard, Vercel **verts** ; Android Kotlin et Emulator **rouges** = B-003 (même `project_id`, exit 4) | Runs `49183651664` et `49183651697` ; jobs `151302160103` (Backend), `151302159991` et `151302159775` (Android) |
+| CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `8b5bd3b`, cycle 00-9, re-vérifié 00-10) | Backend **533 tests + 4 tests OK**, Frontend, Firestore, Android Release guard, Vercel **verts** ; Android Kotlin et Emulator **rouges** = B-003 (même `project_id`, exit 4) | Runs `49183651664` et `49183651697` ; jobs `151302160103` (Backend), `151302159991` et `151302159775` (Android) |
+| CI commit `5d76640` / PR #102 (cycle 00-10) | **Aucun workflow GitHub Actions déclenché** : `monty-ci` et `android-instrumented` ne se déclenchent que sur `main`/`develop`, `web-crm-validation` sur `agent/**`, `fix/**`, `test/**` et PR vers `main`/`develop`/`integration/**` ; PR #102 cible la branche `docs/all-hands-mon-agent-team-2026-12-13`. Vercel Preview Comments **vert**, Supabase Preview **ignoré** → aucun échec imputable au push | Check-runs `5d76640` (`151303806116`, `151303798515`) ; `GET /actions/runs?head_sha=5d76640` → 0 |
 | PR #96 `fix/sentry-sdk-starlette-compat-2026-12-13` | `open`, **brouillon**, 2 fichiers (+52/−1), non fusionnée, `mergeable_state=unstable` | API `/pulls/96` |
 | CI PR #96 (head `c0aa955990`) | Backend FastAPI/PostgreSQL, Backend PG16, Frontend Next.js, Firestore, Android Release guard **verts** ; 2 checks Android **rouges** = B-003 préexistant, sans lien avec le diff | Check-runs `c0aa955990` ; runs `49044006164`, `49044006218` |
 | Revue PR #96 | Faite par 00 (CTO), **indépendante de l'auteur** : correctif reproduit puis vérifié ; verdict **réserves** ; aucune revue 08/09 | `WORK_LOG.md` cycle 00-4 |
@@ -25,16 +26,17 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
 | Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` ; dernier déploiement `8504073404` toujours `failure` (2026-12-12T23:49:14Z) |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets, re-vérifié 2026-12-14T00:04Z |
-| PR ouvertes | **46** (44 brouillons, 32 vers `main`) | API `/pulls`, 2026-12-14T00:03Z |
+| PR ouvertes | **47** (45 brouillons, 32 vers `main`) | API `/pulls`, 2026-12-14T00:35Z |
 | PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
 | PR #98 (branche `fix/ci-android-firebase-secret-diagnostics`) | `open`, brouillon, 6 fichiers (+472/−7), non fusionnée — diagnostics CI Firebase | API `/pulls/98` |
 | PR #99 (branche `docs/master-progress-continuous-grok-2026-12-13`) | `open`, brouillon, 1 fichier (+48/−50) — registre `docs/MON_AGENT_MASTER_PROGRESS.md` | API `/pulls/99` ; runs `49163870118`, `49163870159` (Android rouge B-003) |
 | PR #100 (branche `fix/security-firebase-membership-role-cap-2026-12-13`) | `open`, brouillon, 3 fichiers (+57/−1) — plafonnement du rôle Firebase au rôle `agency_memberships` | API `/pulls/100` ; head `fc65db4a` |
 | PR #101 (branche `fix/security-session-revalidation-fail-closed-2026-12-13`) | `open`, brouillon, 2 fichiers (+41/−1) — revalidation de session fail-closed en production | API `/pulls/101` ; head `806bdb1d` |
+| PR #102 (branche `docs/all-hands-cycle-00-9-push-8b5bd3b`) | `open`, brouillon, 2 fichiers (+54/−3) — vérification des push `8b5bd3b` et `5d76640` ; base = branche docs, **pas `main`** | API `/pulls/102` ; head `5d76640` ; aucun workflow Actions applicable |
 | CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
 | CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
 | Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
-| Branches | **271** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T00:03Z |
+| Branches | **272** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T00:35Z |
 | PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T00:04Z |
 
 ## Installation effective (2026-12-13)
@@ -85,7 +87,7 @@ Le connecteur GitHub intégré n'a pas livré les événements lors des tests. S
 
 | Agent | Mission | Statut |
 |---|---|---|
-| 00 | CTO / orchestration | Actif — cron horaire + déclencheurs ; cycles 00-1 à 00-9 réalisés |
+| 00 | CTO / orchestration | Actif — cron horaire + déclencheurs ; cycles 00-1 à 00-10 réalisés |
 | 01 | Architecture | Profil créé — à lancer sur tâche |
 | 02 | Supabase / PostgreSQL | Profil créé — à lancer sur tâche |
 | 03 | Sources officielles | Profil créé — à lancer sur tâche |
