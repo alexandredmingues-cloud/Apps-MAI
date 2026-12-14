@@ -104,6 +104,12 @@ Point de vigilance accepté et documenté : `get_optional_tenant` retourne `None
 ### D-2026-12-14-07 — Un seul commit documentaire pour un fait matériel, pas de rapport de push
 Décideur : MON-AGENT 00. Le cycle 00-11 n'a pas été déclenché par un push : il s'agit d'une reprise demandée. Conformément à D-2026-12-14-05, un seul commit documentaire est poussé, car le cycle produit un fait matériel (correctif de sécurité + PR). Les cycles déclenchés par un push exclusivement documentaire continuent de se limiter à un rapport en issue #87.
 
+### D-2026-12-14-08 — Push du correctif A-12 vérifié : aucun correctif ajouté, aucune fusion
+Décideur : MON-AGENT 00 (cycle 00-12), sur événement `push` du commit `a091ae5a` (branche `fix/security-rnic-tenant-revalidation-2026-12-14`, PR #103).
+Constat : le push n'est pas un push sur `main` ; le diff est conforme à l'objectif A-12 et la CI du commit est verte hors 2 checks Android relevant de B-003. Reproduction indépendante : 4 des 7 nouveaux tests échouent sur le code d'avant correctif, 7 passent après.
+Décision : **aucune modification de code** (rien à corriger), **aucune fusion** (brouillon, revue 08 attendue, protection `main` non vérifiable — B-002, et une fusion déclenche les déploiements de production — D-2026-12-12-02).
+Réserve documentaire : le message de commit annonce « 540 tests OK (162 ignorés) » ; la CI indique 540 tests collectés, 11 ignorés. Historique non réécrit, écart consigné dans `WORK_LOG.md`.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

@@ -470,3 +470,54 @@ Correctif : les 5 routes (`/rnic/access-status`, `/rnic/search`, `/billing/rnic-
 - Testé : oui, localement (7 tests ciblés + suite complète 540).
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : CI de la branche au moment de la rédaction, revue 08, protection de `main` (B-002), comportement en production (B-001).
+
+## 2026-12-14T01:07–01:35Z — Cycle 00-12 : vérification du push `a091ae5a` (correctif A-12, PR #103)
+
+Agent : MON-AGENT 00. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucun secret lu, PR #4 non touchée.
+
+### 1. Événement reçu
+| Élément | Valeur |
+|---|---|
+| Commit | `a091ae5a6ab7da268946a23815c2382b0e17eced` (2026-12-14T01:06:57Z) |
+| Auteur / committer | `openhands` <openhands@all-hands.dev> (`openhands-agent`) |
+| Branche | `fix/security-rnic-tenant-revalidation-2026-12-14` — **création** (`before` = `000…0`), pas un push sur `main` |
+| Fichiers | `billing_router.py` (+10/−8), `notaries_rnic_router.py` (+10/−23), nouveau `tests/test_rnic_tenant_revalidation.py` (+133/−0) — 3 fichiers, +153/−31 |
+| PR associée | **#103**, `open`, **brouillon**, base `main` `f623fbc`, `mergeable_state=unstable` |
+
+Le push est un push de branche de travail par un agent, pas un push direct sur `main` : aucune alerte de contournement.
+
+### 2. Revue du diff (indépendante de l'auteur)
+- `_resolve_optional_tenant()` (décodage JWT + confiance au rôle du jeton) est supprimé de `notaries_rnic_router.py`.
+- Les 5 routes RNIC/facturation utilisent `Depends(get_optional_tenant)`, qui appelle `_revalidate_session()` → `PostgresAuthRepository.validate_session()` / `validate_firebase_session()` avant de retourner un `TenantContext` (`app/api/v1/deps.py:191`).
+- `Header` reste importé dans `billing_router.py` uniquement pour la signature Stripe (ligne 415) : pas d'import mort. `MontyRole` et `decode_access_token` retirés de `notaries_rnic_router.py` : plus utilisés.
+- Limite connue et déjà documentée (D-2026-12-14-06) : `get_optional_tenant` retourne `None` si la revalidation lève une exception → pendant une panne base, dégradation au palier public. Perte de service, pas élévation de privilège.
+
+### 3. Reproduction et tests (local, 2026-12-14T01:10–01:14Z)
+- `pip install -r monty-saas/backend/requirements.txt` puis `pytest tests/test_rnic_tenant_revalidation.py -q` sur `a091ae5a` → **7 passed**.
+- Worktree isolé sur `a091ae5a`, routeurs remis à `origin/main` `f623fbc492` → **4 failed, 3 passed** : `test_jwt_only_tenant_resolver_no_longer_exists`, `test_revoked_membership_loses_free_rnic_tier_despite_valid_jwt`, `test_rnic_search_treats_revoked_membership_as_public`, `test_billing_pass_lookup_ignores_revoked_jwt_identity`. Les tests attrapent donc bien le défaut.
+- Suite complète locale sans PostgreSQL : `pytest tests -q` → **378 passed, 162 skipped** (`Ran 540 tests`), exit 0.
+
+### 4. CI du commit `a091ae5a` (vérifiée, terminée)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Backend FastAPI & PostgreSQL Tests | **vert** — `Ran 540 tests … OK (skipped=11)` + `Ran 4 tests … OK` | job `151321111744` |
+| Backend tests with PostgreSQL 16 | **vert** — `Ran 540 tests` | job `151321134270` |
+| Frontend Next.js Typecheck & Build | vert | check-run `151321111712` |
+| Frontend lint, typecheck and production build | vert | check-run `151321134616` |
+| Firestore Security Rules | vert | check-run `151321111627` |
+| Playwright E2E (CRM acquéreur/vendeur) | vert après relance (premier run annulé) | check-run `151322587086` |
+| Android Release — Firebase stub & signing guard | vert | check-run `151321111391` |
+| Vercel Preview Comments / Supabase Preview | vert / sauté | check-runs `151321123407`, `151321113517` |
+| Android Kotlin Unit Tests & Firebase Config Check | **rouge = B-003** — `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, exit 4 | job `151321111792` |
+| Emulator install, launch, auth & backend calls | **rouge = B-003** — message et code identiques | job `151321111235` |
+
+Aucun échec lié au diff : les 2 rouges sont le secret Firebase incohérent déjà connu (B-003), reproduits à l'identique sur toutes les branches et sur `main`.
+
+### 5. Écarts de documentation constatés
+- Le message du commit `a091ae5a` annonce « suite backend complète 540 tests OK (162 ignorés) ». En CI : `Ran 540 tests`, **529 exécutés, 11 ignorés** ; en local sans base : **378 OK, 162 ignorés**. Formulation inexacte (540 = tests collectés), sans impact sur le code. Corrigée dans `STATUS.md` ; l'historique n'est pas réécrit.
+- Le cycle 00-11 avait consigné « CI de la branche : résultat non attendu ». Ce cycle apporte la preuve.
+
+### 6. Statuts
+- Défini : vérifier le push et sa CI. Créé : cette entrée + mise à jour `STATUS.md`. Testé : oui (local + CI).
+- Fusionné : **non**. Déployé : **non**. Vérifié : CI du commit, reproduction du défaut.
+- Non vérifié : revue indépendante 08 (toujours attendue), protection de `main` (B-002), comportement en production (B-001), déploiement `monty-saas-api` (B-001).
