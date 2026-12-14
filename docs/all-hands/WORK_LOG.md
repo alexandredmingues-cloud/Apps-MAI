@@ -296,3 +296,47 @@ Aucun correctif n'est justifié ni possible côté agent : le diff ne touche auc
 - Testé : CI du commit relue dans les logs de jobs (533 tests backend OK ; 2 échecs Android = B-003).
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur des secrets Firebase (HTTP 403), protection réelle de `main` (B-002), comportement en production (B-001).
+
+## 2026-12-14T00:11–00:26Z — Cycle 00-8 : triage de l'échec CI reçu (`mon-agent-ci`)
+
+Agent : MON-AGENT 00, déclenché par l'automatisation « CTO sur échec CI ». Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, PR #4 non touchée. Le push `109a18c0` lui-même est vérifié au cycle 00-7 ; ce cycle traite l'**échec CI**.
+
+### 1. Événement identifié
+| Élément | Valeur |
+|---|---|
+| Workflow | `Monty CI — Tri-Platform Verification` (`.github/workflows/monty-ci.yml`) |
+| Check en échec | `Android Kotlin Unit Tests & Firebase Config Check` — check-run `151301014165` |
+| Branche / commit | `docs/all-hands-mon-agent-team-2026-12-13` / `109a18c02852e292353d6be703159efceb31b2ef` |
+| Run / job | [run 49183294396](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/49183294396) / [job 151301014165](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/49183294396/job/151301014165), 2026-12-14T00:11:06–00:11:24Z |
+| Conclusion | `failure`, 3 annotations : 1 erreur (exit 4) + 2 avertissements (Node 20, setup-java v4) |
+| Second échec | `Emulator install, launch, auth & backend calls` — [run 49183294377](https://github.com/alexandredmingues-cloud/Apps-MAI/actions/runs/49183294377/job/151301013877), même cause |
+
+Les 4 autres jobs du run `49183294396` sont verts : Backend FastAPI & PostgreSQL, Frontend Next.js, Firestore Security Rules, Android Release guard.
+
+### 2. Log d'échec
+- Job `151301014165`, étape 8 « Inject real google-services.json when available » : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4.`
+- Job `151301013877`, étape 9 « Inject google-services.json from secret (never committed) » : même script, même code 4.
+- Le `base64 -d` réussit dans les deux cas ; seul `python3 scripts/verify_firebase_config.py` échoue.
+
+### 3. Reproduction locale (2026-12-14T00:22Z)
+`google-services.json` synthétique hors dépôt (`/tmp/repro`), script réel du dépôt :
+- `FIREBASE_EXPECTED_PROJECT_ID=projet-different` → message exact ci-dessus, **exit 4** ;
+- `FIREBASE_EXPECTED_PROJECT_ID=gen-lang-client-0330245181` → `[OK] google-services.json valide`, **exit 0**.
+
+Conclusion : ni le script ni le workflow ne sont en cause ; c'est bien l'incohérence de configuration décrite en B-003.
+
+### 4. Préexistence et périmètre
+- `main` (`f623fbc492`) : runs `49042818734` et `49042818764` en échec sur exactement les mêmes étapes 8 et 9 ; runs antérieurs `49042122113`, `49041950417`, `49041554059` également rouges → **préexistant sur `main`**.
+- Contenu de la branche : PR #86 = 8 fichiers, tous sous `docs/all-hands/` (`GET /pulls/86/files`) ; aucun fichier Android, workflow, script ou secret modifié → **aucun lien** avec l'échec.
+
+### 5. Décision
+- **Aucun correctif de code**, aucun test désactivé, aucun garde-fou affaibli, aucune PR de correction créée : le défaut n'est pas dans le dépôt.
+- La correction exige la modification d'un secret GitHub (`FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) : hors autonomie agent, décision humaine. Options et recommandation inchangées dans `BLOCKERS.md` § B-003 (option 1 : aligner `FIREBASE_EXPECTED_PROJECT_ID` sur `gen-lang-client-0330245181`).
+- PR #97 (documentation B-003) et #98 (diagnostics + tests) restent ouvertes en brouillon ; non modifiées par ce cycle.
+
+### 6. Statuts
+- Réalisé : identification workflow/branche/commit/log, reproduction locale, mise à jour de `WORK_LOG.md`, `BLOCKERS.md`, `STATUS.md`, rapport d'issue #87.
+- Testé : reproduction locale exit 4 / exit 0 (2 exécutions).
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), exécution des tests instrumentés (étape sautée).
+

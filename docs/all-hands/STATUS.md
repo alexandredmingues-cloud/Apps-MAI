@@ -1,6 +1,6 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-14T00:20Z — cycle 00-7 : vérification du push documentaire `109a18c0` sur `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon), CI relue dans les logs.
+Dernière mise à jour : 2026-12-14T00:26Z — cycle 00-8 : triage de l'échec CI reçu (`mon-agent-ci`, runs `49183294396` / `49183294377`) — **B-003, récidive préexistante**, aucun correctif de code possible sans modification de secret.
 Dernier audit : 2026-12-14T00:18Z — `main` inchangé (`f623fbc492`), 46 PR ouvertes, 271 branches ; push reçu = documentation seule, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-7).
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
