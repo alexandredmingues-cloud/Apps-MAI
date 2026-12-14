@@ -14,6 +14,7 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | CI `main` — Backend FastAPI/PostgreSQL | vert sur HEAD `09770f588a` | Run `49042122113` |
 | CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `6276006`) | 4 jobs verts, Android rouge préexistant (B-003) | Runs `49043979673` (Backend, Frontend, Firestore, Release verts) et `49043979693` |
+| CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `109a18c`, cycle 00-6) | Backend FastAPI/PostgreSQL, Frontend, Firestore et Android Release **verts** ; Android Kotlin **rouge** = B-003 | Runs `49183294396` et `49183294377` |
 | PR #96 `fix/sentry-sdk-starlette-compat-2026-12-13` | `open`, **brouillon**, 2 fichiers (+52/−1), non fusionnée, `mergeable_state=unstable` | API `/pulls/96` |
 | CI PR #96 (head `c0aa955990`) | Backend FastAPI/PostgreSQL, Backend PG16, Frontend Next.js, Firestore, Android Release guard **verts** ; 2 checks Android **rouges** = B-003 préexistant, sans lien avec le diff | Check-runs `c0aa955990` ; runs `49044006164`, `49044006218` |
 | Revue PR #96 | Faite par 00 (CTO), **indépendante de l'auteur** : correctif reproduit puis vérifié ; verdict **réserves** ; aucune revue 08/09 | `WORK_LOG.md` cycle 00-4 |

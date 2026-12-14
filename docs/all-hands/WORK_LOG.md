@@ -247,6 +247,7 @@ Les deux PR touchent des fichiers et des tests disjoints → conservées **isol�
 
 ### 6. Statuts
 - Réalisé : audit complet, 2 revues indépendantes déléguées, vérification CTO locale et CI, mise à jour de `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`, `WORK_LOG.md`, rapport d'issue #87.
+- CI du commit documentaire `109a18c` (run `49183294396`) : Backend FastAPI/PostgreSQL, Frontend, Firestore et Android Release **verts** ; Android Kotlin **rouge** = B-003 préexistant. Run `49183294377` (Android instrumenté) : rouge à l'étape d'injection Firebase, même cause.
 - Testé : 30 + 2 tests ciblés locaux, 374 et 373 tests locaux sur suite complète, 538 et 535 tests en CI sur les têtes de PR.
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : tests PostgreSQL locaux (base absente ; la CI PG16 en tient lieu), comportement en production, E2E navigateur, protection réelle de `main`, valeur des secrets Firebase.
