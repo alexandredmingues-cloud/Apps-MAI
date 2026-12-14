@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import sys
 import unittest
@@ -16,12 +17,38 @@ from app.api.v1.deps import get_db_session_factory, get_settings  # noqa: E402
 from app.core.config import load_settings  # noqa: E402
 from app.core.rbac import MontyRole  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
+from app.api.v1 import billing_router as billing_module  # noqa: E402
 from app.db.postgres_notaries_rnic_repository import PostgresNotariesRnicRepository  # noqa: E402
 from app.db.postgres_repositories import PostgresAuthRepository  # noqa: E402
+from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 USER_ID = "3f1c2d44-1111-4a2b-9c3d-000000000001"
 AGENCY_ID = "3f1c2d44-2222-4a2b-9c3d-000000000002"
+
+STRIPE_PAYLOADS: list[dict] = []
+
+
+class _FakeStripeResponse:
+    status_code = 200
+
+    def json(self) -> dict:
+        return {"id": "cs_test_123", "url": "https://checkout.stripe.test/cs_test_123"}
+
+
+class _FakeStripeClient:
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    async def __aenter__(self) -> "_FakeStripeClient":
+        return self
+
+    async def __aexit__(self, *exc_info) -> bool:
+        return False
+
+    async def post(self, url, headers=None, data=None):
+        STRIPE_PAYLOADS.append(dict(data or {}))
+        return _FakeStripeResponse()
 
 
 class RnicTenantRevalidationTests(unittest.TestCase):
@@ -127,6 +154,79 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             res = self.client.get("/api/v1/billing/rnic-pass/verify", headers=self._bearer())
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(pass_check.await_args.kwargs["user_id"], USER_ID)
+
+    def _stripe_settings(self):
+        self.app.dependency_overrides[get_settings] = lambda: dataclasses.replace(
+            self.settings, stripe_secret_key="sk_test_fake"
+        )
+
+    def test_rnic_pass_checkout_drops_identity_of_revoked_membership(self) -> None:
+        self._stripe_settings()
+        STRIPE_PAYLOADS.clear()
+        body = {
+            "buyer_email": "particulier@example.com",
+            "success_url": "https://monty.example/succes",
+            "cancel_url": "https://monty.example/annule",
+        }
+        with patch.object(
+            PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
+        ), patch.object(billing_module.httpx, "AsyncClient", _FakeStripeClient):
+            res = self.client.post("/api/v1/billing/rnic-pass", json=body, headers=self._bearer())
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(STRIPE_PAYLOADS[0]["metadata[user_id]"], "")
+
+    def test_rnic_pass_checkout_keeps_identity_for_active_membership(self) -> None:
+        self._stripe_settings()
+        STRIPE_PAYLOADS.clear()
+        body = {
+            "buyer_email": "particulier@example.com",
+            "success_url": "https://monty.example/succes",
+            "cancel_url": "https://monty.example/annule",
+        }
+        with patch.object(
+            PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=True)
+        ), patch.object(billing_module.httpx, "AsyncClient", _FakeStripeClient):
+            res = self.client.post("/api/v1/billing/rnic-pass", json=body, headers=self._bearer())
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(STRIPE_PAYLOADS[0]["metadata[user_id]"], USER_ID)
+
+    def _seller_pack_body(self) -> dict:
+        return {
+            "dossier_id": "dossier-1",
+            "buyer_email": "vendeur@example.com",
+            "success_url": "https://monty.example/succes",
+            "cancel_url": "https://monty.example/annule",
+        }
+
+    def test_seller_pack_checkout_drops_identity_of_revoked_membership(self) -> None:
+        self._stripe_settings()
+        with patch.object(
+            PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
+        ), patch.object(billing_module.httpx, "AsyncClient", _FakeStripeClient), patch.object(
+            PostgresV3OrchestratorRepository,
+            "create_seller_pack_order",
+            new=AsyncMock(return_value=None),
+        ) as create_order:
+            res = self.client.post(
+                "/api/v1/billing/seller-pack/checkout", json=self._seller_pack_body(), headers=self._bearer()
+            )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(create_order.await_args.kwargs["buyer_user_id"], "")
+
+    def test_seller_pack_checkout_keeps_identity_for_active_membership(self) -> None:
+        self._stripe_settings()
+        with patch.object(
+            PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=True)
+        ), patch.object(billing_module.httpx, "AsyncClient", _FakeStripeClient), patch.object(
+            PostgresV3OrchestratorRepository,
+            "create_seller_pack_order",
+            new=AsyncMock(return_value=None),
+        ) as create_order:
+            res = self.client.post(
+                "/api/v1/billing/seller-pack/checkout", json=self._seller_pack_body(), headers=self._bearer()
+            )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(create_order.await_args.kwargs["buyer_user_id"], USER_ID)
 
 
 if __name__ == "__main__":
