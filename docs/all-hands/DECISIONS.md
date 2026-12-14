@@ -74,6 +74,13 @@ Les deux PR sont **indépendantes** (fichiers et tests disjoints) et doivent res
 ### D-2026-12-14-03 — Réserves de revue transformées en tâches, non corrigées dans ce cycle
 Décideur : MON-AGENT 00. Les réserves non bloquantes des revues 08/09 sont enregistrées comme tâches A-11 (`resolve_firebase_role` dupliqué dans `app/core/security.py`) et A-12 (`notaries_rnic_router._resolve_optional_tenant` sans revalidation base). Elles ne sont pas corrigées dans ce cycle borné : le cycle 00-6 avait pour unique tâche l'audit et la revue indépendante. Elles devront être traitées sur branche dédiée avec revue 08/09. Preuve du constat A-12 : `is_rnic_free_for_role` accorde l'accès gratuit RNIC aux rôles pros, JWT TTL par défaut 60 min (`config.py`).
 
+## Décisions du cycle 00-7 — 2026-12-14
+
+### D-2026-12-14-04 — Push documentaire `109a18c0` : aucune correction de code
+Décideur : MON-AGENT 00, sur événement `push` de l'automatisation CTO. Constat : le push porte sur `docs/all-hands-mon-agent-team-2026-12-13` (branche dédiée, PR #86 brouillon), auteur `openhands`, 4 fichiers de documentation, +90/−14, `forced: false`, aucune poussée sur `main`. CI : Backend 533 tests OK (11 ignorés), Frontend, Firestore, Release guard et Vercel verts ; seuls 2 checks Android en échec avec `project_id='gen-lang-client-0330245181' != attendu '***'` et exit 4, signature identique sur `main` (B-003).
+Décision : **aucun correctif de code**, aucune modification de workflow. Motifs : le diff ne contient aucun fichier exécutable ; le garde-fou `verify_firebase_config.py` est correct ; la cause est un secret (`FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) et sa correction est une décision humaine (B-003). Désactiver le contrôle affaiblirait la CI.
+Conséquence : aucune fusion, aucun déploiement. Le suivi documentaire est poursuivi sur la branche existante (PR #86) plutôt que sur une nouvelle branche, afin de ne pas ajouter de dette aux 271 branches existantes (B-004).
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
