@@ -1,7 +1,8 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-14T00:26Z — cycle 00-8 : triage de l'échec CI reçu (`mon-agent-ci`, runs `49183294396` / `49183294377`) — **B-003, récidive préexistante**, aucun correctif de code possible sans modification de secret.
-Dernier audit : 2026-12-14T00:18Z — `main` inchangé (`f623fbc492`), 46 PR ouvertes, 271 branches ; push reçu = documentation seule, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-7).
+Dernière mise à jour : 2026-12-14T00:31Z — cycle 00-9 : vérification du push `8b5bd3b` (documentation seule, branche dédiée) — CI applicative verte, 2 échecs Android = **B-003 préexistant**, aucun correctif de code.
+Dernière mise à jour (cycle 00-8) : 2026-12-14T00:26Z — cycle 00-8 : triage de l'échec CI reçu (`mon-agent-ci`, runs `49183294396` / `49183294377`) — **B-003, récidive préexistante**, aucun correctif de code possible sans modification de secret.
+Dernier audit : 2026-12-14T00:31Z — `main` inchangé (`f623fbc492`), 46 PR ouvertes, 271 branches ; push reçu `8b5bd3b` = documentation seule sur branche dédiée, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-9).
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
@@ -15,6 +16,7 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `6276006`) | 4 jobs verts, Android rouge préexistant (B-003) | Runs `49043979673` (Backend, Frontend, Firestore, Release verts) et `49043979693` |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `109a18c`, cycle 00-6, vérifié 00-7) | Backend **533 tests OK (11 ignorés)**, Frontend, Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges** = B-003 (`project_id='gen-lang-client-0330245181'`, exit 4) | Runs `49183294396` et `49183294377` ; jobs `151301014159` (Backend), `151301014165` et `151301013877` (Android) |
+| CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `8b5bd3b`, cycle 00-9) | Backend **533 tests + 4 tests OK**, Frontend, Firestore, Android Release guard, Vercel **verts** ; Android Kotlin et Emulator **rouges** = B-003 (même `project_id`, exit 4) | Runs `49183651664` et `49183651697` ; jobs `151302160103` (Backend), `151302159991` et `151302159775` (Android) |
 | PR #96 `fix/sentry-sdk-starlette-compat-2026-12-13` | `open`, **brouillon**, 2 fichiers (+52/−1), non fusionnée, `mergeable_state=unstable` | API `/pulls/96` |
 | CI PR #96 (head `c0aa955990`) | Backend FastAPI/PostgreSQL, Backend PG16, Frontend Next.js, Firestore, Android Release guard **verts** ; 2 checks Android **rouges** = B-003 préexistant, sans lien avec le diff | Check-runs `c0aa955990` ; runs `49044006164`, `49044006218` |
 | Revue PR #96 | Faite par 00 (CTO), **indépendante de l'auteur** : correctif reproduit puis vérifié ; verdict **réserves** ; aucune revue 08/09 | `WORK_LOG.md` cycle 00-4 |
@@ -83,7 +85,7 @@ Le connecteur GitHub intégré n'a pas livré les événements lors des tests. S
 
 | Agent | Mission | Statut |
 |---|---|---|
-| 00 | CTO / orchestration | Actif — cron horaire + déclencheurs ; cycles 00-1 à 00-7 réalisés |
+| 00 | CTO / orchestration | Actif — cron horaire + déclencheurs ; cycles 00-1 à 00-9 réalisés |
 | 01 | Architecture | Profil créé — à lancer sur tâche |
 | 02 | Supabase / PostgreSQL | Profil créé — à lancer sur tâche |
 | 03 | Sources officielles | Profil créé — à lancer sur tâche |
