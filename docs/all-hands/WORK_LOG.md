@@ -340,3 +340,52 @@ Conclusion : ni le script ni le workflow ne sont en cause ; c'est bien l'incohé
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), exécution des tests instrumentés (étape sautée).
 
+
+## 2026-12-14T00:14–00:31Z — Cycle 00-9 : vérification du push `8b5bd3b` (documentaire)
+
+Agent : MON-AGENT 00, déclenché par l'automatisation « CTO sur push » (source `mon-agent-push`). Branche de travail : `docs/all-hands-cycle-00-9-push-8b5bd3b`, dérivée de `docs/all-hands-mon-agent-team-2026-12-13` à `26db311`. Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 non touchée.
+
+### 1. Événement identifié
+| Élément | Valeur |
+|---|---|
+| Commit | `8b5bd3b7066ab17f4be375e6f5a2073cd5237e31` |
+| Auteur / committer | `openhands <openhands@all-hands.dev>` (2026-12-14T00:14:10Z) |
+| Pusher déclaré | `alexandredmingues-cloud` (jeton du propriétaire utilisé par la session) |
+| Branche | `docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**, `forced: false`, `created/deleted: false` |
+| Parent | `109a18c02852e292353d6be703159efceb31b2ef` (cycle 00-6) |
+| Diff | 2 fichiers, **+2/−0** : `docs/all-hands/STATUS.md`, `docs/all-hands/WORK_LOG.md` |
+| Nature | **Documentation seule** : deux lignes consignant la CI du commit `109a18c`. Aucun code, workflow, script, migration, secret ni configuration modifié. |
+| Position vs `main` | `main` = `f623fbc492` ; comparaison API `diverged`, commit **17 devant / 44 derrière** → jamais présent dans `main` |
+
+Contenu du diff relu ligne par ligne : deux lignes de tableau et de journal, aucune instruction exécutable, aucune donnée sensible. Le push est **normal et non suspect** : branche dédiée, pas de force-push, pas d'écriture sur `main`.
+
+### 2. Vérification CI du commit (`8b5bd3b`)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Backend FastAPI & PostgreSQL Tests | **succès** | job `151302160103` : `Ran 533 tests in 136.988s` + `Ran 4 tests in 1.715s` |
+| Frontend Next.js Typecheck & Build | succès | check-run `151302160102` |
+| Firestore Security Rules | succès | job `151302159844` |
+| Android Release — Firebase stub & signing guard | succès | job `151302159920` |
+| Vercel Preview Comments | succès | check-run `151302187292` |
+| Android Kotlin Unit Tests & Firebase Config Check | **échec** | job `151302159991` : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4.` |
+| Emulator install, launch, auth & backend calls | **échec** | job `151302159775` : message et code 4 identiques |
+| Supabase Preview | ignoré | check-run `151302135777` |
+
+Runs : `49183651664` (Monty CI — Tri-Platform Verification, `failure`) et `49183651697` (Android instrumenté, `failure`).
+
+### 3. Diagnostic
+Les deux échecs sont **B-003**, préexistant et sans lien avec le diff :
+- même signature exacte que sur `main` (`f623fbc492`) et que sur `109a18c` (cycles 00-7 et 00-8) ;
+- le `base64 -d` réussit ; seul `python3 scripts/verify_firebase_config.py` échoue (exit 4) ;
+- le commit ne touche aucun fichier Android, workflow ou script.
+
+**Aucun correctif de code n'est justifié ni possible côté agent** : le défaut est une incohérence de secrets GitHub (`FIREBASE_EXPECTED_PROJECT_ID` vs `GOOGLE_SERVICES_JSON_BASE64`), hors autonomie. Désactiver le contrôle affaiblirait la CI. Options et recommandation inchangées dans `BLOCKERS.md` § B-003.
+
+### 4. Concurrence de sessions
+Les cycles 00-7 (`3dbf659`, push `109a18c`) et 00-8 (`26db311`, triage CI) ont été poussés sur la même branche entre 00:14Z et 00:16Z. Pour éviter un push concurrent sur une branche partagée, ce cycle travaille sur une branche dédiée et une PR distincte, sans réécrire l'historique ni modifier le travail des cycles précédents.
+
+### 5. Statuts
+- Réalisé : identification commit/auteur/branche/fichiers, revue du diff, vérification CI et logs, mise à jour de `WORK_LOG.md` et `STATUS.md`, rapport d'issue #87.
+- Testé : CI du commit relue dans les logs de jobs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), protection de `main` (B-002), comportement en production (B-001), exécution des tests instrumentés (étape sautée).
