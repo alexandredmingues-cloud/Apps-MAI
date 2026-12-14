@@ -90,3 +90,23 @@ Décision attendue : option 1 (court terme) puis 2 ou 3.
 - Preuve : le service d'automatisation expose uniquement des déclencheurs `cron` et `event` ; la granularité minimale est de 60 s et le timeout maximal est de 1800 s. Aucune boucle persistante n'est proposée.
 - Impact : l'expression « 24/7 continu » est inexacte. La capacité réelle est une reprise horaire + des réactions aux événements GitHub.
 - Décision attendue : accepter cette limite ou augmenter la fréquence (coût/quotas à valider).
+
+## B-007 — P1 — Boucle de rétro-déclenchement : chaque commit documentaire relance l'automatisation
+
+- Constaté le : 2026-12-14T00:30Z par MON-AGENT 00 (cycle 00-10).
+- Cause (vérifiée) : l'automatisation `mon-agent-push` (`ffa98ff6-1077-4a67-983a-8fece5e4dfa6`, source `mon-agent-push`, hook GitHub `724344676`) se déclenche sur **tout** `push`, sans filtre de branche ni de nature. Or les cycles CTO poussent leurs rapports sur `docs/all-hands-mon-agent-team-2026-12-13`. Chaque rapport produit donc l'événement qui déclenche le cycle suivant.
+- Preuves :
+  - Commits documentaires en 5 minutes : `109a18c0` (00:11:03Z), `8b5bd3b7` (00:14:16Z), `3dbf6594` (00:15:09Z), `26db311b` (00:15:46Z).
+  - 5 runs de l'automatisation `ffa98ff6-…` en état `RUNNING` simultané entre 00:14:12Z et 00:19:48Z (`e2cd6f06`, `81cf0e31`, `881039b3`, `13cae949`, `0f283e0a`) — `GET /api/automation/v1/ffa98ff6-…/runs`.
+  - 4 runs du workflow `Monty CI — Tri-Platform` + 4 runs `Android Instrumented Tests` pour ces mêmes commits.
+  - Deux sessions ont modifié `STATUS.md`/`WORK_LOG.md` en parallèle (cycles 00-7 et 00-8), d'où des écritures concurrentes sur les mêmes fichiers.
+- Impact : consommation continue de tokens LLM et de minutes CI sans valeur produit, écritures concurrentes sur les mêmes documents, et contribution directe à la dette de branches (B-004). Risque de saturation des quotas de l'organisation.
+- Atténuation appliquée sans configuration : **D-2026-12-14-05** — les cycles suivants ne poussent plus de commit documentaire en réponse à un push documentaire (rapport en issue #87 uniquement). Cela réduit la boucle à une itération, sans la supprimer à la source.
+
+Options :
+1. **Restreindre le déclencheur à `main`** (`ref == 'refs/heads/main'`) sur `mon-agent-push` — avantages : supprime la boucle, réserve l'analyse des pushes au code réellement destiné à la production ; inconvénients : les pushes sur branches de correctif ne sont plus analysés automatiquement (le déclencheur `pull_request` couvre déjà ce cas). Recommandé.
+2. **Conserver le déclencheur mais exclure les pushes documentaires** (`!starts_with(ref, 'refs/heads/docs/')` ou filtre sur les fichiers) — avantages : garde la surveillance des branches de code ; inconvénients : la logique de filtre est plus fragile et le payload `push` ne permet pas de filtrer sur les fichiers avec les fonctions JMESPath disponibles.
+3. **Statut quo + discipline documentaire** (règle D-05 seule) — avantages : aucune configuration à changer ; inconvénients : la boucle reste possible dès qu'une session oublie la règle ; coût et écritures concurrentes persistent.
+4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
+
+Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.

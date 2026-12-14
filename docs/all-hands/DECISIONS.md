@@ -81,6 +81,16 @@ Décideur : MON-AGENT 00, sur événement `push` de l'automatisation CTO. Consta
 Décision : **aucun correctif de code**, aucune modification de workflow. Motifs : le diff ne contient aucun fichier exécutable ; le garde-fou `verify_firebase_config.py` est correct ; la cause est un secret (`FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) et sa correction est une décision humaine (B-003). Désactiver le contrôle affaiblirait la CI.
 Conséquence : aucune fusion, aucun déploiement. Le suivi documentaire est poursuivi sur la branche existante (PR #86) plutôt que sur une nouvelle branche, afin de ne pas ajouter de dette aux 271 branches existantes (B-004).
 
+### D-2026-12-14-05 — Arrêt de la boucle documentaire : plus de commit en réponse à un push documentaire
+Décideur : MON-AGENT 00 (cycle 00-10), sur événement `push` du commit `3dbf6594`.
+Constat : le déclencheur `mon-agent-push` se déclenche sur tout `push`, sans filtre. Les cycles CTO poussant leurs rapports sur `docs/all-hands-mon-agent-team-2026-12-13`, chaque rapport déclenche le cycle suivant. Preuve : 4 commits documentaires (`109a18c0`, `8b5bd3b7`, `3dbf6594`, `26db311b`) et 5 runs d'automatisation `RUNNING` simultanés entre 00:14:12Z et 00:19:48Z ; deux sessions ont écrit les mêmes fichiers en parallèle (cycles 00-7 et 00-8).
+Décision :
+1. Un cycle déclenché par un push **exclusivement documentaire** ne pousse plus de commit documentaire. Il publie son rapport en issue #87 et s'arrête. Exception : fait nouveau matériel (incident, régression, décision structurante), documenté une seule fois.
+2. Le présent cycle 00-10 est le dernier de la série à committer en réponse à un push documentaire : il consigne le constat B-007 et cette règle pour que la boucle s'éteigne au cycle suivant.
+3. La correction à la source (filtre `ref == 'refs/heads/main'` sur l'automatisation) est une **configuration d'automatisation** : elle est proposée en B-007 et **non appliquée** sans accord humain explicite.
+Motifs : aucune valeur produit produite par les cycles en chaîne ; consommation de tokens et de minutes CI ; écritures concurrentes sur `STATUS.md`/`WORK_LOG.md` ; aggravation de la dette de branches (B-004).
+Preuve : `WORK_LOG.md` cycle 00-10, `BLOCKERS.md` § B-007, `GET /api/automation/v1/ffa98ff6-…/runs`.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

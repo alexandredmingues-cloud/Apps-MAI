@@ -378,3 +378,56 @@ Logs des deux échecs : `[FAIL] project_id='gen-lang-client-0330245181' != atten
 - Testé : CI du commit relue dans les logs de jobs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur réelle des secrets Firebase (`GET /actions/secrets` → HTTP 403), protection de `main` (B-002), comportement en production (B-001).
+
+## 2026-12-14T00:16–00:40Z — Cycle 00-10 : vérification du push `3dbf6594` et boucle de rétro-déclenchement
+
+Agent : MON-AGENT 00, déclenché par l'événement GitHub `push` (source `mon-agent-push`). Aucune fusion, aucun push sur `main`, aucun déploiement, aucun secret lu, PR #4 non touchée. Cycle 00-9 (session parallèle) traite le push `26db311b` ; le présent cycle traite le push `3dbf6594`, resté sans vérification.
+
+### 1. Événement identifié
+| Élément | Valeur |
+|---|---|
+| Commit | `3dbf6594a457a0c5262300c5c2d4ebe183a3ca5e` |
+| Auteur / committer | `openhands <openhands@all-hands.dev>` (2026-12-14T00:14:36Z) |
+| Branche | `docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**, `forced: false` |
+| Diff | 3 fichiers, documentation seule, +56/−4 : `docs/all-hands/{STATUS,DECISIONS,WORK_LOG}.md` |
+| PR associée | #86, `open`, **brouillon**, base `main` |
+| Nature | Rapport du cycle 00-7 publié par la session précédente — **aucun code, workflow, migration, secret ni configuration** |
+
+Push légitime sur branche dédiée : ni push direct sur `main`, ni force-push. Aucune alerte de sécurité nécessaire.
+
+### 2. CI du commit (runs `49183750332` et `49183750327`)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Backend FastAPI & PostgreSQL Tests | **succès** — `Ran 533 tests in 126.521s` / `OK (skipped=11)` + `Ran 4 tests` | job `151302475217`, log 00:18:07Z |
+| Frontend Next.js Typecheck & Build | succès | job `151302475458` |
+| Firestore Security Rules | succès | job `151302475416` |
+| Android Release — Firebase stub & signing guard | succès | job `151302475476` |
+| Vercel Preview Comments | succès | check-run `151302492749` |
+| Android Kotlin Unit Tests & Firebase Config Check | **échec** — `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `exit code 4` | job `151302475373`, log 00:15:26Z |
+| Emulator install, launch, auth & backend calls | **échec** — même cause | run `49183750327` |
+
+Les deux échecs sont **B-003 préexistant** (secret `FIREBASE_EXPECTED_PROJECT_ID`), sans lien avec un diff exclusivement documentaire. Aucun correctif de code n'est justifié : désactiver le garde-fou affaiblirait la CI, et la correction est une modification de secret → hors autonomie (B-003).
+
+### 3. Constat majeur : boucle de rétro-déclenchement (nouveau)
+Chaque commit documentaire poussé sur la branche déclenche l'automatisation `mon-agent-push`, dont la session produit à son tour un commit documentaire → **boucle auto-entretenue**.
+
+| Preuve | Valeur |
+|---|---|
+| Commits documentaires en 5 min | `109a18c0` (00:11:03Z), `8b5bd3b7` (00:14:16Z), `3dbf6594` (00:15:09Z), `26db311b` (00:15:46Z) |
+| Runs du workflow Monty CI déclenchés | `49183294396`, `49183651664`, `49183750332`, `49183826586` + 4 runs Android instrumentés |
+| Runs de l'automatisation `ffa98ff6-…` | 5 runs `RUNNING` simultanés entre 00:14:12Z et 00:19:48Z (`e2cd6f06`, `81cf0e31`, `881039b3`, `13cae949`, `0f283e0a`) |
+| Effet observé | deux sessions ont écrit `STATUS.md`/`WORK_LOG.md` en parallèle (cycles 00-7, 00-8, 00-9) ; numérotation de cycles dupliquée, conflits d'écriture, tokens LLM et minutes CI consommés sans valeur produit |
+
+Cette boucle contribue aussi à la dette de branches (B-004) : les 155 branches `docs/master-progress-*` relèvent du même mécanisme.
+
+### 4. Décision et action
+- **Aucun correctif de code**, aucune PR de correction : le déclencheur n'est pas un défaut du dépôt.
+- Boucle consignée en **B-007** ; règle d'arrêt en **D-2026-12-14-05**.
+- Ce cycle est le **dernier** à pousser un commit documentaire en réponse à un push documentaire. Les cycles suivants se limitent à un rapport en issue #87 (sauf fait nouveau matériel).
+- Restriction du déclencheur à `main` : **configuration d'automatisation**, non appliquée sans accord humain (B-007, options 1–4).
+
+### 5. Statuts
+- Réalisé : identification commit/auteur/branche/fichiers, vérification des 7 checks, lecture des runs d'automatisation, constat de la boucle, mise à jour de `WORK_LOG.md`, `STATUS.md`, `BLOCKERS.md`, `DECISIONS.md`, rapport d'issue #87.
+- Testé : CI du commit relue dans les logs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : valeur des secrets Firebase (HTTP 403), protection réelle de `main` (B-002), comportement en production (B-001).
