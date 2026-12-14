@@ -91,6 +91,19 @@ Décision :
 Motifs : aucune valeur produit produite par les cycles en chaîne ; consommation de tokens et de minutes CI ; écritures concurrentes sur `STATUS.md`/`WORK_LOG.md` ; aggravation de la dette de branches (B-004).
 Preuve : `WORK_LOG.md` cycle 00-10, `BLOCKERS.md` § B-007, `GET /api/automation/v1/ffa98ff6-…/runs`.
 
+## Décisions du cycle 00-11 — 2026-12-14
+
+### D-2026-12-14-06 — A-12 corrigé sur branche dédiée, PR #103 en brouillon, non fusionnée
+Décideur : MON-AGENT 00. Tâche bornée choisie à l'audit de reprise : la réserve A-12 des revues de #100/#101 (accès RNIC gratuit conservé après révocation d'appartenance, car le rôle du JWT était accepté sans revalidation base).
+Périmètre strict : `monty-saas/backend/app/api/v1/notaries_rnic_router.py`, `billing_router.py` et un nouveau fichier de tests. `deps.py` n'est pas modifié, donc aucun conflit de fichier avec la PR #101 ; `app/core/security.py` (A-11) n'est pas touché.
+Correctif : les 5 routes concernées (`/rnic/access-status`, `/rnic/search`, `/billing/rnic-pass`, `/billing/rnic-pass/verify`, `/billing/seller-pack/checkout`) utilisent `Depends(get_optional_tenant)`, qui revalide compte et appartenance via `PostgresAuthRepository`. Le helper `_resolve_optional_tenant` est supprimé.
+Preuves : 7 tests de non-régression ; 4 d'entre eux échouent sur le code d'avant correctif ; suite backend complète `Ran 540 tests … OK (skipped=162)`.
+Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) revue indépendante 08 demandée mais non encore rendue ; (3) protection de `main` non vérifiable (B-002) ; (4) une fusion dans `main` déclenche les déploiements Render de production, donc autorisation humaine explicite requise (D-2026-12-12-02).
+Point de vigilance accepté et documenté : `get_optional_tenant` retourne `None` si la revalidation lève une exception ; pendant une panne base, un utilisateur agence est dégradé au palier public. C'est une perte de service, pas une élévation de privilège.
+
+### D-2026-12-14-07 — Un seul commit documentaire pour un fait matériel, pas de rapport de push
+Décideur : MON-AGENT 00. Le cycle 00-11 n'a pas été déclenché par un push : il s'agit d'une reprise demandée. Conformément à D-2026-12-14-05, un seul commit documentaire est poussé, car le cycle produit un fait matériel (correctif de sécurité + PR). Les cycles déclenchés par un push exclusivement documentaire continuent de se limiter à un rapport en issue #87.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

@@ -1,8 +1,8 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-14T00:40Z — cycle 00-10 : vérification du push `3dbf6594` (`mon-agent-push`, branche `docs/all-hands-mon-agent-team-2026-12-13`, PR #86 brouillon) — documentation seule ; 5 checks verts, 2 checks Android rouges = **B-003 préexistant** ; **constat de la boucle de rétro-déclenchement** (B-007).
-Cycle précédent : 00-9 — push `26db311b`, 6 checks verts, 2 checks Android rouges (B-003).
-Dernier audit : 2026-12-14T00:19Z — `main` inchangé (`f623fbc492`), PR #86 à 19 commits / 8 fichiers (+962/−0) ; push reçu = documentation seule, aucun code touché — détail dans `WORK_LOG.md` (cycles 00-1 à 00-10).
+Dernière mise à jour : 2026-12-14T01:15Z — cycle 00-11 : audit de reprise (`main` toujours `f623fbc492`, 47 PR, 272 branches) puis **une tâche bornée** : correctif de sécurité **A-12** sur branche dédiée → **PR #103 (brouillon)**, 7 tests de non-régression, suite backend **540 tests OK (162 ignorés)**. Revue indépendante 08 déléguée.
+Cycle précédent : 00-10 — vérification du push `3dbf6594` et constat de la boucle de rétro-déclenchement (B-007).
+Dernier audit : 2026-12-14T01:02Z — `main` inchangé (`f623fbc492`), 47 PR ouvertes, 272 branches, nouvelle PR #102 (brouillon, base branche docs) ; détail dans `WORK_LOG.md` (cycles 00-1 à 00-11).
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; chaque commit documentaire relance l'automatisation (B-007). Atténuation D-2026-12-14-05 : plus de commit documentaire en réponse à un push documentaire — rapport en issue #87 uniquement. Correction de fond = configuration d'automatisation, décision humaine.
 
@@ -37,8 +37,12 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
 | CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
 | Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
-| Branches | **271** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T00:03Z |
-| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T00:04Z |
+| Branches | **272** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T01:02Z |
+| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T01:04Z |
+| PR #102 | `open`, **brouillon**, base `docs/all-hands-mon-agent-team-2026-12-13`, 2 commits (+113/−5) — la boucle documentaire B-007 a continué après le cycle 00-10 | API `/pulls/102` |
+| PR #103 `fix/security-rnic-tenant-revalidation-2026-12-14` | `open`, **brouillon**, base `main` `f623fbc`, 2 fichiers applicatifs (+20/−31) + 1 fichier de tests (7 tests) — correctif A-12 | API `/pulls/103` ; commit `a091ae5` |
+| Tests PR #103 (local) | 7 tests ciblés OK ; **4 des 7 échouent sur le code d'avant correctif** ; suite complète **540 tests OK (162 ignorés)** | `python -m unittest discover -s tests`, 2026-12-14T01:06Z |
+| Revue PR #103 | déléguée à l'agent 08 (sécurité) ; **verdict non encore rendu** | conversation `e846ef4b91f54f4ca421c9258b7315ef` |
 
 ## Installation effective (2026-12-13)
 
@@ -119,4 +123,4 @@ Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 2
 | A-09 | P0 | PR #100 — plafonnement du rôle Firebase au rôle d'appartenance | Auteur de #100 + 08 (revue faite) | **Revue 08 rendue : ACCEPTABLE, réserves non bloquantes.** Reste : brouillon, protection `main` non vérifiable, autorisation humaine requise |
 | A-10 | P1 | PR #101 — revalidation de session fail-closed en production | Auteur de #101 + 09 (revue faite) | **Revue 09 rendue : ACCEPTABLE, réserves R1–R4.** Reste : brouillon, protection `main` non vérifiable |
 | A-11 | P1 | Supprimer ou unifier `app/core/security.py:151 resolve_firebase_role()` (doublon non plafonné, non utilisé, docstring trompeuse) | 06 Backend + 08 | À lancer (réserve de revue #100) |
-| A-12 | P1 | `notaries_rnic_router._resolve_optional_tenant()` fait confiance au rôle du JWT **sans revalidation base** → accès RNIC gratuit résiduel jusqu'à expiration du jeton (TTL 60 min par défaut) | 06 Backend + 08 + 09 | À lancer (réserve de revue #100) ; correctif proposé : utiliser la dépendance `get_optional_tenant` |
+| A-12 | P1 | `notaries_rnic_router._resolve_optional_tenant()` fait confiance au rôle du JWT **sans revalidation base** → accès RNIC gratuit résiduel jusqu'à expiration du jeton (TTL 60 min par défaut) | 06 Backend + 08 + 09 | **Corrigé sur branche dédiée — PR #103 (brouillon)**, 7 tests de non-régression ; revue 08 déléguée ; non fusionné |

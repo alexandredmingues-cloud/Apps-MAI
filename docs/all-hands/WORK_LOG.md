@@ -431,3 +431,42 @@ Cette boucle contribue aussi à la dette de branches (B-004) : les 155 branches 
 - Testé : CI du commit relue dans les logs (533 + 4 tests backend OK ; 2 échecs Android = B-003).
 - Fusionné : **non**. Déployé : **non**.
 - Non vérifié : valeur des secrets Firebase (HTTP 403), protection réelle de `main` (B-002), comportement en production (B-001).
+
+## 2026-12-14T01:00–01:15Z — Cycle 00-11 : audit de reprise + correctif A-12 (PR #103)
+
+Agent : MON-AGENT 00. Aucune fusion, aucun push sur `main`, aucun déploiement, aucun secret lu, PR #4 non touchée, PR #86/#102 non modifiées.
+
+### 1. Audit réel (API GitHub, 01:02Z)
+| Élément | Valeur |
+|---|---|
+| `main` HEAD | `f623fbc492695126d31f04723c5c4bef33f515d2` (2026-12-12T23:55:37Z) — **inchangé** |
+| PR ouvertes | **47** (45 brouillons, 2 prêtes : #1 et #30) |
+| Nouvelle PR | **#102**, brouillon, base `docs/all-hands-mon-agent-team-2026-12-13`, 2 commits (+113/−5) — preuve que la boucle documentaire (B-007) a continué après le cycle 00-10 |
+| Branches | **272** (B-004) |
+| CI `f993d5a` (tip branche docs, runs `49184450509` / `49184450500`) | Backend, Frontend, Firestore, Android Release guard **verts** ; 2 checks Android **rouges** = B-003 |
+| Protection `main` | toujours non vérifiable (B-002), inchangé |
+| Déploiement `monty-saas-api` | toujours en échec (B-001), `main` n'ayant pas bougé |
+
+### 2. Tâche choisie : A-12 (P1 sécurité, bornée, réversible)
+Réserve des revues de #100/#101 : `_resolve_optional_tenant()` décodait le JWT et **faisait confiance au rôle du jeton** sans revalidation base. Une appartenance supprimée ou un rôle rétrogradé conservait le palier RNIC gratuit (et l'attribution de pass) jusqu'à expiration du jeton — TTL 60 min par défaut.
+
+Périmètre : `monty-saas/backend/app/api/v1/notaries_rnic_router.py` et `billing_router.py` uniquement. Aucune modification de `deps.py`, donc aucun conflit de fichier avec la PR #101.
+
+Correctif : les 5 routes (`/rnic/access-status`, `/rnic/search`, `/billing/rnic-pass`, `/billing/rnic-pass/verify`, `/billing/seller-pack/checkout`) utilisent `Depends(get_optional_tenant)`, qui revalide compte + appartenance via `PostgresAuthRepository` avant de retourner un `TenantContext`. Le helper dupliqué et l'import croisé `billing_router → notaries_rnic_router` qu'il imposait sont supprimés.
+
+### 3. Preuves d'exécution (local, 2026-12-14T01:06Z)
+- `python -m unittest tests.test_rnic_tenant_revalidation -v` → **7 tests OK**.
+- Preuve que les tests attrapent le défaut : code applicatif remis à `origin/main` (`git stash`), mêmes tests → **4 échecs** (`'DIRECTOR' != 'PUBLIC'`, `True is not false`, `'<uuid>' is not None`, helper encore présent), puis `git stash pop`.
+- `python -m unittest discover -s tests` → **Ran 540 tests, OK (skipped=162)** (533 existants + 7 nouveaux).
+- CI de la branche : déclenchée par le push, résultat non attendu au moment de la rédaction.
+
+### 4. Livrables
+- Branche `fix/security-rnic-tenant-revalidation-2026-12-14`, commit `a091ae5`, base `main` `f623fbc`.
+- **PR #103** ouverte en **brouillon** vers `main` : 2 fichiers applicatifs (+20/−31) + 1 fichier de tests.
+- Revue indépendante sécurité **déléguée à l'agent 08** (conversation `e846ef4b91f54f4ca421c9258b7315ef`) ; verdict attendu en commentaire de la PR.
+
+### 5. Statuts
+- Réalisé : audit, correctif, tests, branche, PR brouillon, délégation de revue.
+- Testé : oui, localement (7 tests ciblés + suite complète 540).
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : CI de la branche au moment de la rédaction, revue 08, protection de `main` (B-002), comportement en production (B-001).

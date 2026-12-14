@@ -57,8 +57,8 @@ Décision attendue : option 1 ou 2, en précisant quel projet Firebase (`gen-lan
 
 ## B-004 — P2 — Dette de backlog
 
-- Constaté le : 2026-12-12T23:50Z. Re-vérifié le 2026-12-14T00:04Z.
-- Preuve : 46 PR ouvertes (44 brouillons, 32 vers `main`), 271 branches dont 155 `docs/master-progress-*`.
+- Constaté le : 2026-12-12T23:50Z. Re-vérifié le 2026-12-14T01:02Z.
+- Preuve : **47 PR ouvertes** (45 brouillons, 2 prêtes), **272 branches** dont 155 `docs/master-progress-*`. Une PR supplémentaire (#102, brouillon, base branche docs) a été créée après le cycle 00-10 : la boucle B-007 n'est pas éteinte.
 - Impact : revue et audit coûteux, risque de fusions contradictoires.
 - Limite : la fermeture de PR ou la suppression de branches est une action non autorisée dans l'audit initial.
 
