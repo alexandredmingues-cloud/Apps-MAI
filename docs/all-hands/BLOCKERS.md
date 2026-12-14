@@ -4,8 +4,8 @@ Chaque blocage est daté, attribué et appuyé par une preuve. Aucun blocage n'e
 
 ## B-001 — P0 — Déploiement production de l'API en échec depuis 13 jours
 
-- Constaté le : 2026-12-12T23:50Z par MON-AGENT 00.
-- Preuve : 9 déploiements `monty-saas-api` en `failure` consécutifs (2026-11-30T19:34:47Z → 2026-12-12T23:47:59Z). Dernier succès : `341a4816e8`, 2026-11-27T09:54:20Z. Déploiements frontend verts sur les mêmes SHA.
+- Constaté le : 2026-12-12T23:50Z par MON-AGENT 00. Re-vérifié le 2026-12-14T00:04Z.
+- Preuve : 9 déploiements `monty-saas-api` en `failure` consécutifs (2026-11-30T19:34:47Z → 2026-12-12T23:47:59Z). Dernier succès : `341a4816e8`, 2026-11-27T09:54:20Z. Déploiements frontend verts sur les mêmes SHA. Le dernier déploiement `8504073404` est toujours `failure` (2026-12-12T23:49:14Z) ; aucun nouveau déploiement depuis, car `main` n'a pas bougé (`f623fbc492`).
 - Impact : le code servi par l'API de production n'est pas celui de `main` ; écart de 15 jours. Cause (build, migration Alembic, provisioning RLS, health check) non déterminée.
 - Cause certaine : inconnue. Hypothèses non vérifiées : échec `alembic upgrade head` sur la base de production, échec de `scripts/provision_rls_context_secret.py`, échec `pip install`/`apt-get apksigner`, ou health check `/api/v1/health`.
 - Accès manquant : logs Render (`https://dashboard.render.com/web/srv-dc2rbo6k1f9s738stfj0/deploys/dep-dcetqbnlk1mc73a3d3j0`). Aucun démon Docker local pour reproduire le build.
@@ -55,8 +55,8 @@ Décision attendue : option 1 ou 2, en précisant quel projet Firebase (`gen-lan
 
 ## B-004 — P2 — Dette de backlog
 
-- Constaté le : 2026-12-12T23:50Z.
-- Preuve : 38 PR ouvertes (36 brouillons, 34 inactives depuis plus de 2 jours), 257 branches dont 155 `docs/master-progress-*`.
+- Constaté le : 2026-12-12T23:50Z. Re-vérifié le 2026-12-14T00:04Z.
+- Preuve : 46 PR ouvertes (44 brouillons, 32 vers `main`), 271 branches dont 155 `docs/master-progress-*`.
 - Impact : revue et audit coûteux, risque de fusions contradictoires.
 - Limite : la fermeture de PR ou la suppression de branches est une action non autorisée dans l'audit initial.
 

@@ -58,7 +58,24 @@ Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) aucune revu
 Réserves techniques à traiter avant fusion : (a) `init_sentry` ne protège que l'import ; un DSN malformé lève `BadDsn` et empêche le démarrage → garde-fou fail-open recommandé (A-08) ; (b) variable `SENTRY_AGENT_HINTS` inerte dans le test (lue par aucun code) ; (c) le test force `DATABASE_URL=""` sans nécessité ; (d) le test ne vérifie que le code de sortie, pas l'activation réelle du client Sentry.
 Preuve : commentaire de revue sur la PR #96 et section cycle 00-4 de `WORK_LOG.md`.
 
+## Décisions du cycle 00-6 — 2026-12-14
+
+### D-2026-12-14-01 — Audit de reprise strictement en lecture seule, aucune fusion ni fermeture
+Décideur : MON-AGENT 00. Constat : `main` est resté à `f623fbc492` (2026-12-12T23:55:37Z) ; 46 PR ouvertes (44 brouillons, 32 vers `main`), 271 branches, 2 nouvelles PR de sécurité (#100, #101) depuis le cycle précédent. Aucune fusion, fermeture, suppression de branche ni modification de PR d'autres sessions pendant ce cycle. Preuve : seuls des GET et les deux commentaires de revue délégués ; aucun appel de fusion.
+
+### D-2026-12-14-02 — PR #100 et #101 : revues indépendantes rendues, ne pas fusionner en l'état
+Décideur : MON-AGENT 00, sur la base des revues indépendantes des agents 08 (sécurité, PR #100) et 09 (QA, PR #101), plus vérification CTO.
+Constat : les deux correctifs sont techniquement valides, CI applicative verte et tests reproductibles.
+- #100 (head `fc65db4a`) : escalade `staff=true` + `preferred_role=DIRECTOR` sur appartenance `AGENT` désormais plafonnée à `AGENT` (200, sans `billing:manage`/`agency:manage`) ; appartenance `BUYER`/`SELLER` → 403. CI backend : 538 tests OK (11 ignorés), dont les 2 tests d'intégration ajoutés exécutés.
+- #101 (head `806bdb1d`) : `_revalidate_session` refuse en production sans base. CI backend : 535 tests OK (11 ignorés), dont les 2 tests ajoutés.
+Décision : **ne pas fusionner**. Motifs : (1) les deux PR sont en brouillon ; (2) la protection de `main` reste non vérifiable (B-002) ; (3) une fusion dans `main` déclenche les déploiements Render de production (D-2026-12-12-02), donc autorisation humaine explicite requise.
+Les deux PR sont **indépendantes** (fichiers et tests disjoints) et doivent rester isolées ; aucune réécriture d'historique.
+
+### D-2026-12-14-03 — Réserves de revue transformées en tâches, non corrigées dans ce cycle
+Décideur : MON-AGENT 00. Les réserves non bloquantes des revues 08/09 sont enregistrées comme tâches A-11 (`resolve_firebase_role` dupliqué dans `app/core/security.py`) et A-12 (`notaries_rnic_router._resolve_optional_tenant` sans revalidation base). Elles ne sont pas corrigées dans ce cycle borné : le cycle 00-6 avait pour unique tâche l'audit et la revue indépendante. Elles devront être traitées sur branche dédiée avec revue 08/09. Preuve du constat A-12 : `is_rnic_free_for_role` accorde l'accès gratuit RNIC aux rôles pros, JWT TTL par défaut 60 min (`config.py`).
+
 ## Décisions non prises (en attente humaine)
+
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
 - vérification ou activation de la protection de `main` (B-002, issue #66) ;
 - correction ou suppression du secret `GOOGLE_SERVICES_JSON_BASE64` (B-003) ;

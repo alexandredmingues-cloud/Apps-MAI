@@ -1,7 +1,7 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-13T00:42Z — installation effective (options 2+3), audit initial, diagnostic B-003, vérification des push `6276006` et `fab2b92` (PR #97), **revue indépendante de la PR #96** (Sentry/Starlette).
-Dernier audit : 2026-12-13T00:42Z (revue de la PR #96 puis vérification du push `fab2b92`, lecture seule) — détail dans `WORK_LOG.md` (cycles 00-1 à 00-5) et `AUDIT_INITIAL_2026-12-12.md`.
+Dernière mise à jour : 2026-12-14T00:10Z — cycle 00-6 : audit lecture seule, **revues indépendantes des PR #100 (sécurité, agent 08) et #101 (QA, agent 09)**, vérification CTO locale et CI.
+Dernier audit : 2026-12-14T00:10Z — `main` inchangé (`f623fbc492`), 46 PR ouvertes, 271 branches, deux nouvelles PR de sécurité (#100, #101) — détail dans `WORK_LOG.md` (cycles 00-1 à 00-6).
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 
 ## État réel du produit (vérifié par API GitHub)
@@ -20,12 +20,19 @@ Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle 
 | CI branche `fix/ci-firebase-expected-project-2026-12-13` (commit `fab2b923fa`, PR #97) | Frontend, Firestore, Android Release et Backend verts ; Android rouge préexistant (B-003) ; Backend PG16 du workflow CRM en cours | Runs `49044337141`, `49044337077`, `49044323693` |
 | Reproduction locale du contrôle Firebase | exit 4 sur mismatch de `project_id`, exit 0 sur valeur correcte | `scripts/verify_firebase_config.py` + `google-services.json` synthétique, 2026-12-13T00:18Z |
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
-| Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` |
-| Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets |
-| PR ouvertes | 43 (41 brouillons, 29 vers `main`) | API `/pulls`, 2026-12-13T00:20Z |
+| Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` ; dernier déploiement `8504073404` toujours `failure` (2026-12-12T23:49:14Z) |
+| Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets, re-vérifié 2026-12-14T00:04Z |
+| PR ouvertes | **46** (44 brouillons, 32 vers `main`) | API `/pulls`, 2026-12-14T00:03Z |
 | PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
-| Branches | 262 (155 `docs/master-progress-*`) | API `/branches`, 2026-12-13T00:20Z |
-| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4` |
+| PR #98 (branche `fix/ci-android-firebase-secret-diagnostics`) | `open`, brouillon, 6 fichiers (+472/−7), non fusionnée — diagnostics CI Firebase | API `/pulls/98` |
+| PR #99 (branche `docs/master-progress-continuous-grok-2026-12-13`) | `open`, brouillon, 1 fichier (+48/−50) — registre `docs/MON_AGENT_MASTER_PROGRESS.md` | API `/pulls/99` ; runs `49163870118`, `49163870159` (Android rouge B-003) |
+| PR #100 (branche `fix/security-firebase-membership-role-cap-2026-12-13`) | `open`, brouillon, 3 fichiers (+57/−1) — plafonnement du rôle Firebase au rôle `agency_memberships` | API `/pulls/100` ; head `fc65db4a` |
+| PR #101 (branche `fix/security-session-revalidation-fail-closed-2026-12-13`) | `open`, brouillon, 2 fichiers (+41/−1) — revalidation de session fail-closed en production | API `/pulls/101` ; head `806bdb1d` |
+| CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
+| CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
+| Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
+| Branches | **271** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T00:03Z |
+| PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T00:04Z |
 
 ## Installation effective (2026-12-13)
 
@@ -83,8 +90,8 @@ Le connecteur GitHub intégré n'a pas livré les événements lors des tests. S
 | 05 | Estimation | Profil créé — à lancer sur tâche |
 | 06 | Backend / CRM | Profil créé — à lancer sur tâche |
 | 07 | Frontend / UX | Profil créé — à lancer sur tâche |
-| 08 | Cybersécurité | Profil créé ; revue #89 rendue (réserves) |
-| 09 | QA | Profil créé — à lancer sur tâche |
+| 08 | Cybersécurité | Profil créé ; revue #89 rendue (réserves) ; **revue indépendante #100 rendue le 2026-12-14 : ACCEPTABLE, réserves** |
+| 09 | QA | Profil créé ; **revue indépendante #101 rendue le 2026-12-14 : ACCEPTABLE, réserves R1–R4** |
 | 10 | DevOps | Profil créé — à lancer sur tâche |
 | 11 | IA | Profil créé — à lancer sur tâche |
 | 12 | Product Owner | Profil créé — à lancer sur tâche |
@@ -99,7 +106,11 @@ Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 2
 | A-02 | P0 | Vérifier/activer la protection de `main` | Humain | Bloqué : droits |
 | A-03 | P0 | Séparer fusion `main` et déploiement production | 10 DevOps | À lancer |
 | A-04 | P1 | Rétablir le job CI Android (aligner `FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) | Humain | Bloqué : secret (B-003) |
-| A-05 | P2 | Réduire la dette : 43 PR, 262 branches | 00 + 12 | À lancer |
+| A-05 | P2 | Réduire la dette : 46 PR, 271 branches | 00 + 12 | À lancer |
 | A-06 | P1 | Revue indépendante #89 / #90 / #91 | 08, 09 | #89 revue rendue : **réserves, ne pas fusionner** (régression Sentry) ; #90/#91 à faire |
 | A-07 | P1 | Corriger la régression Sentry de #89 (sentry-sdk 2.78.0 ou jinja2 ou try/except) + test de non-régression | Auteur de #89 | **Correctif proposé par PR #96** (`c0aa955990`), revue CTO rendue : réserves. Non fusionné |
 | A-08 | P1 | Garde-fou fail-open autour de `sentry_sdk.init` : un `SENTRY_DSN` malformé lève `BadDsn` et empêche le démarrage de l'API | Auteur de #96 | À lancer (recommandation de revue) |
+| A-09 | P0 | PR #100 — plafonnement du rôle Firebase au rôle d'appartenance | Auteur de #100 + 08 (revue faite) | **Revue 08 rendue : ACCEPTABLE, réserves non bloquantes.** Reste : brouillon, protection `main` non vérifiable, autorisation humaine requise |
+| A-10 | P1 | PR #101 — revalidation de session fail-closed en production | Auteur de #101 + 09 (revue faite) | **Revue 09 rendue : ACCEPTABLE, réserves R1–R4.** Reste : brouillon, protection `main` non vérifiable |
+| A-11 | P1 | Supprimer ou unifier `app/core/security.py:151 resolve_firebase_role()` (doublon non plafonné, non utilisé, docstring trompeuse) | 06 Backend + 08 | À lancer (réserve de revue #100) |
+| A-12 | P1 | `notaries_rnic_router._resolve_optional_tenant()` fait confiance au rôle du JWT **sans revalidation base** → accès RNIC gratuit résiduel jusqu'à expiration du jeton (TTL 60 min par défaut) | 06 Backend + 08 + 09 | À lancer (réserve de revue #100) ; correctif proposé : utiliser la dépendance `get_optional_tenant` |

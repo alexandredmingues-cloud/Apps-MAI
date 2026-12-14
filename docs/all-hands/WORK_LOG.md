@@ -202,3 +202,51 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 - Testé : `scripts/verify_firebase_config.py` exécuté localement (exit 4 puis exit 0).
 - Fusionné : non. Déployé : non.
 - Non vérifié : valeur réelle des secrets Firebase (HTTP 403), projet de référence, job Backend PostgreSQL 16 du workflow CRM encore en cours.
+
+## 2026-12-14T00:01–00:15Z — Cycle 00-6 : audit de reprise et revues indépendantes #100 / #101
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun déploiement, aucun secret lu, aucune modification des branches des PR #100/#101. Deux délégations maximum utilisées, sur des périmètres indépendants.
+
+### 1. Audit de reprise (lecture seule, API GitHub)
+- `main` : `f623fbc492695126d31f04723c5c4bef33f515d2` (2026-12-12T23:55:37Z) — **inchangé** depuis le cycle 00-5. `pushed_at` du dépôt : 2026-12-13T22:07:51Z (pushs de branches uniquement).
+- PR ouvertes : **46** (44 brouillons, 32 vers `main`) — contre 43 au cycle précédent. Nouvelles : #98 (diagnostics CI Firebase), #99 (registre de pilotage), #100 et #101 (sécurité).
+- Branches : **271**. Workflows : 1 168 runs cumulés. Derniers runs : #99 (`49163870118`, `49163870159`, 2026-12-13T21:06Z) en échec par les seuls jobs Android.
+- Protection de `main` : toujours **HTTP 403** + `/rulesets` = `[]` (B-002 non résolue).
+- PR #4 (Flutter) : `open`, `draft`, tête `aed6a5501b`, `updated_at` 2026-11-29 — **intacte**.
+- Déploiements : `monty-site` et `monty-saas-web` verts sur `09770f58` ; `monty-saas-api` `failure` (`8504073404`, 2026-12-12T23:49:14Z) — B-001 toujours ouverte, aucun nouveau déploiement car `main` n'a pas bougé.
+- Consigne propriétaire relevée sur les PR #99/#100/#101 (2026-12-13T10:17Z) : reprendre le chantier sécurité, priorité site web, ne pas fusionner si un contrôle pertinent échoue.
+
+### 2. Tâche unique du cycle : revue indépendante des deux correctifs de sécurité
+| PR | Objet | Head | Fichiers |
+|---|---|---|---|
+| #100 | Plafonner le rôle Firebase au rôle `agency_memberships` | `fc65db4ad0015d7aee7544de13776398c5d42942` | 3 (+57/−1) |
+| #101 | Revalidation de session fail-closed en production | `806bdb1dfc7f5c367c4a006ce1b9ee6355dc0cfb` | 2 (+41/−1) |
+
+Les deux PR touchent des fichiers et des tests disjoints → conservées **isolées**, aucune réécriture d'historique.
+
+### 3. Délégations (2/2, périmètres indépendants)
+- **08 Cybersécurité** → PR #100, conversation `7bb9d71662e04376ac493dff4a01a420`, branche `fix/security-firebase-membership-role-cap-2026-12-13`. Rapport publié sur la PR #100 le 2026-12-14T00:07:48Z. Verdict : **ACCEPTABLE, réserves non bloquantes**.
+- **09 QA** → PR #101, conversation `5e435a6d28e244da874083db63c5ad92`, branche `fix/security-session-revalidation-fail-closed-2026-12-13`. Rapport publié sur la PR #101 le 2026-12-14T00:06:06Z. Verdict : **ACCEPTABLE, réserves R1–R4**.
+
+### 4. Vérification CTO indépendante (reproduite, pas seulement lue)
+- Environnement neuf `/tmp/venv-cycle` construit depuis `monty-saas/backend/requirements.txt` (`fastapi 0.115.6`, `starlette 0.41.3`, `sentry-sdk 2.19.2`).
+- Worktrees séparés sur les deux têtes de PR (`git fetch` des branches, aucun push).
+- **PR #100** : `pytest tests/test_firebase_exchange_role_escalation.py` → **30 passed** ; suite complète `pytest tests/` → **374 passed, 164 skipped**.
+- **PR #101** : `pytest tests/test_session_revalidation_fail_closed.py` → **2 passed** ; suite complète → **373 passed, 162 skipped**.
+- CI de tête relue dans les logs de job :
+  - #100, job `151024929145` : `Ran 538 tests … OK (skipped=11)` ; les deux tests d'intégration ajoutés s'exécutent (`… test_staff_claim_cannot_exceed_persisted_membership_role … status_code: 200`, `… test_staff_claim_without_professional_membership_is_refused … status_code: 403`).
+  - #101, job `151026827885` : `Ran 535 tests … OK (skipped=11)` ; les deux tests ajoutés passent.
+- Sondes complémentaires sur `_cap_firebase_role_to_membership` : `SUPER_ADMIN` n'est jamais produit par `_resolve_firebase_role` (retour `BUYER`) ; rôle d'appartenance vide/invalide → `PermissionError` (fail-closed) ; claim pro + appartenance `SELLER` → 403.
+- Seuls échecs CI : 2 checks Android (`Android Kotlin Unit Tests & Firebase Config Check`, `Emulator install…`) = **B-003 préexistant**, identiques sur `main`, sans lien avec les diffs.
+
+### 5. Réserves retenues (non bloquantes, transformées en tâches)
+- **A-11** : `app/core/security.py:151 resolve_firebase_role()` est un doublon non utilisé, divergent (staff + `SUPER_ADMIN` → `AGENT` au lieu de `BUYER`) et **sans plafonnement d'appartenance** ; sa docstring le présente à tort comme la référence. À supprimer ou unifier.
+- **A-12** : `notaries_rnic_router._resolve_optional_tenant()` décode le JWT et fait confiance au rôle **sans revalidation base** ; `/rnic/status` et `/rnic/search` en déduisent `has_full_access`. Un jeton pro émis avant une rétrogradation garde l'accès RNIC gratuit jusqu'à expiration (TTL par défaut 60 min). Le correctif #100 ferme l'**émission** du jeton surélevé, mais cette route reste un point de confiance résiduel. Correctif proposé : utiliser la dépendance `get_optional_tenant`.
+- Réserves QA #101 : R1 code 401 au lieu de 503 si base absente (inatteignable car `get_db_session_factory` renvoie 503 d'abord) ; R2 pas de test permanent du mapping `ENVIRONMENT=production → is_production` ni du code HTTP ; R3 `is_production` sans `strip()` ; R4 `get_optional_tenant` renvoie `None` au lieu de refuser.
+- Style : 3 lignes vides avant `_cap_firebase_role_to_membership` (PEP8 E303), sans impact (pas de linter Python en CI).
+
+### 6. Statuts
+- Réalisé : audit complet, 2 revues indépendantes déléguées, vérification CTO locale et CI, mise à jour de `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`, `WORK_LOG.md`, rapport d'issue #87.
+- Testé : 30 + 2 tests ciblés locaux, 374 et 373 tests locaux sur suite complète, 538 et 535 tests en CI sur les têtes de PR.
+- Fusionné : **non**. Déployé : **non**.
+- Non vérifié : tests PostgreSQL locaux (base absente ; la CI PG16 en tient lieu), comportement en production, E2E navigateur, protection réelle de `main`, valeur des secrets Firebase.
