@@ -7,8 +7,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 import httpx
 from pydantic import BaseModel, Field
 
-from app.api.v1.deps import get_db_session_factory, get_settings, require_permission
-from app.api.v1.notaries_rnic_router import _resolve_optional_tenant, _rnic_access
+from app.api.v1.deps import (
+    get_db_session_factory,
+    get_optional_tenant,
+    get_settings,
+    require_permission,
+)
+from app.api.v1.notaries_rnic_router import _rnic_access
 from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
 from app.core.security import InputSanitizer, verify_stripe_webhook_signature
@@ -127,7 +132,7 @@ class RnicPassCheckoutRequest(BaseModel):
 @billing_router.post("/rnic-pass")
 async def create_rnic_particulier_checkout(
     body: RnicPassCheckoutRequest,
-    authorization: str | None = Header(default=None),
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """
@@ -135,7 +140,6 @@ async def create_rnic_particulier_checkout(
     à la Base Nationale des Copropriétés (RNIC ANAH) pendant 30 jours.
     Gratuit pour les agences et vendeurs (vérifié côté serveur).
     """
-    ctx = _resolve_optional_tenant(authorization, settings)
     clean_email = InputSanitizer.sanitize_text(body.buyer_email, 160).lower()
     if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Adresse e-mail valide obligatoire.")
@@ -199,11 +203,10 @@ async def create_rnic_particulier_checkout(
 async def verify_rnic_pass_status(
     pass_token: str = Query(default="", max_length=128),
     session_id: str = Query(default="", max_length=160),
-    authorization: str | None = Header(default=None),
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict:
-    ctx = _resolve_optional_tenant(authorization, settings)
     uid = ctx.user_id if ctx else None
     active = (
         await PostgresNotariesRnicRepository(sf).has_active_rnic_pass(pass_token=pass_token, user_id=uid)
@@ -261,14 +264,13 @@ class SellerPackCheckoutRequest(BaseModel):
 @billing_router.post("/seller-pack/checkout")
 async def create_seller_pack_checkout(
     body: SellerPackCheckoutRequest,
-    authorization: str | None = Header(default=None),
+    ctx: TenantContext | None = Depends(get_optional_tenant),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict:
     """
     Crée une session Stripe Checkout serveur pour le Pack Vendeur (aucune confirmation client directe autorisée).
     """
-    ctx = _resolve_optional_tenant(authorization, settings)
     clean_email = InputSanitizer.sanitize_text(body.buyer_email, 160).lower()
     if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Adresse e-mail valide obligatoire.")
