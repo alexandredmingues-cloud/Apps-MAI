@@ -148,44 +148,6 @@ def decode_access_token(
     return payload
 
 
-def resolve_firebase_role(claims: dict, preferred_role: object):
-    """Résout le rôle SaaS accordé après vérification d'un jeton Firebase (fail-closed).
-
-    - sans claim serveur ``staff``/``advisor`` : au mieux BUYER/SELLER, jamais un rôle pro ;
-    - claim ``advisor`` : plafonné à AGENT ;
-    - claim ``staff`` : jusqu'à DIRECTOR, jamais SUPER_ADMIN.
-
-    Cette fonction est la brique de référence ; l'endpoint ``/auth/firebase-exchange``
-    doit l'utiliser à la place de sa logique inline (voir rapport SECURITY).
-    """
-    from app.core.rbac import MontyRole
-
-    safe_claims = claims if isinstance(claims, dict) else {}
-    pref = preferred_role if isinstance(preferred_role, MontyRole) else MontyRole.BUYER
-    is_staff = safe_claims.get("staff") is True
-    is_advisor = safe_claims.get("advisor") is True
-
-    client_role = pref if pref in (MontyRole.BUYER, MontyRole.SELLER) else MontyRole.BUYER
-
-    if not (is_staff or is_advisor):
-        return client_role
-    if is_staff:
-        if pref in (
-            MontyRole.DIRECTOR,
-            MontyRole.ADMIN,
-            MontyRole.AGENT,
-            MontyRole.ASSISTANT,
-            MontyRole.BUYER,
-            MontyRole.SELLER,
-        ):
-            return pref
-        return MontyRole.AGENT
-    # advisor : jamais au-delà d'AGENT, quel que soit le rôle demandé.
-    if pref in (MontyRole.BUYER, MontyRole.SELLER):
-        return pref
-    return MontyRole.AGENT
-
-
 class InputSanitizer:
     VALID_ID_REGEX = re.compile(r"^[a-zA-Z0-9_\-]{1,128}$")
     CONTROL_CHARS_REGEX = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\uFEFF]")

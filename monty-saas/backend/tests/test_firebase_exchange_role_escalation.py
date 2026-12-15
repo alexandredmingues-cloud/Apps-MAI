@@ -242,5 +242,22 @@ class FirebaseExchangeEndpointTests(unittest.TestCase):
         self.assertNotIn(Permission.PLATFORM_ADMIN.value, response.text)
 
 
+class SingleRoleResolverTests(unittest.TestCase):
+    """Un seul résolveur de rôle Firebase doit subsister (réserve A-11 de la revue #100)."""
+
+    def test_core_security_no_longer_exposes_a_second_resolver(self) -> None:
+        from app.core import security
+
+        self.assertFalse(hasattr(security, "resolve_firebase_role"))
+
+    def test_production_resolver_never_grants_a_pro_role_to_super_admin_claim(self) -> None:
+        # L'ancien doublon accordait AGENT à un claim `staff` demandant SUPER_ADMIN.
+        self.assertEqual(_resolve_firebase_role({"staff": True}, MontyRole.SUPER_ADMIN), MontyRole.BUYER)
+
+    def test_non_dict_claims_are_fail_closed(self) -> None:
+        self.assertEqual(_resolve_firebase_role(None, MontyRole.SUPER_ADMIN), MontyRole.BUYER)  # type: ignore[arg-type]
+        self.assertEqual(_resolve_firebase_role("nope", MontyRole.DIRECTOR), MontyRole.BUYER)  # type: ignore[arg-type]
+
+
 if __name__ == "__main__":
     unittest.main()

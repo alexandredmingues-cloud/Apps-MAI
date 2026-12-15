@@ -31,7 +31,6 @@ from app.core.security import (  # noqa: E402
     InputSanitizer,
     create_access_token,
     decode_access_token,
-    resolve_firebase_role,
     verify_stripe_webhook_signature,
 )
 from app.domain.auth_and_billing import AuthService, BillingService  # noqa: E402
@@ -191,36 +190,6 @@ class BillingAuthorizationTests(unittest.TestCase):
         billing.get_agency_billing(
             TenantContext(user_id="root", agency_id="agency-france-reseau", role=MontyRole.SUPER_ADMIN)
         )
-
-
-class FirebaseExchangeRoleTests(unittest.TestCase):
-    def test_unverified_token_cannot_obtain_professional_role(self) -> None:
-        for preferred in (
-            MontyRole.DIRECTOR,
-            MontyRole.ADMIN,
-            MontyRole.AGENT,
-            MontyRole.ASSISTANT,
-        ):
-            self.assertEqual(resolve_firebase_role({}, preferred), MontyRole.BUYER)
-        self.assertEqual(resolve_firebase_role({"advisor": False}, MontyRole.DIRECTOR), MontyRole.BUYER)
-        # Un client qui demande BUYER/SELLER conserve son rôle client.
-        self.assertEqual(resolve_firebase_role({}, MontyRole.SELLER), MontyRole.SELLER)
-
-    def test_advisor_claim_is_capped_at_agent(self) -> None:
-        self.assertEqual(resolve_firebase_role({"advisor": True}, MontyRole.DIRECTOR), MontyRole.AGENT)
-        self.assertEqual(resolve_firebase_role({"advisor": True}, MontyRole.ADMIN), MontyRole.AGENT)
-        self.assertEqual(resolve_firebase_role({"advisor": True}, MontyRole.AGENT), MontyRole.AGENT)
-        self.assertEqual(resolve_firebase_role({"advisor": True}, MontyRole.SELLER), MontyRole.SELLER)
-        self.assertEqual(resolve_firebase_role({"advisor": True}, MontyRole.BUYER), MontyRole.BUYER)
-
-    def test_staff_claim_never_yields_super_admin(self) -> None:
-        self.assertEqual(resolve_firebase_role({"staff": True}, MontyRole.DIRECTOR), MontyRole.DIRECTOR)
-        self.assertEqual(resolve_firebase_role({"staff": True}, MontyRole.SUPER_ADMIN), MontyRole.AGENT)
-        self.assertEqual(resolve_firebase_role({"staff": True}, MontyRole.SELLER), MontyRole.SELLER)
-
-    def test_non_dict_claims_are_fail_closed(self) -> None:
-        self.assertEqual(resolve_firebase_role(None, MontyRole.DIRECTOR), MontyRole.BUYER)  # type: ignore[arg-type]
-        self.assertEqual(resolve_firebase_role("nope", MontyRole.SUPER_ADMIN), MontyRole.BUYER)  # type: ignore[arg-type]
 
 
 class TenantIsolationTests(unittest.TestCase):
