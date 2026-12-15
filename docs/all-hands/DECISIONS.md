@@ -120,6 +120,15 @@ Périmètre : `app/core/security.py`, `tests/test_security_hardening.py`, `tests
 Preuves : suite complète locale 371 → 370 tests verts (371 − 4 + 3), 162 ignorés ; test de non-régression inversé (fichier remis à `origin/main` → échec).
 Décision : **ne pas fusionner**. Motifs identiques à D-2026-12-14-06 : brouillon, revue indépendante 08 demandée et non rendue, protection de `main` non vérifiable (B-002), fusion vers `main` = déploiements de production donc autorisation humaine (D-2026-12-12-02).
 
+## Décisions du cycle 00-14 — 2026-12-15
+
+### D-2026-12-15-02 — Push `f843f3e` (PR #98) : aucun correctif, aucun commit de code, documentation mise à jour une fois
+Décideur : MON-AGENT 00, sur événement `push` du commit `f843f3e4` sur `fix/ci-android-firebase-secret-diagnostics` (PR #98, brouillon).
+Constat : push sur branche dédiée, `forced: false`, 2 fichiers (+66/−0) — une section documentaire (`docs/FIREBASE_SETUP.md`) et 2 tests d'invariant (`scripts/tests/test_firebase_config_scripts.py`). Tests locaux **18 OK** ; mutation de retour à `base64 -d` dans les deux workflows → **2 échecs**, donc les tests protègent réellement l'invariant. CI du commit : Backend (2 jobs), Frontend (2 jobs), Firestore, Firebase config scripts (`Ran 18 tests … OK`), Release guard, Vercel **verts** ; 2 checks Android rouges = B-003, identiques sur `main`.
+Décision : **aucune modification de code ni de workflow, aucune fusion**. Motifs : diff sans code produit ; les 2 rouges sont B-003 (préexistant) ; PR en brouillon sans revue ; protection de `main` non vérifiable (B-002) ; une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02).
+Exception assumée à D-2026-12-14-05, documentée **une seule fois** : le message `[FAIL] … (valeur masquée, 45 caractères)` prouve que `FIREBASE_EXPECTED_PROJECT_ID` ne contient pas un identifiant de projet GCP (≤ 30 caractères, et une copie correcte entre guillemets produirait `[WARN]`). C'est un fait matériel qui change la façon de traiter B-003 : l'option 1 suppose d'abord d'identifier le contenu réel du secret. `STATUS.md`, `WORK_LOG.md` et `BLOCKERS.md` sont mis à jour dans ce seul commit.
+Réserve documentaire : le message de commit annonce « 2 tests échouent » en rétablissant « l'ancienne ligne » ; la mutation ne produit 2 échecs que si elle est appliquée aux **deux** workflows. Exact, mais à lire ainsi ; historique non réécrit.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

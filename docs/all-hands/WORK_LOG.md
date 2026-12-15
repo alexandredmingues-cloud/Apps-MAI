@@ -572,3 +572,59 @@ Environnement : `ENVIRONMENT=development ENABLE_DEV_AUTH=true JWT_SECRET=…`, `
 - La boucle B-007 n'est **pas** corrigée : sa correction est une configuration d'automatisation (décision humaine).
 - Ce cycle produit un fait matériel (code + PR) : un seul commit documentaire est poussé, conformément à D-2026-12-14-05 et D-2026-12-14-07.
 
+## 2026-12-15T00:11–00:20Z — Cycle 00-14 : vérification du push `f843f3e` (tests d'invariant Firebase, PR #98)
+
+Agent : MON-AGENT 00, déclenché par l'événement `push` `3de99db2 → f843f3e4` sur `fix/ci-android-firebase-secret-diagnostics`. Aucun push sur `main`, aucun force-push, aucune fusion, aucun secret lu, PR #4 non touchée, aucune PR existante modifiée.
+
+### 1. Le push
+| Élément | Valeur |
+|---|---|
+| Commit | `f843f3e410336b043437d18d320e436548e365f6` — « test(ci): verrouiller l'injection Firebase et tracer l'incident B-003 » |
+| Auteur / committer | `openhands <openhands@all-hands.dev>`, co-signé `openhands` ; poussé par `alexandredmingues-cloud` |
+| Branche | `fix/ci-android-firebase-secret-diagnostics` (**pas** `main`), `forced: false`, base `3de99db2` |
+| Fichiers | `docs/FIREBASE_SETUP.md` (+34), `scripts/tests/test_firebase_config_scripts.py` (+32) — 2 fichiers, +66/−0 |
+| PR | #98, `open`, **brouillon**, base `main`, head `f843f3e4`, 6 fichiers (+538/−7), **aucune revue rendue** |
+
+Le diff n'ajoute aucune ligne exécutée en production : une section documentaire et deux tests d'invariant qui lisent les workflows.
+
+### 2. Tests locaux (2026-12-15T00:14Z)
+- `python3 -m unittest scripts.tests.test_firebase_config_scripts` → **18 tests OK** (16 existants + 2 nouveaux).
+- Efficacité des nouveaux tests vérifiée par mutation : rétablir `printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json` dans `monty-ci.yml` **et** `android-instrumented.yml` → **2 échecs** (`test_no_workflow_pipes_the_secret_into_raw_base64`, `test_each_workflow_reading_the_secret_uses_the_inject_script`) ; dans `monty-ci.yml` seul → **1 échec** seulement, car le second test trouve encore `scripts/inject_google_services.py` dans les deux autres étapes du même workflow. Le message de commit (« 2 tests ») est donc exact pour la mutation complète, et la formulation est à lire ainsi.
+- Fichiers restaurés après mutation (`git status` propre).
+
+### 3. CI du commit `f843f3e4` (vérifiée, terminée)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Backend FastAPI & PostgreSQL Tests | vert | check-run `f843f3e4` |
+| Backend tests with PostgreSQL 16 | vert | check-run `f843f3e4` |
+| Frontend Next.js Typecheck & Build / Frontend lint, typecheck and production build | verts | check-runs `f843f3e4` |
+| Firestore Security Rules | vert | check-run `f843f3e4` |
+| **Firebase config scripts (unit tests)** | **vert — `Ran 18 tests in 0.196s`, `OK`**, les 2 nouveaux tests nommés | job `152140535498` |
+| Android Release — Firebase stub & signing guard | vert | check-run `f843f3e4` |
+| Vercel Preview Comments / Supabase Preview | vert / sauté | check-runs `f843f3e4` |
+| Android Kotlin Unit Tests & Firebase Config Check | **rouge = B-003** — étape 8 `[FAIL] project_id='gen-lang-client-0330245181' … (valeur masquée, 45 caractères)`, exit 4 | Monty CI #885, job `152140535662` |
+| Emulator install, launch, auth & backend calls | **rouge = B-003** — étape 9, message et code identiques | Android #143, job `152140535545` |
+
+Aucun échec lié au diff. Le script d'injection introduit par `3de99db2` fonctionne : le log montre `[OK] app/google-services.json écrit … (project_id=gen-lang-client-0330245181)` **puis** `[FAIL]` du contrôle d'identité, avec le `[HINT]` attendu. Le diagnostic est donc désormais lisible ; la cause reste la paire de secrets.
+
+### 4. Fait nouveau sur B-003 : le secret attendu n'est pas un `project_id`
+Le message publie la longueur du secret attendu : **45 caractères**. Un identifiant de projet GCP est limité à 30 caractères (`[a-z0-9-]`), et `_normalize_project_id()` retire guillemets, espaces et casse avant comparaison — une copie correcte entourée de guillemets produirait `[WARN]`, pas `[FAIL]`. **Le secret `FIREBASE_EXPECTED_PROJECT_ID` ne contient donc pas un identifiant de projet exploitable**, ce que ne disait aucune documentation existante. Conséquence pratique : l'option 1 de B-003 (« aligner la valeur ») suppose d'abord d'identifier ce que le secret contient réellement, action humaine (l'agent reçoit HTTP 403 sur `/actions/secrets`).
+
+### 5. Chronologie de `docs/FIREBASE_SETUP.md` revérifiée (API Actions)
+| Affirmation du document | Vérification |
+|---|---|
+| Run `22` vert le 2026-12-01T07:29Z, étape d'injection ignorée | Android #22 `success`, `2026-12-01T07:29:37Z`, étape 9 `skipped`, étape 10 « Build, install, launch… » `success` |
+| Run `23` premier échec le 2026-12-01T11:29Z | Android #23 `failure`, `2026-12-01T11:29:21Z` |
+| Runs `105`, `106`, `107`, `112` en échec sur `main` | Les 4 runs existent, `failure`, `head_branch=main` (2026-12-12T23:41–23:55Z) |
+| Run `141`, job `152137670001`, étape 9, commit `cfad5ad` | Exact : Android #141, `cfad5ad7`, job = « Emulator install, launch, auth & backend calls », étape 9 en échec |
+| Run `883`, job `152137670424`, étape 8, même commit | Exact : Monty CI #883, `cfad5ad7`, job = « Android Kotlin Unit Tests & Firebase Config Check », étape 8 en échec |
+
+La documentation ajoutée par ce push est donc factuellement exacte. Elle clôt aussi la ligne `STATUS.md` « CI PR #105 non vérifiée ».
+
+### 6. Décision
+**Aucune correction de code, aucun changement de workflow, aucune fusion.** Motifs : le diff ne contient aucun code produit ; les deux nouveaux tests passent et échouent là où il faut ; les 2 checks rouges sont B-003, préexistant sur `main` et sur toutes les branches ; PR #98 est un brouillon sans revue, la protection de `main` reste non vérifiable (B-002) et une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02).
+
+### 7. Statuts
+- Défini : vérifier le push et sa CI. Réalisé : vérification, mutation, revérification de la chronologie, mise à jour documentaire unique.
+- Testé : oui (18 tests locaux + job CI `152140535498`). Fusionné : **non**. Déployé : **non**. Vérifié : contenu du diff, CI du commit, exactitude des chiffres publiés.
+- Non vérifié : contenu réel des secrets Firebase (HTTP 403), protection de `main` (B-002), comportement en production (B-001), revue indépendante de #98 (aucune).
