@@ -193,6 +193,25 @@ class VerifyConfigTests(unittest.TestCase):
         self.assertEqual(code, 4)
         self.assertNotIn(secret, out + err)
 
+    def test_oversized_expected_project_is_flagged_as_impossible(self) -> None:
+        # 45 characters observed on the real secret (run 49426619674); a GCP
+        # project id cannot exceed 30.
+        secret = "monty-immo-production-project-eu-west-something-1"
+        self.assertGreater(len(secret), 30)
+
+        code, out, err = self.run_verify("--expected-project", secret)
+
+        self.assertEqual(code, 4)
+        self.assertIn("30 au maximum", err)
+        self.assertIn("ne peut pas être un identifiant de projet GCP", err)
+        self.assertNotIn(secret, out + err)
+
+    def test_plausible_expected_project_gets_no_format_hint(self) -> None:
+        code, _, err = self.run_verify("--expected-project", "monty-production")
+
+        self.assertEqual(code, 4)
+        self.assertNotIn("ne peut pas être un identifiant de projet GCP", err)
+
     def test_github_annotation_is_emitted_on_mismatch(self) -> None:
         code, out, err = self.run_verify(
             "--expected-project", "monty-production", env={"GITHUB_ACTIONS": "true"}

@@ -123,6 +123,15 @@ Chronologie vérifiée par l'API GitHub Actions :
 | Runs `105`, `106`, `107`, `112` | échec identique sur `main` : le défaut n'est pas lié à une branche |
 | Run `141`, job `152137670001`, étape 9 | commit `cfad5ad` (PR #105) : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis exit 4 |
 | Run `883`, job `152137670424`, étape 8 | même commit, même message dans `Android Kotlin Unit Tests & Firebase Config Check` ; les 4 autres jobs du workflow sont verts |
+| Run `49426619674`, job `152140535545`, étape 9 | commit `f843f3e` (PR #98, 2026-12-15T00:11Z) : même message, exit 4 ; étape « Build, install, launch and run instrumented tests » sautée ; les 9 autres checks du commit sont verts, dont `Firebase config scripts (unit tests)` |
+
+Taille du secret attendu : `FIREBASE_EXPECTED_PROJECT_ID` compte **45 caractères** (mesure
+affichée par le script, valeur jamais imprimée). Un identifiant de projet GCP en compte
+**30 au maximum** : ce n'est donc pas un autre projet Firebase, c'est une valeur invalide.
+La seule correction possible est de remplacer le secret ; aligner
+`GOOGLE_SERVICES_JSON_BASE64` sur une valeur impossible n'aurait aucun sens. Le script
+émet désormais cette conclusion en clair (test
+`test_oversized_expected_project_is_flagged_as_impossible`).
 
 Conséquences à connaître :
 

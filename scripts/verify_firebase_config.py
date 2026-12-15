@@ -20,9 +20,13 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 DEFAULT_PACKAGE = "com.aistudio.montyimmo.kxmpzq"
+
+# GCP project ids: 6-30 chars, lower-case letters/digits/hyphens, letter first.
+_GCP_PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
 
 def _normalize_sha1(value: str) -> str:
@@ -40,6 +44,24 @@ def _normalize_project_id(value: str) -> str:
     while len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
     return text.casefold()
+
+
+def _project_id_format_problem(value: str) -> str | None:
+    """Explain why `value` cannot be a GCP project id, or return None if plausible.
+
+    Only metadata is described (length, shape); the value itself is never echoed.
+    """
+    if len(value) > 30:
+        return (
+            f"{len(value)} caractères, alors qu'un identifiant de projet GCP en compte "
+            "30 au maximum"
+        )
+    if not _GCP_PROJECT_ID.match(value):
+        return (
+            "forme hors du format GCP (minuscules, chiffres et tirets, "
+            "commençant par une lettre, 6 à 30 caractères)"
+        )
+    return None
 
 
 def _annotate(message: str) -> None:
@@ -103,6 +125,14 @@ def main() -> int:
                 "injecté, soit remplacer GOOGLE_SERVICES_JSON_BASE64 par le "
                 "google-services.json du projet attendu. Décision humaine requise."
             )
+            problem = _project_id_format_problem(expected_project)
+            if problem:
+                hints.append(
+                    "La valeur de FIREBASE_EXPECTED_PROJECT_ID ne peut pas être un "
+                    f"identifiant de projet GCP : {problem}. Le secret est donc erroné, "
+                    "pas seulement différent : la seule correction possible est de le "
+                    "remplacer dans Settings → Secrets and variables → Actions."
+                )
 
     clients = data.get("client") or []
     if not isinstance(clients, list) or not clients:
