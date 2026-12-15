@@ -287,7 +287,7 @@ def evaluate_property_access(
     elif search_mode == SearchPerimeterMode.TRAVEL_TIME:
         badge = f"~{est_min} min en {label} ({km_disp})"
     else:
-        badge = f"{km_disp} • {est_min} min"
+        badge = f"{km_disp} • ~{est_min} min"
 
     return CommuteEstimate(
         distance_km=rounded_km,
