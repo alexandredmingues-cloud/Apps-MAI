@@ -112,6 +112,40 @@ humain, dans **Settings → Secrets and variables → Actions** : aligner
 `FIREBASE_EXPECTED_PROJECT_ID` sur le `project_id` du fichier injecté, ou remplacer
 `GOOGLE_SERVICES_JSON_BASE64` par le `google-services.json` du projet attendu.
 
+### Incident B-003 — CI rouge du 2026-12-01 au 2026-12-15
+
+Chronologie vérifiée par l'API GitHub Actions :
+
+| Moment | Preuve |
+| --- | --- |
+| Run `22` (2026-12-01T07:29Z) | vert : secrets vides, étape d'injection ignorée par `if: env.GOOGLE_SERVICES_JSON_BASE64 != ''` |
+| Run `23` (2026-12-01T11:29Z) | premier échec, dès que le secret est renseigné |
+| Runs `105`, `106`, `107`, `112` | échec identique sur `main` : le défaut n'est pas lié à une branche |
+| Run `141`, job `152137670001`, étape 9 | commit `cfad5ad` (PR #105) : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis exit 4 |
+| Run `883`, job `152137670424`, étape 8 | même commit, même message dans `Android Kotlin Unit Tests & Firebase Config Check` ; les 4 autres jobs du workflow sont verts |
+
+Conséquences à connaître :
+
+- les deux checks rouges de la PR #105 viennent de cette seule cause, sans lien avec son
+  contenu (une suppression de code mort Python) ;
+- l'étape « Build, install, launch and run instrumented tests » est **sautée** : aucune
+  couverture instrumentée n'est exécutée depuis le 2026-12-01 ;
+- la même panne touche les branches de documentation, qui ne modifient aucun code.
+
+Reproduction locale sans secret (fixture synthétique au `project_id` observé) :
+
+```bash
+FIREBASE_EXPECTED_PROJECT_ID=monty-immo-prod \
+  python3 scripts/verify_firebase_config.py --file /tmp/gs_incident.json
+# [FAIL] project_id='gen-lang-client-0330245181' ne correspond pas au secret …
+# [HINT] Les deux secrets décrivent des projets Firebase différents : …
+# exit 4
+```
+
+Le contrôle est correct : ne pas le supprimer, ne pas retirer `FIREBASE_EXPECTED_PROJECT_ID`
+ni le rendre optionnel. Seule la paire de secrets est à corriger, et cette correction exige
+un accès administrateur au dépôt.
+
 `app/build.gradle.kts` applique aussi le garde Gradle :
 
 - toute tâche contenant `Release` **échoue** si `app/google-services.json` est absent ;

@@ -16,6 +16,7 @@ import tempfile
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+REPO_ROOT = SCRIPTS.parent
 PACKAGE = "com.aistudio.montyimmo.kxmpzq"
 
 
@@ -227,6 +228,37 @@ class VerifyConfigTests(unittest.TestCase):
 
         self.assertEqual(code, 4)
         self.assertIn("client_type=3", err)
+
+
+class WorkflowWiringTests(unittest.TestCase):
+    """The secret must reach google-services.json through the validated script only.
+
+    A raw `base64 -d` pipe writes a truncated file on malformed input and fails with
+    an opaque exit code, which is what made the 2026-12-01 CI outage hard to read.
+    """
+
+    WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+
+    def workflow_texts(self) -> dict[str, str]:
+        files = sorted(self.WORKFLOWS.glob("*.yml")) + sorted(self.WORKFLOWS.glob("*.yaml"))
+        self.assertTrue(files, "aucun workflow trouvé")
+        return {path.name: path.read_text(encoding="utf-8") for path in files}
+
+    def test_no_workflow_pipes_the_secret_into_raw_base64(self) -> None:
+        for name, text in self.workflow_texts().items():
+            for line in text.splitlines():
+                if "GOOGLE_SERVICES_JSON_BASE64" in line and "base64 -d" in line:
+                    self.fail(f"{name} décode le secret avec `base64 -d` : {line.strip()}")
+
+    def test_each_workflow_reading_the_secret_uses_the_inject_script(self) -> None:
+        for name, text in self.workflow_texts().items():
+            if "GOOGLE_SERVICES_JSON_BASE64: ${{ secrets." not in text:
+                continue
+            self.assertIn(
+                "scripts/inject_google_services.py",
+                text,
+                f"{name} lit GOOGLE_SERVICES_JSON_BASE64 sans passer par le script d'injection",
+            )
 
 
 if __name__ == "__main__":
