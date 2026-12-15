@@ -1344,6 +1344,7 @@ export interface UrbanismServitude {
 
 export interface ParcelContextResult {
   available: boolean;
+  has_data: boolean;
   partial: boolean;
   cached: boolean;
   location: { lat: number; lon: number };
