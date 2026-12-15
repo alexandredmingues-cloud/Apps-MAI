@@ -1,8 +1,9 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-14T01:30Z — cycle 00-12 : vérification du push `a091ae5a` (`fix/security-rnic-tenant-revalidation-2026-12-14`, PR #103) — **CI verte hors 2 checks Android = B-003** ; correctif reproduit puis testé indépendamment (4/7 tests échouent sur le code d'avant correctif). Aucun correctif nécessaire.
+Dernière mise à jour : 2026-12-15T00:45Z — cycle 00-13 : audit de reprise puis tâche **A-11** traitée sur branche dédiée (suppression du résolveur de rôle Firebase mort de `app/core/security.py`, **PR #105 en brouillon**, non fusionnée). `main` inchangé (`f623fbc492`), CI `main` rouge = B-003 préexistant, revue indépendante 08 de #103 et de #105 **non rendue**.
+Cycle précédent : 00-12 — vérification du push `a091ae5a` (PR #103), aucun correctif nécessaire.
 Cycle précédent : 00-11 — audit de reprise et correctif de sécurité A-12 sur branche dédiée (PR #103).
-Dernier audit : 2026-12-14T01:02Z — `main` inchangé (`f623fbc492`), 47 PR ouvertes, 272 branches, nouvelle PR #102 (brouillon, base branche docs) ; détail dans `WORK_LOG.md` (cycles 00-1 à 00-12).
+Dernier audit : 2026-12-15T00:05Z — `main` inchangé (`f623fbc492`, 2026-12-12T23:55Z), **50 PR ouvertes**, **286 branches**, CI `main` en échec (runs `49042818734` / `49042818764`, B-003) ; détail dans `WORK_LOG.md` cycle 00-13.
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; chaque commit documentaire relance l'automatisation (B-007). Atténuation D-2026-12-14-05 : plus de commit documentaire en réponse à un push documentaire — rapport en issue #87 uniquement. Correction de fond = configuration d'automatisation, décision humaine.
 
@@ -28,7 +29,7 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
 | Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` ; dernier déploiement `8504073404` toujours `failure` (2026-12-12T23:49:14Z) |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets, re-vérifié 2026-12-14T00:04Z |
-| PR ouvertes | **46** (44 brouillons, 32 vers `main`) | API `/pulls`, 2026-12-14T00:03Z |
+| PR ouvertes | **50** (48 brouillons, 35 vers `main`) | API `/pulls`, 2026-12-15T00:05Z |
 | PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
 | PR #98 (branche `fix/ci-android-firebase-secret-diagnostics`) | `open`, brouillon, 6 fichiers (+472/−7), non fusionnée — diagnostics CI Firebase | API `/pulls/98` |
 | PR #99 (branche `docs/master-progress-continuous-grok-2026-12-13`) | `open`, brouillon, 1 fichier (+48/−50) — registre `docs/MON_AGENT_MASTER_PROGRESS.md` | API `/pulls/99` ; runs `49163870118`, `49163870159` (Android rouge B-003) |
@@ -37,13 +38,17 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
 | CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
 | Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
-| Branches | **272** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-14T01:02Z |
+| Branches | **286** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-15T00:05Z |
 | PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T01:04Z |
 | PR #102 | `open`, **brouillon**, base `docs/all-hands-mon-agent-team-2026-12-13`, 2 commits (+113/−5) — la boucle documentaire B-007 a continué après le cycle 00-10 | API `/pulls/102` |
 | PR #103 `fix/security-rnic-tenant-revalidation-2026-12-14` | `open`, **brouillon**, base `main` `f623fbc`, 2 fichiers applicatifs (+20/−31) + 1 fichier de tests (7 tests) — correctif A-12 | API `/pulls/103` ; commit `a091ae5` |
 | Tests PR #103 (local) | 7 tests ciblés OK ; **4 des 7 échouent sur le code d'avant correctif** ; suite complète `Ran 540 tests`, **378 OK, 162 ignorés** sans PostgreSQL (cycle 00-12) | `pytest tests -q`, 2026-12-14T01:13Z |
 | CI PR #103 (head `a091ae5a`) | Backend FastAPI/PostgreSQL **`Ran 540 tests`, OK (skipped=11)**, Backend PG16 `540 tests`, Frontend (2 jobs), Firestore, Playwright, Android Release guard, Vercel **verts** ; Supabase Preview sauté ; **2 checks Android rouges = B-003** (`project_id='gen-lang-client-0330245181'`, exit 4) | Runs `49189520799` / `49189520826` ; jobs `151321111744`, `151321134270`, `151321111792`, `151321111235` ; check-run Playwright `151322587086` |
 | Revue PR #103 | déléguée à l'agent 08 (sécurité) ; **verdict non encore rendu** ; vérification CTO indépendante publiée (CI + reproduction) | conversation `e846ef4b91f54f4ca421c9258b7315ef` ; commentaire PR #103 du 2026-12-14 |
+| PR #105 `chore/security-remove-dead-role-resolver-2026-12-15` | `open`, **brouillon**, base `main` `f623fbc`, 3 fichiers (+17/−69) — suppression du résolveur de rôle Firebase mort (A-11) | API `/pulls/105` ; head `cfad5ad7` |
+| Tests PR #105 (local) | suite complète **370 passed, 162 skipped** contre **371 passed, 162 skipped** sur `origin/main` (371 − 4 tests morts + 3 nouveaux) ; test de non-régression inversé : échec sur le code d'avant correctif | `pytest tests -q`, 2026-12-15T00:30Z |
+| CI PR #105 | à lire après le push `cfad5ad` — **non vérifiée** à la rédaction | — |
+| Revue PR #105 | déléguée à l'agent 08 (sécurité) ; **verdict non rendu** | conversation `dcab826ccc054ee1ba0eb45c98393a8a` |
 
 ## Installation effective (2026-12-13)
 
@@ -123,5 +128,5 @@ Note : les PR #89, #90 et #91 ont été ouvertes le 2026-12-12 entre 23:48Z et 2
 | A-08 | P1 | Garde-fou fail-open autour de `sentry_sdk.init` : un `SENTRY_DSN` malformé lève `BadDsn` et empêche le démarrage de l'API | Auteur de #96 | À lancer (recommandation de revue) |
 | A-09 | P0 | PR #100 — plafonnement du rôle Firebase au rôle d'appartenance | Auteur de #100 + 08 (revue faite) | **Revue 08 rendue : ACCEPTABLE, réserves non bloquantes.** Reste : brouillon, protection `main` non vérifiable, autorisation humaine requise |
 | A-10 | P1 | PR #101 — revalidation de session fail-closed en production | Auteur de #101 + 09 (revue faite) | **Revue 09 rendue : ACCEPTABLE, réserves R1–R4.** Reste : brouillon, protection `main` non vérifiable |
-| A-11 | P1 | Supprimer ou unifier `app/core/security.py:151 resolve_firebase_role()` (doublon non plafonné, non utilisé, docstring trompeuse) | 06 Backend + 08 | À lancer (réserve de revue #100) |
+| A-11 | P1 | Supprimer ou unifier `app/core/security.py:151 resolve_firebase_role()` (doublon non plafonné, non utilisé, docstring trompeuse) | 00 (fait) + 08 (revue) | **Supprimé sur branche dédiée — PR #105 (brouillon)**, 3 tests de non-régression, suite locale verte ; revue 08 attendue ; non fusionné |
 | A-12 | P1 | `notaries_rnic_router._resolve_optional_tenant()` fait confiance au rôle du JWT **sans revalidation base** → accès RNIC gratuit résiduel jusqu'à expiration du jeton (TTL 60 min par défaut) | 06 Backend + 08 + 09 | **Corrigé sur branche dédiée — PR #103 (brouillon)**, 7 tests de non-régression, CI verte hors B-003 ; revue 08 attendue ; non fusionné |

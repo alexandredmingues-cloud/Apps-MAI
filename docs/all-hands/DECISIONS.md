@@ -110,6 +110,16 @@ Constat : le push n'est pas un push sur `main` ; le diff est conforme à l'objec
 Décision : **aucune modification de code** (rien à corriger), **aucune fusion** (brouillon, revue 08 attendue, protection `main` non vérifiable — B-002, et une fusion déclenche les déploiements de production — D-2026-12-12-02).
 Réserve documentaire : le message de commit annonce « 540 tests OK (162 ignorés) » ; la CI indique 540 tests collectés, 11 ignorés. Historique non réécrit, écart consigné dans `WORK_LOG.md`.
 
+## Décisions du cycle 00-13 — 2026-12-15
+
+### D-2026-12-15-01 — A-11 traité : suppression du résolveur de rôle Firebase mort, PR #105 en brouillon
+Décideur : MON-AGENT 00. Tâche bornée choisie à l'audit : réserve A-11 des revues de #100/#101.
+Constat vérifié sur `origin/main` `f623fbc492` : `app/core/security.py:151 resolve_firebase_role()` n'était importé par aucun module applicatif (seul `tests/test_security_hardening.py` l'utilisait), n'était pas plafonné par l'appartenance persistée, et divergeait du résolveur réellement branché : `{"staff": True}` + `SUPER_ADMIN` → `AGENT` (doublon) contre `BUYER` (`router._resolve_firebase_role`). Sa docstring affirmait être « la brique de référence » et prescrivait à l'endpoint de l'utiliser : affirmation fausse, risque de réintroduction du doublon permissif.
+Décision : supprimer le code mort et les 4 tests qui le validaient, et verrouiller l'invariant « un seul résolveur » par 3 tests sur l'implémentation de production. Aucune unification vers `app/core/security.py` : le résolveur de production est déjà durci par la PR #100 (plafonnement au rôle persisté), une unification aurait créé un conflit de fichier et un risque de régression de sécurité.
+Périmètre : `app/core/security.py`, `tests/test_security_hardening.py`, `tests/test_firebase_exchange_role_escalation.py`. Aucun autre fichier, aucun autre PR touchée.
+Preuves : suite complète locale 371 → 370 tests verts (371 − 4 + 3), 162 ignorés ; test de non-régression inversé (fichier remis à `origin/main` → échec).
+Décision : **ne pas fusionner**. Motifs identiques à D-2026-12-14-06 : brouillon, revue indépendante 08 demandée et non rendue, protection de `main` non vérifiable (B-002), fusion vers `main` = déploiements de production donc autorisation humaine (D-2026-12-12-02).
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

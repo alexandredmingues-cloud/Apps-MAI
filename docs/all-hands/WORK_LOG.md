@@ -521,3 +521,54 @@ Aucun échec lié au diff : les 2 rouges sont le secret Firebase incohérent dé
 - Défini : vérifier le push et sa CI. Créé : cette entrée + mise à jour `STATUS.md`. Testé : oui (local + CI).
 - Fusionné : **non**. Déployé : **non**. Vérifié : CI du commit, reproduction du défaut.
 - Non vérifié : revue indépendante 08 (toujours attendue), protection de `main` (B-002), comportement en production (B-001), déploiement `monty-saas-api` (B-001).
+
+## 2026-12-15T00:05–00:45Z — Cycle 00-13 : audit de reprise + A-11 (suppression du résolveur de rôle Firebase mort, PR #105)
+
+Agent : MON-AGENT 00. Aucune fusion, aucun push sur `main`, aucun déploiement, aucun secret lu, PR #4 non touchée, aucune PR existante modifiée.
+
+### 1. Audit réel (API GitHub, 2026-12-15T00:05Z)
+| Élément | Valeur | Preuve |
+|---|---|---|
+| `main` HEAD | `f623fbc492695126d31f04723c5c4bef33f515d2` (2026-12-12T23:55:37Z) — **inchangé depuis 2 jours** | `GET /commits/main` |
+| PR ouvertes | **50** (dont la nouvelle #105) | `GET /pulls?state=open` |
+| Branches | **286** | `GET /branches` |
+| CI `main` | `Monty CI — Tri-Platform` et `Android Instrumented Tests` **en échec** sur `f623fbc4` (runs `49042818734`, `49042818764`) = B-003 préexistant | `GET /actions/runs?branch=main` |
+| Protection `main` | non vérifiable (HTTP 403) = B-002 | — |
+| PR #103 (A-12) | `open`, brouillon ; **une seule revue, celle du CTO (00)** ; la revue indépendante 08 reste **non rendue** | `GET /pulls/103/reviews` |
+| PR #104 | `open`, brouillon, base `main`, registre de pilotage | `GET /pulls/104` |
+
+Aucune PR ouverte ne modifie `monty-saas/backend/app/core/security.py` (fichiers vérifiés pour #89, #90, #91, #94, #96, #98, #100, #101, #103) : la tâche A-11 est donc parallélisable sans conflit.
+
+### 2. Tâche choisie : A-11 (P1 sécurité, bornée, réversible)
+Constat vérifié sur `origin/main` : `app/core/security.py:151 resolve_firebase_role()` est un **second** résolveur de rôle Firebase, sans aucun import applicatif (seul `tests/test_security_hardening.py` l'utilisait), non plafonné par l'appartenance persistée, et **plus permissif** que le résolveur branché : `{"staff": True}` + `SUPER_ADMIN` → `AGENT` (doublon) vs `BUYER` (`router._resolve_firebase_role`). Sa docstring affirmait être « la brique de référence » et prescrivait à l'endpoint de l'utiliser.
+
+### 3. Correctif (branche `chore/security-remove-dead-role-resolver-2026-12-15`, commit `cfad5ad`)
+- Suppression de `resolve_firebase_role()` (38 lignes) et de son import dans `tests/test_security_hardening.py`.
+- Suppression de la classe `FirebaseExchangeRoleTests` (4 tests portant sur du code mort, donc rassurants à tort).
+- Ajout de `SingleRoleResolverTests` (3 tests) : `app.core.security` n'expose plus le doublon ; `_resolve_firebase_role({"staff": True}, SUPER_ADMIN) == BUYER` ; claims non-`dict` → `BUYER`.
+- Aucun comportement HTTP modifié : `/api/v1/auth/firebase-exchange` n'appelait pas ce code.
+
+### 4. Preuves d'exécution (local, 2026-12-15T00:20–00:35Z)
+| Contrôle | Résultat |
+|---|---|
+| `origin/main` `f623fbc` — `pytest tests -q` (sans PostgreSQL) | **371 passed, 162 skipped** |
+| Branche — `pytest tests -q` | **370 passed, 162 skipped** (371 − 4 + 3) |
+| Branche — `pytest tests/test_firebase_exchange_role_escalation.py tests/test_security_hardening.py -q` | **52 passed** (53 avant) |
+| Test de non-régression inversé | `app/core/security.py` remis à `origin/main` → `test_core_security_no_longer_exposes_a_second_resolver` **échoue** (`True is not false`) ; fichier restauré ensuite |
+
+Environnement : `ENVIRONMENT=development ENABLE_DEV_AUTH=true JWT_SECRET=…`, `pip install -r monty-saas/backend/requirements.txt`.
+
+### 5. Livrables
+- Branche `chore/security-remove-dead-role-resolver-2026-12-15`, commit `cfad5ad`, base `main` `f623fbc` — 3 fichiers (+17/−69).
+- **PR #105** ouverte en **brouillon** vers `main`.
+- Revue indépendante **déléguée à l'agent 08** (sécurité) : conversation `dcab826ccc054ee1ba0eb45c98393a8a`.
+
+### 6. Statuts
+- Défini : A-11. Réalisé : suppression, tests, branche, PR brouillon. Testé : oui (ciblé + suite complète + preuve inversée).
+- Fusionné : **non**. Déployé : **non**. Vérifié : code et tests locaux.
+- Non vérifié : CI GitHub de `cfad5ad` (à lire après ce push), revue 08 de #105, revue 08 de #103 (toujours attendue), protection de `main` (B-002), comportement en production (B-001), déploiement `monty-saas-api` (B-001).
+
+### 7. Dette et boucle
+- La boucle B-007 n'est **pas** corrigée : sa correction est une configuration d'automatisation (décision humaine).
+- Ce cycle produit un fait matériel (code + PR) : un seul commit documentaire est poussé, conformément à D-2026-12-14-05 et D-2026-12-14-07.
+
