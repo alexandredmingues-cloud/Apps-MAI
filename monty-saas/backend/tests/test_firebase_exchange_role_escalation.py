@@ -20,6 +20,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.api.v1.router import (  # noqa: E402
+    _cap_firebase_role_to_membership,
     _resolve_firebase_agency,
     _resolve_firebase_role,
     _verify_firebase_token_via_google,
@@ -93,6 +94,19 @@ class FirebaseRoleResolutionTests(unittest.TestCase):
         self.assertEqual(_resolve_firebase_role({"staff": True}, MontyRole.ADMIN), MontyRole.ADMIN)
         self.assertEqual(_resolve_firebase_role({"staff": True}, MontyRole.AGENT), MontyRole.AGENT)
         self.assertEqual(_resolve_firebase_role({"staff": True}, MontyRole.SUPER_ADMIN), MontyRole.BUYER)
+
+    def test_staff_role_is_capped_by_persisted_membership(self) -> None:
+        self.assertEqual(_cap_firebase_role_to_membership(MontyRole.DIRECTOR, "AGENT"), MontyRole.AGENT)
+        self.assertEqual(_cap_firebase_role_to_membership(MontyRole.DIRECTOR, "ADMIN"), MontyRole.ADMIN)
+        self.assertEqual(_cap_firebase_role_to_membership(MontyRole.AGENT, "DIRECTOR"), MontyRole.AGENT)
+
+    def test_staff_claim_cannot_create_professional_membership(self) -> None:
+        with self.assertRaises(PermissionError):
+            _cap_firebase_role_to_membership(MontyRole.DIRECTOR, "BUYER")
+
+    def test_invalid_membership_role_fails_closed(self) -> None:
+        with self.assertRaises(PermissionError):
+            _cap_firebase_role_to_membership(MontyRole.DIRECTOR, "UNKNOWN")
 
     def test_seller_is_available_without_staff_claim(self) -> None:
         self.assertEqual(_resolve_firebase_role({}, MontyRole.SELLER), MontyRole.SELLER)

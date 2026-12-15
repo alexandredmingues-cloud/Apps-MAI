@@ -33,7 +33,7 @@ from app.api.v1.notaries_rnic_router import notaries_rnic_router
 from app.api.v1.portfolio_router import portfolio_router
 from app.api.v1.price_index_router import price_index_router
 from app.core.config import Settings
-from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext
+from app.core.rbac import ROLE_PERMISSIONS, MontyRole, Permission, TenantContext, role_rank
 from app.core.rgpd import compute_retention_until, redact_direct_pii_for_ai
 from app.core.security import create_access_token
 from app.db.postgres_repositories import PostgresAuthRepository
@@ -823,6 +823,23 @@ def _resolve_firebase_role(claims: dict[str, Any], preferred_role: MontyRole) ->
     return MontyRole.AGENT
 
 
+
+def _cap_firebase_role_to_membership(role: MontyRole, membership_role: str) -> MontyRole:
+    """Un claim Firebase staff ne peut jamais dépasser le rôle persistant de l'agence."""
+    try:
+        persisted_role = MontyRole(str(membership_role).strip().upper())
+    except ValueError as exc:
+        raise PermissionError("Rôle d'appartenance invalide : accès professionnel refusé.") from exc
+
+    if role not in _PRO_FIREBASE_ROLES:
+        return role
+    if persisted_role not in _PRO_FIREBASE_ROLES:
+        raise PermissionError("Le compte ne possède pas de rôle professionnel actif dans cette agence.")
+    if role_rank(role) > role_rank(persisted_role):
+        return persisted_role
+    return role
+
+
 def _resolve_firebase_agency(
     role: MontyRole,
     requested_agency: str,
@@ -905,6 +922,10 @@ async def exchange_firebase_session(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Aucune appartenance active pour cette agence.",
             )
+        try:
+            eff_role = _cap_firebase_role_to_membership(eff_role, str(selected.get("role") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
         internal_user_id = str(selected["user_id"])
     else:
         if eff_role not in (MontyRole.BUYER, MontyRole.SELLER):

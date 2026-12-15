@@ -2768,6 +2768,27 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         self.assertNotIn("billing:manage", response.json()["permissions"])
         self.assertNotIn("agency:manage", response.json()["permissions"])
 
+    def test_staff_claim_cannot_exceed_persisted_membership_role(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET role = 'AGENT' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_A},
+            as_super_admin=True,
+        )
+        response = self._exchange(self._claims("directeur.a@test.fr", staff=True), "DIRECTOR", AGENCY_A)
+        self.assertEqual(response.status_code, 200, response.text)
+        self._assert_token_matches(response, role="AGENT", agency=AGENCY_A)
+        self.assertNotIn("billing:manage", response.json()["permissions"])
+        self.assertNotIn("agency:manage", response.json()["permissions"])
+
+    def test_staff_claim_without_professional_membership_is_refused(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET role = 'BUYER' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_A},
+            as_super_admin=True,
+        )
+        response = self._exchange(self._claims("directeur.a@test.fr", staff=True), "DIRECTOR", AGENCY_A)
+        self.assertEqual(response.status_code, 403, response.text)
+
     def test_agency_spoof_by_member_is_refused(self) -> None:
         response = self._exchange(self._claims("directeur.a@test.fr", staff=True), "DIRECTOR", AGENCY_B)
         self.assertEqual(response.status_code, 403, response.text)
