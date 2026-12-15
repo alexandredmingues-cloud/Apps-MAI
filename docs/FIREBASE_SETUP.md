@@ -112,7 +112,7 @@ humain, dans **Settings → Secrets and variables → Actions** : aligner
 `FIREBASE_EXPECTED_PROJECT_ID` sur le `project_id` du fichier injecté, ou remplacer
 `GOOGLE_SERVICES_JSON_BASE64` par le `google-services.json` du projet attendu.
 
-### Incident B-003 — CI rouge du 2026-12-01 au 2026-12-15
+### Incident B-003 — injections Firebase en échec du 2026-12-01 au 2026-12-15
 
 Chronologie vérifiée par l'API GitHub Actions :
 
@@ -125,6 +125,13 @@ Chronologie vérifiée par l'API GitHub Actions :
 | Run `883`, job `152137670424`, étape 8 | même commit, même message dans `Android Kotlin Unit Tests & Firebase Config Check` ; les 4 autres jobs du workflow sont verts |
 | Run `49426619674`, job `152140535545`, étape 9 | commit `f843f3e` (PR #98, 2026-12-15T00:11Z) : même message, exit 4 ; étape « Build, install, launch and run instrumented tests » sautée ; les 9 autres checks du commit sont verts, dont `Firebase config scripts (unit tests)` |
 | Run `854` (2026-12-12T23:55Z), job `150853038247`, `main` `f623fbc4` | échec identique **avant** toute modification de la branche : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, exit 4 — l'échec est donc préexistant sur le tip de `main` |
+
+Portée, vérifiée le 2026-12-15 : `main` n'est pas rouge en continu sur toute la période. Les
+runs `835` (2026-12-07T22:05Z, `main` `44a1286d`) et `838` (2026-12-12T10:56Z, `main`
+`2834c548`) sont **verts** : leur version de `monty-ci.yml` ne comportait pas encore l'étape
+d'injection du `google-services.json`. La rougeur continue de `monty-ci` sur `main` commence
+au run `839` (2026-12-12T23:25Z, `main` `bff78cc1`, merge de la PR #58), qui introduit cette
+étape et les suites qui en dépendent.
 
 Taille du secret attendu : `FIREBASE_EXPECTED_PROJECT_ID` compte **45 caractères** (mesure
 affichée par le script, valeur jamais imprimée). Un identifiant de projet GCP en compte
@@ -139,10 +146,15 @@ Conséquences à connaître :
 - les deux checks rouges de la PR #105 viennent de cette seule cause, sans lien avec son
   contenu (une suppression de code mort Python) ;
 - l'étape « Build, install, launch and run instrumented tests » est **sautée** : aucune
-  couverture instrumentée n'est exécutée depuis le 2026-12-01 ;
-- l'étape `Compile Android & run JVM unit tests` est **sautée** elle aussi : le job s'arrête
-  sur l'injection du secret, donc aucune suite `:app:testDebugUnitTest` ne s'exécute depuis
-  la même date, sur `main` comme sur les PR ;
+  couverture instrumentée n'est exécutée depuis le 2026-12-01 sur les branches, et le
+  workflow `android-instrumented.yml` n'a sur `main` que des runs en échec depuis sa
+  création (run `97`, 2026-12-12T23:25Z) ;
+- l'étape `Compile Android & run JVM unit tests` est **sautée** elle aussi, dès que l'étape
+  d'injection échoue : sur les branches et les PR, aucune suite `:app:testDebugUnitTest` ne
+  s'exécute depuis le run `820` (2026-12-01T20:43Z, `integration/pr54-pr56-2026-12-01`,
+  étapes 9 et 10 sautées) ; sur `main`, la cécité ne commence qu'au run `839`
+  (2026-12-12T23:25Z), le run `838` étant vert avec
+  `gradle :app:testDebugUnitTest` → `BUILD SUCCESSFUL` ;
 - la même panne touche les branches de documentation, qui ne modifient aucun code.
 
 Reproduction locale sans secret (fixture synthétique au `project_id` observé, secret
