@@ -188,6 +188,7 @@ class CadastreUrbanismeService:
 
         statuses = [municipality_status, parcel_status, zoning_status, prescription_status, servitude_status]
         available = any(status == "OK" for status in statuses)
+        has_data = bool(municipality or parcel or zoning or prescriptions or servitudes)
         partial = available and any(status != "OK" for status in statuses)
 
         sources = [
@@ -200,6 +201,7 @@ class CadastreUrbanismeService:
 
         return {
             "available": available,
+            "has_data": has_data,
             "partial": partial,
             "cached": False,
             "location": {"lat": lat, "lon": lon},
