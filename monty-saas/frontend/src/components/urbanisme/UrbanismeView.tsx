@@ -178,7 +178,18 @@ export function UrbanismeView() {
               <h2 className="font-display text-lg font-bold text-obsidianInk">
                 {selected?.label ?? "Point consulté"}
               </h2>
-              <StatusBadge ok={result.available} label={result.available ? "Données IGN reçues" : "Données indisponibles"} />
+              <StatusBadge
+                ok={result.available && result.has_data}
+                label={
+                  !result.available
+                    ? "Services IGN indisponibles"
+                    : !result.has_data
+                      ? "Aucune donnée publiée trouvée"
+                      : result.partial
+                        ? "Données partielles"
+                        : "Données publiées trouvées"
+                }
+              />
             </div>
             <p className="text-xs text-obsidianInk/60">
               Commune : <strong>{result.municipality?.name ?? "non renseignée"}</strong>
@@ -190,6 +201,13 @@ export function UrbanismeView() {
             {!result.available && (
               <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
                 {result.reason ?? "Services IGN indisponibles."} Aucune valeur n&apos;est affichée à la place.
+              </p>
+            )}
+
+            {result.available && !result.has_data && (
+              <p role="status" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                Les services IGN ont répondu, mais aucune entité publiée n&apos;a été trouvée pour ce point.
+                Cela ne permet aucune conclusion sur la constructibilité ou les droits à bâtir.
               </p>
             )}
 
