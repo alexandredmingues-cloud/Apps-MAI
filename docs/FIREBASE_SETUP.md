@@ -124,6 +124,7 @@ Chronologie vérifiée par l'API GitHub Actions :
 | Run `141`, job `152137670001`, étape 9 | commit `cfad5ad` (PR #105) : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis exit 4 |
 | Run `883`, job `152137670424`, étape 8 | même commit, même message dans `Android Kotlin Unit Tests & Firebase Config Check` ; les 4 autres jobs du workflow sont verts |
 | Run `49426619674`, job `152140535545`, étape 9 | commit `f843f3e` (PR #98, 2026-12-15T00:11Z) : même message, exit 4 ; étape « Build, install, launch and run instrumented tests » sautée ; les 9 autres checks du commit sont verts, dont `Firebase config scripts (unit tests)` |
+| Run `854` (2026-12-12T23:55Z), job `150853038247`, `main` `f623fbc4` | échec identique **avant** toute modification de la branche : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, exit 4 — l'échec est donc préexistant sur le tip de `main` |
 
 Taille du secret attendu : `FIREBASE_EXPECTED_PROJECT_ID` compte **45 caractères** (mesure
 affichée par le script, valeur jamais imprimée). Un identifiant de projet GCP en compte
@@ -139,17 +140,27 @@ Conséquences à connaître :
   contenu (une suppression de code mort Python) ;
 - l'étape « Build, install, launch and run instrumented tests » est **sautée** : aucune
   couverture instrumentée n'est exécutée depuis le 2026-12-01 ;
+- l'étape `Compile Android & run JVM unit tests` est **sautée** elle aussi : le job s'arrête
+  sur l'injection du secret, donc aucune suite `:app:testDebugUnitTest` ne s'exécute depuis
+  la même date, sur `main` comme sur les PR ;
 - la même panne touche les branches de documentation, qui ne modifient aucun code.
 
-Reproduction locale sans secret (fixture synthétique au `project_id` observé) :
+Reproduction locale sans secret (fixture synthétique au `project_id` observé, secret
+attendu à la longueur mesurée en CI) :
 
 ```bash
-FIREBASE_EXPECTED_PROJECT_ID=monty-immo-prod \
+FIREBASE_EXPECTED_PROJECT_ID="$(printf 'x%.0s' $(seq 1 45))" \
   python3 scripts/verify_firebase_config.py --file /tmp/gs_incident.json
-# [FAIL] project_id='gen-lang-client-0330245181' ne correspond pas au secret …
+# [FAIL] project_id='gen-lang-client-0330245181' ne correspond pas au secret FIREBASE_EXPECTED_PROJECT_ID (valeur masquée, 45 caractères).
 # [HINT] Les deux secrets décrivent des projets Firebase différents : …
+# [HINT] La valeur de FIREBASE_EXPECTED_PROJECT_ID ne peut pas être un identifiant de projet GCP : 45 caractères, alors qu'un identifiant de projet GCP en compte 30 au maximum. Le secret est donc erroné, pas seulement différent : …
 # exit 4
 ```
+
+Avec un attendu de forme plausible (`monty-production`), le message reste le générique
+« deux projets Firebase différents » ; avec le `project_id` réel
+(`gen-lang-client-0330245181`), le script sort en `0`. Ces trois cas sont couverts par la
+suite `scripts/tests/`.
 
 Le contrôle est correct : ne pas le supprimer, ne pas retirer `FIREBASE_EXPECTED_PROJECT_ID`
 ni le rendre optionnel. Seule la paire de secrets est à corriger, et cette correction exige
