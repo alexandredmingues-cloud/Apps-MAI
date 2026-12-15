@@ -199,6 +199,25 @@ class CadastreUrbanismeServiceTests(unittest.TestCase):
         self.assertEqual(result["urbanism_status"], "NOT_COVERED")
         self.assertEqual(result["zoning"], [])
 
+    def test_http_200_empty_features_are_available_but_have_no_data(self) -> None:
+        empty = EMPTY_PAYLOAD
+        result = CadastreUrbanismeService(
+            transport=FakeIgn(
+                parcel=empty,
+                municipality=empty,
+                zoning=empty,
+                prescriptions=empty,
+                servitudes=empty,
+            )
+        ).parcel_context(lat=43.6060, lon=3.8830)
+
+        self.assertTrue(result["available"], "HTTP 200 confirms the upstream services responded")
+        self.assertFalse(result["has_data"], "empty FeatureCollections must not be presented as published data")
+        self.assertFalse(result["partial"])
+        self.assertIsNone(result["parcel"])
+        self.assertEqual(result["zoning"], [])
+        self.assertTrue(all(source["status"] == "OK" for source in result["sources"]))
+
     def test_upstream_failure_is_explicit_and_never_fabricates(self) -> None:
         result = CadastreUrbanismeService(
             transport=FakeIgn(status=503)
