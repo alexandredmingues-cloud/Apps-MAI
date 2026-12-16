@@ -662,7 +662,7 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
 
-## 2026-12-16T01:00–01:15Z — Cycle 00-21 : audit de reprise, B-008 corrigé (PR #108), fusion refusée
+## 2026-12-16T01:00–01:10Z — Cycle 00-21 : audit de reprise, B-008 corrigé (PR #108), fusion refusée
 
 Agent : MON-AGENT 00. Branche de code : `fix/backend-sentry-init-resilience-2026-12-16` (PR #108, brouillon). Branche documentaire : `docs/all-hands-cycle-00-21-sentry-b008`. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
 
