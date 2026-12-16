@@ -114,3 +114,28 @@ Options :
 4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
 
 Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-008 — P1 — `main` porte une régression de démarrage de l'API quand `SENTRY_DSN` est défini
+
+- Constaté le : 2026-12-16T00:30Z par MON-AGENT 00 (cycle 00-15, entrée reprise de la PR #106). **Re-vérifié indépendamment le 2026-12-16T00:35Z par le cycle 00-18**, y compris par reproduction locale.
+- Cause (reproduite deux fois) : `main` `898090c497` (fusion de la PR #89) épingle `fastapi==0.168.0`, `starlette==1.10.0` et `sentry-sdk[fastapi]==2.19.2` (`monty-saas/backend/requirements.txt`, lignes 1, 15, 17). `sentry_sdk.init()` appelle `StarletteIntegration.patch_templates()` (`sentry_sdk/integrations/starlette.py:542`), qui importe `starlette.templating` **sans garde** ; Starlette 1.10.0 lève `ImportError: jinja2 must be installed to use Jinja2Templates` (`starlette/templating.py:28`) si `jinja2` est absent. `patch_templates()` ne sort tôt que si `markupsafe` est absent (lignes 545-551) — or `markupsafe` est présent via `alembic==1.14.0` → `Mako` → `MarkupSafe`.
+- Chemin d'exécution : `monty-saas/backend/app/main.py:22` appelle `init_sentry(settings)` dans `create_app()`, sans `try/except` ; `app/core/observability.py:init_sentry` ne protège que `import sentry_sdk` (lignes 51-54). L'exception interrompt le démarrage avant même `assert_production_ready()`.
+- Preuves :
+  - Reproduction cycle 00-15 (2026-12-16T00:30Z) : venv isolé, `pip install fastapi==0.168.0 starlette==1.10.0 "sentry-sdk[fastapi]==2.19.2" markupsafe` puis `sentry_sdk.init(dsn=…)` → `ImportError: jinja2 must be installed to use Jinja2Templates`.
+  - Reproduction indépendante cycle 00-18 (2026-12-16T00:35Z), quatre mesures : (a) `import starlette.templating` seul → `ImportError` (`starlette/templating.py:28`) ; (b) `sentry_sdk.init(dsn='https://public@example.com/1')` avec `markupsafe 3.0.4` installé → même `ImportError`, pile passant par `sentry_sdk/integrations/starlette.py` ; (c) `pip uninstall markupsafe` puis même appel → `INIT OK` : la condition est bien la présence de `markupsafe` ; (d) `jinja2` absent de l'environnement (`pip list` : `MarkupSafe` seul).
+  - `SENTRY_DSN` est prévu dans les déploiements : `monty-saas/coolify.compose.yml` lignes 93 et 149 (`SENTRY_DSN: ${SENTRY_DSN:-}`), `monty-saas/backend/.env.example` ligne 31.
+  - La CI ne couvre pas ce chemin : aucun job ne définit `SENTRY_DSN` ; `Backend FastAPI & PostgreSQL Tests` est vert sur `898090c497`.
+  - Revue indépendante de la PR #89 (agent 08, 2026-12-12T23:57Z) : verdict **RÉSERVES**, même reproduction. La PR a néanmoins été **fusionnée le 2026-12-15T15:04:48Z sans revue GitHub** (0 revue).
+  - Un correctif existe déjà en brouillon : **PR #96** `fix/sentry-sdk-starlette-compat-2026-12-13` (head `c0aa955990`) — passe `sentry-sdk` à `2.78.0` et ajoute `tests/test_sentry_startup.py` (démarrage de `create_app()` avec `SENTRY_DSN` défini + non-régression `init_sentry` sans DSN). État au 2026-12-16T00:30Z : `open`, **brouillon**, `mergeable=CONFLICTING`, **aucune revue indépendante**, non fusionnée.
+- Impact : si `SENTRY_DSN` est renseigné dans l'environnement d'exécution (Coolify/Render), l'API ne démarre plus du tout — indisponibilité totale, et non plus seulement une supervision absente. Si la variable est vide, l'impact est nul. **La valeur réelle dans les environnements de déploiement n'est pas accessible à l'agent.**
+- Interaction avec B-001 : les déploiements `monty-saas-api` échouaient déjà avant cette fusion (depuis 2026-11-30) ; `898090c497` ajoute un échec de plus (`8571296795`, 2026-12-15T15:05:58Z). B-008 est donc un risque **supplémentaire**, pas la cause prouvée de B-001.
+- Limite d'autonomie : `main` est hors autonomie (pas de push, pas de fusion, protection non vérifiable B-002) et la correction touche une dépendance runtime + le chemin de démarrage en production → décision humaine.
+
+Options :
+1. **Fusionner la PR #96 après revue indépendante** (`sentry-sdk==2.78.0` + test de non-régression) — avantages : correctif déjà écrit et testé en CI, couvre la cause et empêche la réapparition ; inconvénients : conflit à résoudre, montée de version à valider (ne pas sauter en 3.x, `send_default_pii` disparaît). Recommandé.
+2. **Ajouter `jinja2==3.1.5` à `monty-saas/backend/requirements.txt`** — avantages : correctif minimal, testé par la revue de #89 ; inconvénients : ajoute une dépendance non utilisée par le code applicatif.
+3. **Encaisser `sentry_sdk.init` dans un `try/except`** dans `init_sentry` — avantages : la supervision ne peut plus empêcher le démarrage, quel que soit le pin ; inconvénients : masque une erreur de configuration (à journaliser). Recommandé en complément de 1 ou 2.
+4. **Ne rien faire** — avantages : aucun ; inconvénients : risque d'indisponibilité totale dès que la supervision est activée.
+
+Décision attendue : confirmer si `SENTRY_DSN` est renseigné en production, puis option 1 (recommandée, avec 3 en complément) ou 2.
+
