@@ -14,7 +14,7 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Branche par défaut | `main` | API `/repos` |
 | PR #108 `fix/backend-sentry-init-resilience-2026-12-16` | `open`, **brouillon**, base `main` `898090c497`, tête `87498910`, 2 fichiers (+77/−6) — correctif **B-008** | API `/pulls/108` |
 | CI PR #108 (head `87498910`) | Backend FastAPI/PostgreSQL (`Ran 555 tests … OK (skipped=11)`, les 3 nouveaux tests `... ok`), Backend PG16, Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; **2 checks Android rouges = B-003** | Run `49689731972`, job `153060060247` ; run `49689731965` |
-| Revue PR #108 | déléguée à l'agent 08 (sécurité) le 2026-12-16T01:06Z — conversation `80ca6701debf4c878fa9c64dd1f47792` ; **verdict non rendu** | API OpenHands |
+| Revue PR #108 (agent 08, sécurité) | **ACCEPTABLE AVEC RÉSERVES**, rendu le 2026-12-16T01:11Z : aucune faille, mais télémétrie morte durablement avec les pins actuels (**R2 P2**), `except Exception` masquant une dérive SDK (**R1 P2**, `TypeError` en 3.1.0), test de démarrage dépendant de l'environnement (**R4 P3**), non-fuite du DSN liée au texte d'erreur du SDK (**R3 P3**), retour booléen ambigu (**R5 P4**) | Commentaire PR #108 du 2026-12-16T01:11:18Z ; conversation `80ca6701debf4c878fa9c64dd1f47792` |
 | HEAD `main` | `898090c497` (2026-12-15T15:04:47Z, 6 commits du propriétaire) | API `/commits?sha=main` |
 | PR #100 / #101 / #103 / #105 | **fusionnées** par le propriétaire le 2026-12-15 (15:02:31Z, 15:03:13Z, 15:03:22Z, 15:03:32Z) | API `/pulls/{n}` → `merged: true` |
 | CI `main` (`898090c4`) — Backend, Frontend, Firestore, Release guard | verts | Runs `49571066018` (jobs `152636436788`, `152636437320`, `152636437543`, `152636437208`) |

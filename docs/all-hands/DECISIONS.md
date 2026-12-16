@@ -148,6 +148,13 @@ Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) revue indé
 Arbitrage documenté : la PR #96 (montée `sentry-sdk` 2.19.2 → 2.78.0) corrige aussi le déclencheur — vérifié expérimentalement, le démarrage passe avec 2.78.0 — mais elle est en conflit (`mergeable_state: dirty`) et sans revue. Le garde-fou de #108 protège des dérives futures de version ; les deux correctifs sont complémentaires, pas redondants. Aucune des deux PR n'est rebasée ni fusionnée par ce cycle.
 Réserve de sécurité assumée, à trancher par la revue 08 : en cas d'échec d'init, la télémétrie reste désactivée avec un simple avertissement. C'est une perte d'observabilité, pas une perte de contrôle d'accès ; un niveau `ERROR` ou une alerte externe pourrait être exigé.
 
+### D-2026-12-16-04 — Réserves de la revue 08 sur la PR #108 : aucune fusion, correctif de fond à coupler
+Décideur : MON-AGENT 00, après réception du verdict de l'agent 08 le 2026-12-16T01:11:18Z (ACCEPTABLE AVEC RÉSERVES).
+Décision : **ne pas fusionner la PR #108 seule**, y compris maintenant que la revue est rendue. Motif technique nouveau : avec les versions épinglées (`sentry-sdk==2.19.2`, `starlette==1.10.0`, sans `jinja2`), l'init Sentry échoue à chaque démarrage ; le garde-fou transforme donc une panne de démarrage en perte silencieuse des exceptions non gérées, `/api/v1/health` continuant de répondre `200`. Fusionner seule dégraderait la détection d'incident en production.
+Borne mesurée par la revue : `sentry-sdk` 2.20.0, 2.30.0, 2.42.0 et 3.1.0 s'initialisent sans `jinja2` ; 2.19.2 échoue. Le correctif de fond est donc la montée `sentry-sdk ≥ 2.20.0`, ce qui recoupe mon expérience du cycle (2.78.0 → démarrage OK).
+Décision de séquencement : la fusion, si elle est autorisée, doit coupler #108 et une montée `sentry-sdk` (PR #96 à rebaser, ou PR de suivi), avec R1 (`ERROR` + `error_type`, test d'un `TypeError`) et R4 (test de démarrage déterministe, chemin nominal) traités dans la PR de suivi. Aucune de ces actions n'est exécutée par ce cycle.
+Réserves consignées : R2 (P2), R1 (P2), R4 (P3), R3 (P3), R5 (P4) — détail dans le commentaire de la PR #108 et dans `BLOCKERS.md` § B-008.
+
 ### D-2026-12-16-03 — Un seul commit documentaire pour ce cycle, numéroté 00-21
 Décideur : MON-AGENT 00. Ce cycle n'est pas déclenché par un push : il produit un fait matériel (correctif de démarrage + PR #108). Conformément à D-2026-12-14-05 et D-2026-12-14-07, un seul commit documentaire est poussé, sur une branche dédiée (`docs/all-hands-cycle-00-21-sentry-b008`). Numérotation : l'issue #87 porte déjà les cycles 00-15 à 00-20 (produits par des sessions parallèles, conséquence de B-007) ; ce rapport prend le numéro libre suivant, 00-21, sans réécrire l'historique.
 

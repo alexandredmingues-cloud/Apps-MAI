@@ -696,10 +696,13 @@ Conclusion : `app/main.py` instancie l'application au niveau module ; toute exce
 - Aucune fusion, aucun push sur `main`, aucun secret, aucune migration, aucun workflow modifié.
 
 ### 4. Revue indépendante
-- Déléguée à l'agent 08 (cybersécurité), conversation `80ca6701debf4c878fa9c64dd1f47792`, 2026-12-16T01:06Z. Mission : lecture seule du diff, évaluation du `except Exception`, risque d'exposition du DSN dans les logs, perte d'observabilité, qualité des tests ; verdict à publier sur la PR #108. **Verdict non rendu** à la clôture de ce cycle. Une seule délégation effectuée.
+- Déléguée à l'agent 08 (cybersécurité), conversation `80ca6701debf4c878fa9c64dd1f47792`, 2026-12-16T01:06Z. Mission : lecture seule du diff, évaluation du `except Exception`, risque d'exposition du DSN dans les logs, perte d'observabilité, qualité des tests.
+- **Verdict rendu le 2026-12-16T01:11:18Z : ACCEPTABLE AVEC RÉSERVES** (commentaire sur la PR #108). Aucune faille : DSN absent des journaux sur 4 DSN testés, `send_default_pii=False` conservé, aucun contrôle d'accès touché. Réserves : **R2 (P2)** télémétrie morte durablement avec les pins actuels (`/health` reste `200`) — l'agent 08 a mesuré que `sentry-sdk` 2.20.0/2.30.0/2.42.0/3.1.0 démarrent sans `jinja2`, 2.19.2 non ; **R1 (P2)** `except Exception` masque une dérive SDK (preuve : `TypeError: Unknown option 'send_default_pii'` en 3.1.0) → passer en `ERROR` + `error_type` ; **R3 (P3)** non-fuite dépendante du texte d'erreur du SDK ; **R4 (P3)** test de démarrage conditionné à l'environnement et import-only ; **R5 (P4)** retour booléen ambigu ignoré par l'appelant.
+- Contrefactuel confirmé par le relecteur : code de base + tests de la PR → `FAILED (failures=1, errors=1)`. Les tests ne sont donc pas vacues.
+- Conséquence assumée : le correctif améliore la disponibilité mais **dégrade la détection d'incident** tant que la cause racine (version du SDK) n'est pas traitée. La fusion est donc à coupler à la montée `sentry-sdk ≥ 2.20.0`. Une seule délégation effectuée.
 
 ### 5. Statuts (distincts)
 - **Défini** : corriger B-008 ; re-vérifier B-001/B-003/B-004 sur `main`.
 - **Réalisé** : audit, reproduction, correctif `87498910` poussé, PR #108 ouverte en brouillon, documentation mise à jour (ce journal, `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`), délégation 08.
 - **Testé** : oui — 3 tests locaux (unittest, comme la CI), preuve par mutation, suite complète comparée à `origin/main`, CI du commit verte hors B-003.
-- **Fusionné** : non. **Déployé** : non. **Vérifié** : oui pour la reproduction et la CI backend ; **non vérifié** pour Playwright (en cours), pour le comportement en production, pour la valeur réelle de `SENTRY_DSN` dans le dashboard Render (aucun accès) et pour la cause de B-001.
+- **Fusionné** : non. **Déployé** : non. **Vérifié** : oui pour la reproduction, la CI backend et la revue indépendante 08 (verdict rendu, réserves R1-R5) ; **non vérifié** pour Playwright (en cours au moment de la rédaction), pour le comportement en production, pour la valeur réelle de `SENTRY_DSN` dans le dashboard Render (aucun accès) et pour la cause de B-001.
