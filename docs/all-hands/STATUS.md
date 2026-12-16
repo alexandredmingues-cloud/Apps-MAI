@@ -1,7 +1,8 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-15T00:20Z — cycle 00-14 : vérification du push `f843f3e` (branche `fix/ci-android-firebase-secret-diagnostics`, **PR #98** brouillon) — tests d'invariant Firebase **18 OK** en local et en CI, efficacité vérifiée par mutation (2 échecs), **aucun correctif nécessaire** ; fait nouveau B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères**, donc ce n'est pas un `project_id` GCP (≤ 30) — le secret est malformé, pas seulement différent. `main` inchangé (`f623fbc492`).
-Cycle précédent : 00-13 — audit de reprise puis tâche **A-11** traitée sur branche dédiée (suppression du résolveur de rôle Firebase mort de `app/core/security.py`, **PR #105 en brouillon**, non fusionnée). `main` inchangé (`f623fbc492`), CI `main` rouge = B-003 préexistant, revue indépendante 08 de #103 et de #105 **non rendue**.
+Dernière mise à jour : 2026-12-16T00:40Z — cycle 00-15 : vérification du push `5a683c30` (branche `feat/cadastre-urbanisme-2026-12-12`, **PR #90** brouillon) — la prémisse du commit est **confirmée** (Playwright du parent échouait sur `urbanisme.spec.ts:148`, chaîne supprimée), le correctif est **exact et suffisant** : Playwright **26 passed** sur le head, seul reste B-003. **Aucun correctif nécessaire.** Fait nouveau majeur : `main` a **avancé** à `898090c497` (2026-12-15T15:04:47Z) et **5 PR (#89, #100, #101, #103, #105) ont été fusionnées en 2 min sans aucune revue GitHub** ; #89 avait un verdict **RÉSERVES** et sa régression de démarrage `SENTRY_DSN` est **reproduite** sur les pins désormais dans `main` → nouveau blocage **B-008**.
+Cycle précédent : 00-14 — vérification du push `f843f3e` (PR #98 brouillon) : tests d'invariant Firebase **18 OK**, aucun correctif nécessaire ; fait nouveau B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères**, donc ce n'est pas un `project_id` GCP (≤ 30).
+Cycle précédent : 00-13 — tâche **A-11** sur branche dédiée (suppression du résolveur de rôle Firebase mort, PR #105 en brouillon, depuis **fusionnée** le 2026-12-15T15:02:31Z).
 Cycle précédent : 00-12 — vérification du push `a091ae5a` (PR #103), aucun correctif nécessaire.
 Cycle précédent : 00-11 — audit de reprise et correctif de sécurité A-12 sur branche dédiée (PR #103).
 Dernier audit : 2026-12-15T00:05Z — `main` inchangé (`f623fbc492`, 2026-12-12T23:55Z), **50 PR ouvertes**, **286 branches**, CI `main` en échec (runs `49042818734` / `49042818764`, B-003) ; détail dans `WORK_LOG.md` cycle 00-13.
@@ -13,7 +14,12 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Élément | État | Preuve |
 |---|---|---|
 | Branche par défaut | `main` | API `/repos` |
-| HEAD `main` | `f623fbc492` (2026-12-12T23:55:37Z, documentaire) — audit fait sur `09770f588a` | API `/commits/main` |
+| HEAD `main` | **`898090c497`** (2026-12-15T15:04:47Z, fusion PR #89) — **a avancé de 6 commits** depuis `f623fbc492` | API `/commits/main` |
+| Commits `main` depuis `f623fbc492` | `5971bfc1` (#105), `3f975734` (web, libellés trajets), `fe5cebb4` (#100), `675ec5e6` (#101), `54c4acaf` (#103), `898090c4` (#89) | `git log origin/main` |
+| Fusions du 2026-12-15T15:02–15:04Z | **5 PR fusionnées en 2 min, 0 revue GitHub sur chacune** : #105 (15:02:31), #100 (15:03:13), #101 (15:03:22), #103 (15:03:32), #89 (15:04:48) — #89 avait un verdict **RÉSERVES** (commentaire du 2026-12-12T23:57Z) | API `/pulls/{89,100,101,103,105}` |
+| CI `main` sur `898090c497` | Backend FastAPI/PostgreSQL, Backend PG16, Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; **2 checks Android rouges = B-003** | Runs `49571066018` (jobs `152636436788` … `152636437543`, étape 8) et `49571066014` (job `152636435294`, étape 9) |
+| Déploiements `monty-saas-api` après déplacement de `main` | **4 échecs consécutifs de plus** : `8571228773` (`5971bfc1`, 15:03:33Z), `8571259731` (`54c4acaf`, 15:04:42Z), `8571296795` (`898090c4`, 15:05:58Z) — **B-001 persiste** | API `/deployments/{id}/statuses` |
+| Risque de démarrage API si `SENTRY_DSN` est défini | **reproduit** sur les pins de `main` (fastapi 0.168.0 / starlette 1.10.0 / sentry-sdk 2.19.2 + markupsafe) : `ImportError: jinja2 must be installed to use Jinja2Templates` → **B-008** | venv isolé, 2026-12-16T00:30Z ; `app/main.py:22` appelle `init_sentry()` sans garde |
 | CI `main` — Frontend, Firestore, Release guard | verts | Run `49042122113` |
 | CI `main` — Backend FastAPI/PostgreSQL | vert sur HEAD `09770f588a` | Run `49042122113` |
 | CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
@@ -52,7 +58,10 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | PR #98 `fix/ci-android-firebase-secret-diagnostics` | `open`, **brouillon**, base `main`, 6 fichiers (+538/−7), head `f843f3e4` — diagnostics Firebase, script d'injection validé et 2 tests d'invariant | API `/pulls/98` ; aucune revue rendue |
 | CI PR #98 (head `f843f3e4`, push `f843f3e`) | Backend FastAPI/PostgreSQL, Backend PG16, Frontend (2 jobs), Firestore, **Firebase config scripts (unit tests) — `Ran 18 tests … OK`**, Android Release guard, Vercel **verts** ; Supabase Preview sauté ; **2 checks Android rouges = B-003**, sans lien avec le diff | Runs `49426619527` (Monty CI #885) et `49426619674` (Android #143) ; jobs `152140535662` (étape 8) et `152140535545` (étape 9) ; job `152140535498` (18 tests) |
 | Tests du push `f843f3e` (local) | `scripts/tests/test_firebase_config_scripts.py` : **18 tests OK** ; mutation (rétablir `printf … \| base64 -d` dans `monty-ci.yml` **et** `android-instrumented.yml`) → **2 échecs**, dans `monty-ci.yml` seul → 1 échec | `python3 -m unittest`, 2026-12-15T00:15Z |
-| Revue PR #105 | déléguée à l'agent 08 (sécurité) ; **verdict non rendu** | conversation `dcab826ccc054ee1ba0eb45c98393a8a` |
+| Revue PR #105 | déléguée à l'agent 08 (sécurité) ; **verdict non rendu** ; PR **fusionnée le 2026-12-15T15:02:31Z sans revue GitHub** | conversation `dcab826ccc054ee1ba0eb45c98393a8a` ; API `/pulls/105` |
+| PR #90 `feat/cadastre-urbanisme-2026-12-12` | `open`, **brouillon**, base `main`, 6 commits, 11 fichiers (+1408/−2), `mergeable_state=unstable` (B-003) | API `/pulls/90` ; head `5a683c30` |
+| Push `5a683c30` (E2E urbanisme) | 1 fichier `monty-saas/frontend/e2e/urbanisme.spec.ts` (+33/−1) par `openhands-agent` ; **prémisse confirmée**, correctif **exact et suffisant** | `git show 5a683c30` ; log du job `152643908635` |
+| CI du push `5a683c30` | Frontend (2 jobs), Firestore, Backend FastAPI/PostgreSQL, Backend PG16, Android Release guard, Vercel **verts** ; **Playwright E2E `26 passed (1.2m)`** (test ajouté exécuté) ; **2 checks Android rouges = B-003** | Runs `49680827189` (job `153031445281`) et `49680827137` (jobs `153029355960` étape 8, `153029355445` étape 9) |
 
 ## Installation effective (2026-12-13)
 

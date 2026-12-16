@@ -112,3 +112,26 @@ Options :
 4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
 
 Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-008 — P1 — `main` porte une régression de démarrage de l'API quand `SENTRY_DSN` est défini
+
+- Constaté le : 2026-12-16T00:30Z par MON-AGENT 00 (cycle 00-15). Re-vérifié par reproduction locale.
+- Cause (reproduite) : `main` `898090c497` (fusion de la PR #89) épingle `starlette==1.10.0` et `sentry-sdk==2.19.2`. `sentry_sdk.init()` appelle `StarletteIntegration.patch_templates()`, qui importe `starlette.templating` **sans garde** ; Starlette 1.10.0 lève `ImportError: jinja2 must be installed to use Jinja2Templates` si `jinja2` est absent. `patch_templates()` ne sort tôt que si `markupsafe` est absent — or `markupsafe` est présent dans l'image backend via `alembic` → `Mako` → `MarkupSafe`.
+- Chemin d'exécution : `monty-saas/backend/app/main.py:22` appelle `init_sentry(settings)` dans `create_app()`, sans `try/except` autour de `sentry_sdk.init(...)` ; `app/core/observability.py:init_sentry` ne protège que `import sentry_sdk`. L'exception interrompt donc le démarrage.
+- Preuves :
+  - Reproduction 2026-12-16T00:30Z dans un venv isolé : `pip install fastapi==0.168.0 starlette==1.10.0 "sentry-sdk[fastapi]==2.19.2" markupsafe` puis `sentry_sdk.init(dsn=…)` → `ImportError: jinja2 must be installed to use Jinja2Templates`. Sans `markupsafe`, le même appel passe : la condition est bien la présence de `markupsafe`.
+  - `import starlette.templating` échoue seul (sans sentry) : `ImportError: jinja2 must be installed to use Jinja2Templates`.
+  - Revue indépendante de la PR #89 (agent 08, 2026-12-12T23:57Z) : verdict **RÉSERVES**, même reproduction, correctifs testés (`sentry-sdk==2.78.0`, ou `jinja2==3.1.5`, ou `try/except` autour de `sentry_sdk.init`). La PR a néanmoins été **fusionnée le 2026-12-15T15:04:48Z sans revue GitHub** (0 revue).
+  - La CI ne couvre pas ce chemin : aucun job ne définit `SENTRY_DSN` ; `Backend FastAPI & PostgreSQL Tests` est vert sur `898090c497` (run `49571066018`).
+  - `SENTRY_DSN` est bien prévu dans les déploiements : `monty-saas/coolify.compose.yml` lignes 93 et 149 (`SENTRY_DSN: ${SENTRY_DSN:-}`), `monty-saas/backend/.env.example` ligne 31.
+- Impact : si `SENTRY_DSN` est renseigné dans l'environnement d'exécution (Coolify/Render), l'API ne démarre plus du tout — indisponibilité totale, et non plus seulement une supervision absente. Si la variable est vide, l'impact est nul. **La valeur réelle dans les environnements de déploiement n'est pas accessible à l'agent.**
+- Interaction avec B-001 : les déploiements `monty-saas-api` échouaient déjà avant cette fusion (depuis 2026-11-30) ; `898090c497` ajoute 1 échec de plus (`8571296795`, 2026-12-15T15:05:58Z). B-008 est donc un risque **supplémentaire**, pas la cause prouvée de B-001.
+- Limite d'autonomie : `main` est hors autonomie (pas de push, pas de fusion, protection non vérifiable B-002) et la correction touche une dépendance runtime + le chemin de démarrage en production → décision humaine.
+
+Options :
+1. **Ajouter `jinja2==3.1.5` à `monty-saas/backend/requirements.txt`** — avantages : testé par la revue, correctif minimal, aucune autre modification ; inconvénients : ajoute une dépendance qui n'est pas utilisée par le code applicatif. Recommandé si `SENTRY_DSN` est renseigné.
+2. **Encaisser `sentry_sdk.init` dans un `try/except`** dans `init_sentry` — avantages : la supervision ne peut plus empêcher le démarrage, quel que soit le pin ; inconvénients : masque une erreur de configuration (à journaliser). Recommandé en complément.
+3. **Passer à `sentry-sdk==2.78.0`** — avantages : corrige la cause, testé par la revue ; inconvénients : montée de version supplémentaire à valider (l'option `send_default_pii` disparaît en 3.x, ne pas sauter en 3.1.0).
+4. **Ne rien faire** — avantages : aucun ; inconvénients : risque d'indisponibilité totale dès que la supervision est activée.
+
+Décision attendue : confirmer si `SENTRY_DSN` est renseigné en production, puis option 1+2 (recommandé) ou 3.

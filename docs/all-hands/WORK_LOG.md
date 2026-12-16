@@ -628,3 +628,57 @@ La documentation ajoutée par ce push est donc factuellement exacte. Elle clôt 
 - Défini : vérifier le push et sa CI. Réalisé : vérification, mutation, revérification de la chronologie, mise à jour documentaire unique.
 - Testé : oui (18 tests locaux + job CI `152140535498`). Fusionné : **non**. Déployé : **non**. Vérifié : contenu du diff, CI du commit, exactitude des chiffres publiés.
 - Non vérifié : contenu réel des secrets Firebase (HTTP 403), protection de `main` (B-002), comportement en production (B-001), revue indépendante de #98 (aucune).
+
+## 2026-12-16T00:10–00:40Z — Cycle 00-15 : vérification du push `5a683c30` (E2E urbanisme, PR #90)
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-cycle-00-15-push-5a683c3` (PR dédiée vers `docs/all-hands-mon-agent-team-2026-12-13`). Aucune fusion, aucun push sur `main`, aucune action irréversible.
+
+### 1. Événement reçu
+| Champ | Valeur |
+|---|---|
+| Commit | `5a683c3017f6dce4e1e443f195027740930c7551` — `test(geo): align urbanisme E2E with IGN availability labels` |
+| Auteur / committer | `openhands` (`openhands@all-hands.dev`), 2026-12-16T00:10:05Z |
+| Branche | `feat/cadastre-urbanisme-2026-12-12` — **pas `main`** : aucun push direct sur `main`, pas d'alerte de sécurité requise |
+| Fichiers | 1 seul : `monty-saas/frontend/e2e/urbanisme.spec.ts` (+33/−1) |
+| Parent | `f4a28bceb` (`fix(web): distinguish empty IGN responses from returned data`, auteur humain, 1 fichier `UrbanismeView.tsx`) |
+| PR associée | **#90** `feat(geo): real IGN cadastre & urbanisme parcel context (API + /urbanisme page)`, `open`, **brouillon**, base `main`, 6 commits, 11 fichiers (+1408/−2) |
+
+### 2. Prémisse du commit vérifiée (avant de conclure quoi que ce soit)
+- Échec du parent **confirmé** : run `49570946720`, job Playwright `152643908635`, étape 10 « Run Playwright E2E » en échec, avec `Locator: getByText('Données indisponibles')`, `> 148 | await expect(page.getByText("Données indisponibles")).toBeVisible();` et `1 failed / 24 passed`. Le message de commit décrit donc un échec réel, pas une hypothèse.
+- Chaîne réellement affichée par le composant à `f4a28bceb` (`UrbanismeView.tsx`, lignes 182-190 et 207-211) : `Services IGN indisponibles` / `Aucune donnée publiée trouvée` / `Données publiées trouvées`, plus le message `Les services IGN ont répondu, mais aucune entité publiée n'a été trouvée pour ce point.` — les trois assertions du nouveau spec correspondent exactement.
+- `has_data` existe bien de bout en bout : `types.ts:1347`, `cadastre_urbanisme_service.py:204`, test backend `test_cadastre_urbanisme.py:215`. Le champ ajouté à la fixture n'invente donc pas un contrat.
+- Aucune occurrence résiduelle de `Données indisponibles` dans `monty-saas` sur le head : le spec n'est pas seulement corrigé, il est cohérent avec le reste du dépôt.
+
+### 3. CI du head `5a683c30` (vérifiée, terminée)
+| Check | Résultat | Preuve |
+|---|---|---|
+| Playwright E2E (CRM acquéreur/vendeur) | **vert — `26 passed (1.2m)`**, test ajouté `une réponse IGN vide n'est pas présentée comme des données publiées` **exécuté et passé** | Run `49680827189`, job `153031445281` |
+| Frontend lint, typecheck and production build | vert | Run `49680827189`, job `153029357410` |
+| Backend tests with PostgreSQL 16 | vert | Run `49680827189`, job `153029357921` |
+| Backend FastAPI & PostgreSQL Tests, Frontend Next.js Typecheck & Build, Firestore Security Rules, Android Release guard, Vercel (2 statuts) | verts | Run `49680827137` ; check-runs du commit |
+| Android Kotlin Unit Tests & Firebase Config Check | **rouge = B-003** — étape 8, `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, exit 4 | Run `49680827137`, job `153029355960` |
+| Emulator install, launch, auth & backend calls | **rouge = B-003** — étape 9, même message, même code | Run `49680827187`, job `153029355445` |
+
+Le seul diff du push est un fichier de test : il ne peut pas provoquer B-003. Les deux échecs sont donc préexistants, comme sur `main` et sur toutes les branches.
+
+### 4. Décision sur le push
+**Aucun correctif à apporter.** Le push corrige un échec réel, la correction est exacte, suffisante, et la CI le prouve (Playwright vert, 26 tests dont le nouveau). Créer une branche de correctif aurait dupliqué un travail déjà fait. Statut : **vérifié**, non fusionné (PR #90 reste un brouillon, `main` hors autonomie).
+
+### 5. Faits nouveaux découverts pendant l'audit (hors périmètre du push, mais matériels)
+1. **`main` a avancé** : `f623fbc492` → `898090c497` (2026-12-15T15:04:47Z), soit 6 commits : `5971bfc1` (#105), `3f975734`, `fe5cebb4` (#100), `675ec5e6` (#101), `54c4acaf` (#103), `898090c4` (#89).
+2. **5 PR fusionnées en 2 min, sans aucune revue GitHub** (`review_comments = 0` sur les 5) : #105 15:02:31Z, #100 15:03:13Z, #101 15:03:22Z, #103 15:03:32Z, #89 15:04:48Z. Les documents indiquaient encore « revue 08 non rendue » pour #103 et #105 : la fusion a eu lieu avant tout verdict.
+3. **La PR #89 a été fusionnée contre un verdict RÉSERVES** (commentaire de revue du 2026-12-12T23:57:41Z) qui documentait une régression de démarrage reproductible quand `SENTRY_DSN` est défini.
+4. **Tête réelle de #103** : `b78c5dcc` (et non `a091ae5a`, valeur figée dans `STATUS.md`).
+5. **B-001 persiste et s'aggrave en nombre d'échecs** : `monty-saas-api` a échoué sur `8571228773` (`5971bfc1`, 15:03:33Z), `8571259731` (`54c4acaf`, 15:04:42Z) et `8571296795` (`898090c4`, 15:05:58Z). Aucun succès depuis `341a4816e8` (2026-11-27).
+6. **B-008 (nouveau)** : la régression `SENTRY_DSN` est **reproduite** sur les pins désormais dans `main`. Détail, preuves et options dans `BLOCKERS.md`. Reproduction : venv isolé, `pip install fastapi==0.168.0 starlette==1.10.0 "sentry-sdk[fastapi]==2.19.2" markupsafe`, puis `sentry_sdk.init(dsn=…)` → `ImportError: jinja2 must be installed to use Jinja2Templates`. Sans `markupsafe`, l'appel passe : la condition est la présence de `markupsafe`, apportée dans l'image par `alembic` → `Mako` → `MarkupSafe`. `app/main.py:22` appelle `init_sentry(settings)` sans garde.
+
+### 6. Ce que ce cycle ne fait pas
+- Pas de correctif sur `main` ni sur la branche de la PR #90 : hors autonomie (`main` protégé non vérifiable, B-002) et la correction de B-008 touche une dépendance runtime en production.
+- Pas de fusion, pas de force-push, pas de fermeture de PR, PR #4 non touchée.
+- Pas de conclusion sur l'impact réel de B-008 en production : la valeur de `SENTRY_DSN` dans Coolify/Render n'est pas accessible (aucun accès aux dashboards).
+
+### 7. Statuts
+- Défini : vérifier le push et sa CI, corriger si un échec y est lié. Réalisé : vérification complète, aucune correction nécessaire, faits nouveaux documentés.
+- Testé : oui — Playwright `26 passed` (job `153031445281`), reproduction locale de B-008, cohérence des chaînes vérifiée dans le code du parent.
+- Fusionné : **non**. Déployé : **non**. Vérifié : contenu du diff, prémisse du message de commit, CI du head, état réel de `main`, échecs de déploiement.
+- Non vérifié : valeur des secrets Firebase et de `SENTRY_DSN` (HTTP 403 / pas d'accès Render), protection de `main` (B-002), comportement en production (B-001), revue indépendante de la PR #90 (aucune).
