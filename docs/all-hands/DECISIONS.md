@@ -136,6 +136,21 @@ Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a68
 Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
 Vérification CI : run `49680827189` sur `5a683c3` — Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`) ; les 2 checks Android restent rouges = B-003. Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
 
+## Décisions du cycle 00-21 — 2026-12-16
+
+### D-2026-12-16-02 — B-008 traité : le démarrage de l'API ne dépend plus de l'init Sentry, PR #108 en brouillon
+Décideur : MON-AGENT 00. Tâche bornée choisie à l'audit de reprise : B-008 (P1), régression de démarrage sur `main`, seule tâche P1 non bloquée par une décision humaine.
+Constat vérifié sur `main` `898090c497`, venv + `requirements.txt` épinglé, `jinja2` absent : `from app.main import create_app; create_app()` avec `SENTRY_DSN` défini lève `ImportError: jinja2 must be installed to use Jinja2Templates` (exit 1) ; sans `SENTRY_DSN`, le même code démarre (exit 0). `app/main.py` instancie l'application au niveau module, donc l'exception tue l'import du module : la télémétrie, dépendance optionnelle, devient un point de panne unique de l'API.
+Périmètre strict : `monty-saas/backend/app/core/observability.py` (+12/−6) et un nouveau fichier de tests. Aucun autre fichier, aucun secret, aucune migration, aucun workflow.
+Correctif : encapsuler `sentry_sdk.init()` ; en cas d'échec, journaliser `sentry_init_failed` avec la trace et retourner `False`. Aucun contrôle d'authentification, de RLS ou de permission n'est modifié.
+Preuves : 3 tests de non-régression ; 2 d'entre eux échouent sur le code d'avant correctif (démarrage réel de `app.main` avec DSN, absorption de l'exception) ; suite backend `388 passed, 164 skipped` sur `origin/main` → `391 passed, 164 skipped` avec le correctif ; CI du commit `87498910` : Backend FastAPI/PostgreSQL `Ran 555 tests … OK (skipped=11)` avec les 3 nouveaux tests verts, Backend PG16, Frontend, Firestore, Release guard et Vercel verts, 2 checks Android rouges = B-003.
+Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) revue indépendante 08 demandée et non rendue (conversation `80ca6701…`) ; (3) protection de `main` non vérifiable (B-002) ; (4) une fusion dans `main` déclenche les déploiements Render de production (D-2026-12-12-02).
+Arbitrage documenté : la PR #96 (montée `sentry-sdk` 2.19.2 → 2.78.0) corrige aussi le déclencheur — vérifié expérimentalement, le démarrage passe avec 2.78.0 — mais elle est en conflit (`mergeable_state: dirty`) et sans revue. Le garde-fou de #108 protège des dérives futures de version ; les deux correctifs sont complémentaires, pas redondants. Aucune des deux PR n'est rebasée ni fusionnée par ce cycle.
+Réserve de sécurité assumée, à trancher par la revue 08 : en cas d'échec d'init, la télémétrie reste désactivée avec un simple avertissement. C'est une perte d'observabilité, pas une perte de contrôle d'accès ; un niveau `ERROR` ou une alerte externe pourrait être exigé.
+
+### D-2026-12-16-03 — Un seul commit documentaire pour ce cycle, numéroté 00-21
+Décideur : MON-AGENT 00. Ce cycle n'est pas déclenché par un push : il produit un fait matériel (correctif de démarrage + PR #108). Conformément à D-2026-12-14-05 et D-2026-12-14-07, un seul commit documentaire est poussé, sur une branche dédiée (`docs/all-hands-cycle-00-21-sentry-b008`). Numérotation : l'issue #87 porte déjà les cycles 00-15 à 00-20 (produits par des sessions parallèles, conséquence de B-007) ; ce rapport prend le numéro libre suivant, 00-21, sans réécrire l'historique.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
