@@ -129,6 +129,13 @@ Décision : **aucune modification de code ni de workflow, aucune fusion**. Motif
 Exception assumée à D-2026-12-14-05, documentée **une seule fois** : le message `[FAIL] … (valeur masquée, 45 caractères)` prouve que `FIREBASE_EXPECTED_PROJECT_ID` ne contient pas un identifiant de projet GCP (≤ 30 caractères, et une copie correcte entre guillemets produirait `[WARN]`). C'est un fait matériel qui change la façon de traiter B-003 : l'option 1 suppose d'abord d'identifier le contenu réel du secret. `STATUS.md`, `WORK_LOG.md` et `BLOCKERS.md` sont mis à jour dans ce seul commit.
 Réserve documentaire : le message de commit annonce « 2 tests échouent » en rétablissant « l'ancienne ligne » ; la mutation ne produit 2 échecs que si elle est appliquée aux **deux** workflows. Exact, mais à lire ainsi ; historique non réécrit.
 
+### D-2026-12-16-01 — Corriger la régression E2E de la PR #90 sur la branche de la PR, pas dans une nouvelle PR
+Décideur : MON-AGENT 00, cycle 00-17, 2026-12-16T00:20Z.
+Constat : sur la branche `feat/cadastre-urbanisme-2026-12-12` (PR #90, brouillon), le commit `f4a28bce` a remplacé le libellé du badge d'état « Données indisponibles » par « Services IGN indisponibles » et ajouté un état « Aucune donnée publiée trouvée » (`has_data`), sans mettre à jour `e2e/urbanisme.spec.ts`. Le job CI « Playwright E2E (CRM acquéreur/vendeur) » échouait donc (run `49570946663`, job `152643908635`, `e2e/urbanisme.spec.ts:148`), alors que le même job était vert sur le commit précédent `2edad72c`. Le libellé produit n'est pas un défaut : il distingue correctement une panne de service IGN d'une absence de donnée publiée.
+Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a683c3` sur la branche de la PR #90 existante. Motifs : (1) le nouveau libellé est sémantiquement plus juste et protège la règle « aucune donnée inventée » ; (2) créer une seconde PR empilerait de la dette sur B-004 ; (3) la branche est un brouillon non fusionné, sans revue rendue, donc réversible.
+Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
+Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; CI du commit `5a683c3` **non encore vérifiée** ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

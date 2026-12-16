@@ -628,3 +628,36 @@ La documentation ajoutée par ce push est donc factuellement exacte. Elle clôt 
 - Défini : vérifier le push et sa CI. Réalisé : vérification, mutation, revérification de la chronologie, mise à jour documentaire unique.
 - Testé : oui (18 tests locaux + job CI `152140535498`). Fusionné : **non**. Déployé : **non**. Vérifié : contenu du diff, CI du commit, exactitude des chiffres publiés.
 - Non vérifié : contenu réel des secrets Firebase (HTTP 403), protection de `main` (B-002), comportement en production (B-001), revue indépendante de #98 (aucune).
+
+## 2026-12-16T00:04–00:35Z — Cycle 00-17 : audit de reprise, `main` avancé, régression E2E de la PR #90 corrigée
+
+Agent : MON-AGENT 00. Branche de code : `feat/cadastre-urbanisme-2026-12-12` (PR #90, brouillon). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
+Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue #87 mentionne des cycles 00-15 et 00-16 produits par des sessions parallèles. La dérive de numérotation est une conséquence de B-007 ; elle n'est pas réécrite ici.
+
+### 1. Audit lecture seule (API REST GitHub, `gh` non authentifié)
+- `main` : **`898090c497`** (2026-12-15T15:04:47Z), 6 commits du propriétaire `alexandredmingues-cloud` : `5971bfc1` (suppression du résolveur de rôle Firebase mort), `3f975734` (libellé des temps de trajet), `fe5cebb4` (plafonnement des rôles Firebase au rôle `agency_memberships`), `675ec5e6` (session fail-closed), `54c4acaf` (revalidation RNIC en base), `898090c4` (montée des dépendances backend).
+- PR : **#100, #101, #103 et #105 sont `merged: true`** (2026-12-15T15:02:31Z, 15:03:13Z, 15:03:22Z, 15:03:32Z). Les quatre correctifs préparés en brouillon par les cycles 00-11 à 00-13 sont donc **fusionnés par le propriétaire**, sans passer par une revue indépendante rendue : la revue 08 de #103 et la revue 09 de #105 restent **non rendues**.
+- PR ouvertes : **44** (42 brouillons). Branches : **296** (182 `docs/master-progress-*`).
+- CI `main` `898090c4` : run `49571066018` — Backend `152636436788`, Frontend `152636437320`, Firestore `152636437543`, Release guard `152636437208` **verts** ; Android Kotlin `152636437340` étape 8 **rouge** et run `49571066014` Emulator `152636435294` étape 9 **rouge** = B-003 (message et code 4 identiques).
+- Déploiements : `monty-site` `8571244684` et `monty-saas-web` `8571244669` **verts** ; `monty-saas-api` **`failure`** sur les trois nouveaux déploiements `8571228773` (`5971bfc1`), `8571259731` (`54c4acaf`), `8571296795` (`898090c4`, échec à 15:05:58Z). B-001 **confirmé sur le nouveau `main`** : 12 échecs consécutifs.
+- Anomalie détectée : sur la PR #90, le job « Playwright E2E (CRM acquéreur/vendeur) » est **vert** sur `2edad72c` (run `49570919902`) et **rouge** sur `f4a28bce` (run `49570946663`, job `152643908635`) — soit une régression introduite par le dernier commit.
+
+### 2. Tâche bornée traitée — E2E urbanisme de la PR #90
+- Cause racine lue dans le log CI : `f4a28bce` a remplacé le badge « Données indisponibles » par « Services IGN indisponibles » et ajouté l'état « Aucune donnée publiée trouvée » (`has_data`), sans mettre à jour `e2e/urbanisme.spec.ts:148`, qui asserte encore l'ancienne chaîne. Le libellé produit est **correct** (il distingue une panne de service d'une absence de donnée publiée) : c'est le test qui est faux.
+- Correctif `5a683c3` (1 fichier, +33/−1) : assertion sur le libellé courant avec `exact: true` (le texte du motif contient aussi « Services IGN indisponibles », donc une assertion non exacte serait ambiguë), ajout de `has_data: true` au fixture de base (champ désormais obligatoire dans `ParcelContextResult`), nouveau test « une réponse IGN vide n'est pas présentée comme des données publiées » qui couvre l'état `available=true` + `has_data=false`.
+- Preuves locales (2026-12-16T00:15–00:25Z, backend `uvicorn` local sur `:8100` sans PostgreSQL, routes API simulées par Playwright) :
+  - spec corrigé → **5 tests passed (13,8 s)** ;
+  - spec d'origine rejoué sur le même code → **1 failed, 3 passed** sur le test « une indisponibilité IGN est affichée sans inventer de parcelle » (même assertion que la CI) : le test protège donc bien le comportement, la correction n'est pas cosmétique ;
+  - `npm run lint` et `npm run typecheck` → verts.
+- Portée : un seul fichier de test, aucune ligne applicative, aucun workflow, aucun secret, aucune migration. Poussé sur la branche de la PR #90 (brouillon), pas de nouvelle PR (D-2026-12-16-01).
+
+### 3. Revue indépendante
+- Déléguée à l'agent 09 (QA) : conversation `165f6870b6c64f04b903415f1cc5751b`, mission de revue de la PR #90 (lecture seule, verdict à publier sur la PR). **Verdict non rendu** à la clôture de ce cycle. Une seule délégation effectuée.
+
+### 4. Statuts (distincts)
+- **Défini** : corriger la régression E2E de la PR #90 ; re-vérifier B-001/B-003/B-004 sur le nouveau `main`.
+- **Réalisé** : audit complet, correctif `5a683c3` poussé, documentation mise à jour (ce journal, `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`), délégation QA.
+- **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
+- **Fusionné** : non (PR #90 reste un brouillon, non revue par un tiers à ce stade). **Déployé** : non. **Vérifié en CI** : non — la CI du commit `5a683c3` reste à vérifier au cycle suivant.
+- **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.

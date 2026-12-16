@@ -1,10 +1,9 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-15T00:20Z — cycle 00-14 : vérification du push `f843f3e` (branche `fix/ci-android-firebase-secret-diagnostics`, **PR #98** brouillon) — tests d'invariant Firebase **18 OK** en local et en CI, efficacité vérifiée par mutation (2 échecs), **aucun correctif nécessaire** ; fait nouveau B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères**, donc ce n'est pas un `project_id` GCP (≤ 30) — le secret est malformé, pas seulement différent. `main` inchangé (`f623fbc492`).
-Cycle précédent : 00-13 — audit de reprise puis tâche **A-11** traitée sur branche dédiée (suppression du résolveur de rôle Firebase mort de `app/core/security.py`, **PR #105 en brouillon**, non fusionnée). `main` inchangé (`f623fbc492`), CI `main` rouge = B-003 préexistant, revue indépendante 08 de #103 et de #105 **non rendue**.
-Cycle précédent : 00-12 — vérification du push `a091ae5a` (PR #103), aucun correctif nécessaire.
-Cycle précédent : 00-11 — audit de reprise et correctif de sécurité A-12 sur branche dédiée (PR #103).
-Dernier audit : 2026-12-15T00:05Z — `main` inchangé (`f623fbc492`, 2026-12-12T23:55Z), **50 PR ouvertes**, **286 branches**, CI `main` en échec (runs `49042818734` / `49042818764`, B-003) ; détail dans `WORK_LOG.md` cycle 00-13.
+Dernière mise à jour : 2026-12-16T00:30Z — cycle 00-17 : **`main` a avancé** à `898090c497` (2026-12-15T15:04:47Z, 6 commits du propriétaire). Les PR **#100, #101, #103 et #105 ont été fusionnées** par le propriétaire le 2026-12-15 entre 15:02Z et 15:03Z (plafonnement des rôles Firebase, revalidation de session fail-closed, revalidation RNIC en base, suppression du résolveur de rôle mort). Tâche bornée du cycle : **régression E2E de la PR #90 corrigée** — le commit `f4a28bce` a renommé le libellé du badge d'état sans mettre à jour `e2e/urbanisme.spec.ts` ; correctif `5a683c3` poussé sur la branche de la PR (5 tests Playwright OK en local, ancien spec en échec sur le même code = preuve par mutation).
+Cycle précédent : 00-14 — vérification du push `f843f3e` (PR #98 brouillon), 18 tests d'invariant Firebase OK, B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères** (impossible pour un `project_id` GCP ≤ 30) → secret malformé.
+Cycle précédent : 00-13 — A-11 (PR #105, résolveur de rôle Firebase mort), non fusionnée à l'époque, **depuis fusionnée**.
+Dernier audit : 2026-12-16T00:10Z — `main` `898090c497`, **44 PR ouvertes** (42 brouillons), **296 branches** (182 `docs/master-progress-*`), CI `main` en échec sur les 2 checks Android uniquement (B-003) ; détail dans `WORK_LOG.md` cycle 00-17.
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; chaque commit documentaire relance l'automatisation (B-007). Atténuation D-2026-12-14-05 : plus de commit documentaire en réponse à un push documentaire — rapport en issue #87 uniquement. Correction de fond = configuration d'automatisation, décision humaine.
 
@@ -13,9 +12,14 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Élément | État | Preuve |
 |---|---|---|
 | Branche par défaut | `main` | API `/repos` |
-| HEAD `main` | `f623fbc492` (2026-12-12T23:55:37Z, documentaire) — audit fait sur `09770f588a` | API `/commits/main` |
-| CI `main` — Frontend, Firestore, Release guard | verts | Run `49042122113` |
-| CI `main` — Backend FastAPI/PostgreSQL | vert sur HEAD `09770f588a` | Run `49042122113` |
+| HEAD `main` | `898090c497` (2026-12-15T15:04:47Z, 6 commits du propriétaire) | API `/commits?sha=main` |
+| PR #100 / #101 / #103 / #105 | **fusionnées** par le propriétaire le 2026-12-15 (15:02:31Z, 15:03:13Z, 15:03:22Z, 15:03:32Z) | API `/pulls/{n}` → `merged: true` |
+| CI `main` (`898090c4`) — Backend, Frontend, Firestore, Release guard | verts | Runs `49571066018` (jobs `152636436788`, `152636437320`, `152636437543`, `152636437208`) |
+| CI `main` (`898090c4`) — Android Kotlin / Emulator | **rouges = B-003** (étape 8 et étape 9, `project_id='gen-lang-client-0330245181'`, exit 4) | Jobs `152636437340`, `152636435294` |
+| Déploiements `main` `898090c4` | `monty-site` et `monty-saas-web` **verts** (2026-12-15T15:04:22Z / 15:04:26Z) ; `monty-saas-api` **en échec** | Déploiements `8571244669`, `8571244684`, `8571296795` (`failure` à 15:05:58Z) |
+| PR #90 `feat/cadastre-urbanisme-2026-12-12` | `open`, **brouillon**, base `main`, 11 fichiers (+1376/−2), tête `5a683c3` (correctif E2E du cycle 00-17) | API `/pulls/90` |
+| Régression E2E de la PR #90 | **corrigée** : `f4a28bce` renommait « Données indisponibles » en « Services IGN indisponibles » sans mettre à jour le spec ; `e2e/urbanisme.spec.ts` aligné + nouveau test `has_data=false` | Run CI `49570946663` job `152643908635` (échec) ; 5 tests OK en local le 2026-12-16T00:20Z ; ancien spec rejoué → 1 échec (preuve par mutation) |
+| Revue QA de la PR #90 | **déléguée** à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`) — verdict non rendu | API OpenHands, 2026-12-16T00:12Z |
 | CI `main` — Android Kotlin / google-services | **rouge** (préexistant, toutes branches) | `verify_firebase_config.py` exit 4 : `project_id='gen-lang-client-0330245181' != attendu '***'` — voir B-003 |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `6276006`) | 4 jobs verts, Android rouge préexistant (B-003) | Runs `49043979673` (Backend, Frontend, Firestore, Release verts) et `49043979693` |
 | CI branche `docs/all-hands-mon-agent-team-2026-12-13` (commit `109a18c`, cycle 00-6, vérifié 00-7) | Backend **533 tests OK (11 ignorés)**, Frontend, Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges** = B-003 (`project_id='gen-lang-client-0330245181'`, exit 4) | Runs `49183294396` et `49183294377` ; jobs `151301014159` (Backend), `151301014165` et `151301013877` (Android) |
@@ -28,9 +32,9 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | CI branche `fix/ci-firebase-expected-project-2026-12-13` (commit `fab2b923fa`, PR #97) | Frontend, Firestore, Android Release et Backend verts ; Android rouge préexistant (B-003) ; Backend PG16 du workflow CRM en cours | Runs `49044337141`, `49044337077`, `49044323693` |
 | Reproduction locale du contrôle Firebase | exit 4 sur mismatch de `project_id`, exit 0 sur valeur correcte | `scripts/verify_firebase_config.py` + `google-services.json` synthétique, 2026-12-13T00:18Z |
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
-| Déploiement `monty-saas-api` | **rouge depuis 2026-11-30** | 9 échecs consécutifs, dernier succès `341a4816e8` ; dernier déploiement `8504073404` toujours `failure` (2026-12-12T23:49:14Z) |
+| Déploiement `monty-saas-api` | **rouge depuis 2026-11-30 — confirmé sur le nouveau `main`** | 12 échecs consécutifs ; nouveaux échecs `8571228773` (`5971bfc1`, 15:03:33Z), `8571259731` (`54c4acaf`, 15:04:42Z), `8571296795` (`898090c4`, 15:05:58Z) ; dernier succès `341a4816e8` (2026-11-27). B-001 |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets, re-vérifié 2026-12-14T00:04Z |
-| PR ouvertes | **50** (48 brouillons, 35 vers `main`) | API `/pulls`, 2026-12-15T00:05Z |
+| PR ouvertes | **44** (42 brouillons) — baisse de 6 grâce aux fusions du 2026-12-15 | API `/pulls`, 2026-12-16T00:10Z |
 | PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
 | PR #98 (branche `fix/ci-android-firebase-secret-diagnostics`) | `open`, brouillon, 6 fichiers (+472/−7), non fusionnée — diagnostics CI Firebase | API `/pulls/98` |
 | PR #99 (branche `docs/master-progress-continuous-grok-2026-12-13`) | `open`, brouillon, 1 fichier (+48/−50) — registre `docs/MON_AGENT_MASTER_PROGRESS.md` | API `/pulls/99` ; runs `49163870118`, `49163870159` (Android rouge B-003) |
@@ -39,7 +43,7 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
 | CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
 | Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
-| Branches | **286** (155 `docs/master-progress-*`) | API `/branches`, 2026-12-15T00:05Z |
+| Branches | **296** (182 `docs/master-progress-*`) — la dette continue de croître (B-004, B-007) | API `/branches`, 2026-12-16T00:10Z |
 | PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T01:04Z |
 | PR #102 | `open`, **brouillon**, base `docs/all-hands-mon-agent-team-2026-12-13`, 2 commits (+113/−5) — la boucle documentaire B-007 a continué après le cycle 00-10 | API `/pulls/102` |
 | PR #103 `fix/security-rnic-tenant-revalidation-2026-12-14` | `open`, **brouillon**, base `main` `f623fbc`, 2 fichiers applicatifs (+20/−31) + 1 fichier de tests (7 tests) — correctif A-12 | API `/pulls/103` ; commit `a091ae5` |
