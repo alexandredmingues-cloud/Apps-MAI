@@ -18,6 +18,7 @@ const ADDRESS = {
 function parcelContext(overrides: Record<string, unknown> = {}) {
   return {
     available: true,
+    has_data: true,
     partial: false,
     cached: false,
     location: { lat: 43.606, lon: 3.883 },
@@ -120,6 +121,7 @@ test.describe("Cadastre & urbanisme (IGN)", () => {
     await expect(page.getByText("Périmètre des abords")).toBeVisible();
     await expect(page.getByRole("cell", { name: "Licence Ouverte 2.0 (Etalab)" }).first()).toBeVisible();
     await expect(page.getByText("L'absence de zone ne signifie jamais que le terrain est constructible.")).toBeVisible();
+    await expect(page.getByText("Données publiées trouvées", { exact: true })).toBeVisible();
   });
 
   test("une indisponibilité IGN est affichée sans inventer de parcelle", async ({ page }) => {
@@ -127,6 +129,7 @@ test.describe("Cadastre & urbanisme (IGN)", () => {
       page,
       parcelContext({
         available: false,
+        has_data: false,
         partial: false,
         municipality: null,
         parcel: null,
@@ -145,8 +148,37 @@ test.describe("Cadastre & urbanisme (IGN)", () => {
     await page.getByRole("button", { name: "Rechercher" }).click();
     await page.getByRole("button", { name: /12 Rue de la Loge/ }).click();
 
-    await expect(page.getByText("Données indisponibles")).toBeVisible();
+    await expect(page.getByText("Services IGN indisponibles", { exact: true })).toBeVisible();
     await expect(page.getByText(/Aucune donnée n'est affichée/)).toBeVisible();
+    await expect(page.getByText("34172000HL0374")).toHaveCount(0);
+  });
+
+  test("une réponse IGN vide n'est pas présentée comme des données publiées", async ({ page }) => {
+    await mockIgn(
+      page,
+      parcelContext({
+        available: true,
+        has_data: false,
+        municipality: null,
+        parcel: null,
+        parcel_status: "NOT_FOUND",
+        zoning: [],
+        urbanism_status: "NOT_COVERED",
+        prescriptions: [],
+        servitudes: [],
+        sources: [],
+        reason: null,
+      })
+    );
+    await page.goto("/urbanisme");
+
+    await page.getByLabel("Adresse du terrain").fill("12 rue de la loge montpellier");
+    await page.getByRole("button", { name: "Rechercher" }).click();
+    await page.getByRole("button", { name: /12 Rue de la Loge/ }).click();
+
+    await expect(page.getByText("Aucune donnée publiée trouvée", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Les services IGN ont répondu, mais aucune entité publiée/)).toBeVisible();
+    await expect(page.getByText("Données publiées trouvées", { exact: true })).toHaveCount(0);
     await expect(page.getByText("34172000HL0374")).toHaveCount(0);
   });
 
