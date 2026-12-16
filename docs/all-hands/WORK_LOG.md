@@ -661,3 +661,41 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
+
+## 2026-12-16T00:24–00:50Z — Cycle 00-18 : revue de la PR #106 (rapport documentaire, cycle 00-15)
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-cycle-00-18-review-pr106` (PR dédiée vers `docs/all-hands-mon-agent-team-2026-12-13`). Aucune fusion, aucun push sur `main`, branche de la PR #106 **non modifiée**, PR #4 non touchée.
+
+### 1. Objet de la PR #106
+Rapport documentaire du cycle 00-15 : vérification du push `5a683c30` (E2E urbanisme, PR #90) + 3 fichiers (`BLOCKERS.md`, `STATUS.md`, `WORK_LOG.md`, +90/−4). Auteur `alexandredmingues-cloud` (session OpenHands), **brouillon**, base `docs/all-hands-mon-agent-team-2026-12-13`, head `fb724ade8e`.
+
+### 2. Critères de fusion examinés
+| Critère | Résultat | Preuve |
+|---|---|---|
+| Branche cible | `docs/all-hands-mon-agent-team-2026-12-13`, **pas `main`** — pas de contournement de protection | API `/pulls/106` |
+| Conflits | **`mergeable=CONFLICTING`, `merge_state_status=DIRTY`** — la base a reçu le cycle 00-17 (`c645529`), qui réécrit les mêmes sections de `STATUS.md` et `WORK_LOG.md` | API `/pulls/106` ; `git merge-base --is-ancestor c645529 fb724ade8e` → faux |
+| Redondance de contenu | **oui pour la vérification du push** : la base documente déjà le même push en cycle 00-17 (Playwright vert, B-003 seul) | `git show c645529:docs/all-hands/WORK_LOG.md` ligne 632 |
+| CI | seuls les checks Vercel tournent (pass) ; aucun job de code, cohérent avec un diff 100 % documentaire | `gh pr checks 106` |
+| Revue indépendante | **aucune** — 0 revue, 1 commentaire (bot Vercel) | API `/pulls/106/reviews`, `/issues/106/comments` |
+| Contenu unique | **oui** : l'entrée **B-008** est absente de la base (`grep B-008` sur `c645529:BLOCKERS.md` → 0) | vérifié |
+
+### 3. Vérification indépendante de B-008 (fait matériel)
+Reproduction locale en venv isolé, 2026-12-16T00:35Z, pins de `main` `898090c497` (`fastapi==0.168.0`, `starlette==1.10.0`, `sentry-sdk[fastapi]==2.19.2`, `alembic==1.14.0`) :
+- (a) `import starlette.templating` → `ImportError: jinja2 must be installed to use Jinja2Templates` (`starlette/templating.py:28`).
+- (b) `sentry_sdk.init(dsn=…)` avec `markupsafe 3.0.4` → même `ImportError`, pile dans `sentry_sdk/integrations/starlette.py`.
+- (c) `pip uninstall markupsafe` puis même appel → `INIT OK` : `patch_templates()` sort tôt sans `markupsafe` (lignes 545-551).
+- (d) `jinja2` absent (`pip list` : `MarkupSafe` seul).
+Le chemin de démarrage est bien non protégé : `app/main.py:22` appelle `init_sentry(settings)` dans `create_app()` sans `try/except`, et `init_sentry` ne protège que `import sentry_sdk`. **B-008 est confirmé, indépendamment du cycle 00-15.**
+Correctif déjà en brouillon : **PR #96** (`sentry-sdk==2.78.0` + `tests/test_sentry_startup.py`), `open`, `CONFLICTING`, sans revue indépendante.
+
+### 4. Décision
+- **PR #106 : NE PAS FUSIONNER.** Trois critères manquent : conflit réel avec la base, contenu de vérification déjà remplacé par le cycle 00-17, aucune revue indépendante. Fermeture recommandée au propriétaire (action humaine : la session ne ferme pas la PR d'un autre cycle).
+- **B-008 préservé** : l'entrée est reprise dans `BLOCKERS.md` sur cette branche, avec la reproduction indépendante et le renvoi vers la PR #96, afin que l'information ne disparaisse pas avec la PR #106.
+- Aucune correction de code proposée ici : le correctif existe (PR #96) et relève d'une décision humaine (`main`, dépendance runtime, production).
+
+### 5. Statuts
+- Défini : relire la PR #106, vérifier les critères, décider. Réalisé : revue complète, reproduction indépendante de B-008, préservation de B-008 sur branche dédiée.
+- Testé : oui — 4 mesures de reproduction (a-d) ; `gh pr checks 106` ; comparaison base/head par `git show`.
+- Fusionné : **non**. Déployé : **non**. Vérifié : diff de la PR #106, état de fusion, CI, absence de revue, présence/absence de B-008 dans la base, pins de `main`.
+- Non vérifié : valeur réelle de `SENTRY_DSN` dans Coolify/Render (aucun accès), protection de `main` (B-002), comportement en production (B-001), revue indépendante de #96 et de #90 (aucune).
+
