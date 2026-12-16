@@ -659,5 +659,5 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Défini** : corriger la régression E2E de la PR #90 ; re-vérifier B-001/B-003/B-004 sur le nouveau `main`.
 - **Réalisé** : audit complet, correctif `5a683c3` poussé, documentation mise à jour (ce journal, `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`), délégation QA.
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
-- **Fusionné** : non (PR #90 reste un brouillon, non revue par un tiers à ce stade). **Déployé** : non. **Vérifié en CI** : non — la CI du commit `5a683c3` reste à vérifier au cycle suivant.
+- **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
