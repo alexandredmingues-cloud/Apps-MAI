@@ -661,3 +661,48 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
+
+## 2026-12-16T01:00–01:10Z — Cycle 00-21 : audit de reprise, B-008 corrigé (PR #108), fusion refusée
+
+Agent : MON-AGENT 00. Branche de code : `fix/backend-sentry-init-resilience-2026-12-16` (PR #108, brouillon). Branche documentaire : `docs/all-hands-cycle-00-21-sentry-b008`. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
+Note de numérotation : l'issue #87 porte déjà les cycles 00-15 à 00-20, produits par des sessions parallèles (conséquence de B-007). Ce rapport prend le numéro libre suivant, 00-21 ; l'historique n'est pas réécrit.
+
+### 1. Audit lecture seule (API REST GitHub, `gh` non authentifié)
+- `main` : **inchangé**, `898090c497` (2026-12-15T15:04:47Z). Aucun nouveau commit depuis le cycle 00-17.
+- PR ouvertes : **47** (45 brouillons). Branches : **299** dont 189 `docs/master-progress-*` (296/182 au cycle 00-17) : la dette augmente encore (B-004), la boucle B-007 n'est pas éteinte.
+- CI `main` : inchangée ; les 2 checks Android restent rouges (B-003).
+- Déploiements : `monty-saas-api` reste en échec sur `898090c4` (`8571296795`, échec 2026-12-15T15:05:58Z) ; `monty-site` et `monty-saas-web` verts sur le même commit (B-001, 12 échecs consécutifs).
+- Issue #87 : 66 commentaires, dernier à 2026-12-16T00:29:29Z (cycle 00-20).
+- Tâche P1 retenue : **B-008**, seule tâche P1 non bloquée par une décision humaine (B-001 exige les logs Render, B-002 et B-003 exigent une action sur des secrets ou des protections).
+
+### 2. B-008 — reproduction indépendante sur `main`
+Environnement : venv Python 3.13, `pip install -r requirements.txt` de `main` `898090c497` (`sentry-sdk[fastapi]==2.19.2`, `starlette==1.10.0`, `fastapi==0.168.0`), `jinja2` absent.
+
+| Commande | Résultat |
+|---|---|
+| `SENTRY_DSN=https://publickey@example.invalid/1 python -c "from app.main import create_app; create_app()"` | `ImportError: jinja2 must be installed to use Jinja2Templates` (`sentry_sdk/integrations/starlette.py:553` → `starlette/templating.py:28`), **exit 1** |
+| même commande **sans** `SENTRY_DSN` | `APP BOOT OK`, **exit 0** |
+| même commande avec `sentry-sdk==2.78.0` (au lieu de 2.19.2) | `BOOT OK with sentry 2.78.0`, **exit 0** |
+
+Conclusion : `app/main.py` instancie l'application au niveau module ; toute exception de `init_sentry()` tue l'import du module. Le défaut est conditionné à la présence de `SENTRY_DSN`. La montée de version proposée par la PR #96 supprime bien ce mode de panne.
+
+### 3. Tâche bornée traitée — PR #108 (commit `87498910`)
+- `app/core/observability.py` (+12/−6) : `sentry_sdk.init()` encapsulé ; en cas d'échec, `configure_json_logging().warning("sentry_init_failed", exc_info=True)` puis `return False`. Aucun autre changement.
+- `tests/test_sentry_init_resilience.py` (nouveau, 3 tests) : démarrage réel de `app.main` en sous-processus avec DSN factice ; absorption d'une exception d'init avec vérification de l'avertissement ; no-op sans DSN.
+- Preuve par mutation : en restaurant `observability.py` de `origin/main`, **2 des 3 tests échouent** (démarrage et absorption) ; avec le correctif, **3/3 OK**.
+- Suite complète : `388 passed, 164 skipped` sur `origin/main` → **`391 passed, 164 skipped`** avec le correctif (+3 tests, aucune régression).
+- CI du commit `87498910` (runs `49689731972` et `49689731965`) : Backend FastAPI/PostgreSQL **`Ran 555 tests … OK (skipped=11)`** avec les 3 nouveaux tests visibles et verts (job `153060060247`), Backend PostgreSQL 16, Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; **2 checks Android rouges = B-003** (préexistant, identique sur `main`). Check Playwright : **encore en cours** à la rédaction de ce journal, donc **non vérifié**.
+- Aucune fusion, aucun push sur `main`, aucun secret, aucune migration, aucun workflow modifié.
+
+### 4. Revue indépendante
+- Déléguée à l'agent 08 (cybersécurité), conversation `80ca6701debf4c878fa9c64dd1f47792`, 2026-12-16T01:06Z. Mission : lecture seule du diff, évaluation du `except Exception`, risque d'exposition du DSN dans les logs, perte d'observabilité, qualité des tests.
+- **Verdict rendu le 2026-12-16T01:11:18Z : ACCEPTABLE AVEC RÉSERVES** (commentaire sur la PR #108). Aucune faille : DSN absent des journaux sur 4 DSN testés, `send_default_pii=False` conservé, aucun contrôle d'accès touché. Réserves : **R2 (P2)** télémétrie morte durablement avec les pins actuels (`/health` reste `200`) — l'agent 08 a mesuré que `sentry-sdk` 2.20.0/2.30.0/2.42.0/3.1.0 démarrent sans `jinja2`, 2.19.2 non ; **R1 (P2)** `except Exception` masque une dérive SDK (preuve : `TypeError: Unknown option 'send_default_pii'` en 3.1.0) → passer en `ERROR` + `error_type` ; **R3 (P3)** non-fuite dépendante du texte d'erreur du SDK ; **R4 (P3)** test de démarrage conditionné à l'environnement et import-only ; **R5 (P4)** retour booléen ambigu ignoré par l'appelant.
+- Contrefactuel confirmé par le relecteur : code de base + tests de la PR → `FAILED (failures=1, errors=1)`. Les tests ne sont donc pas vacues.
+- Conséquence assumée : le correctif améliore la disponibilité mais **dégrade la détection d'incident** tant que la cause racine (version du SDK) n'est pas traitée. La fusion est donc à coupler à la montée `sentry-sdk ≥ 2.20.0`. Une seule délégation effectuée.
+
+### 5. Statuts (distincts)
+- **Défini** : corriger B-008 ; re-vérifier B-001/B-003/B-004 sur `main`.
+- **Réalisé** : audit, reproduction, correctif `87498910` poussé, PR #108 ouverte en brouillon, documentation mise à jour (ce journal, `STATUS.md`, `DECISIONS.md`, `BLOCKERS.md`), délégation 08.
+- **Testé** : oui — 3 tests locaux (unittest, comme la CI), preuve par mutation, suite complète comparée à `origin/main`, CI du commit verte hors B-003.
+- **Fusionné** : non. **Déployé** : non. **Vérifié** : oui pour la reproduction, la CI backend et la revue indépendante 08 (verdict rendu, réserves R1-R5) ; **non vérifié** pour Playwright (en cours au moment de la rédaction), pour le comportement en production, pour la valeur réelle de `SENTRY_DSN` dans le dashboard Render (aucun accès) et pour la cause de B-001.

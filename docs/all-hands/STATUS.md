@@ -1,9 +1,9 @@
 # Tableau de bord All Hands — MON-AGENT
 
-Dernière mise à jour : 2026-12-16T00:30Z — cycle 00-17 : **`main` a avancé** à `898090c497` (2026-12-15T15:04:47Z, 6 commits du propriétaire). Les PR **#100, #101, #103 et #105 ont été fusionnées** par le propriétaire le 2026-12-15 entre 15:02Z et 15:03Z (plafonnement des rôles Firebase, revalidation de session fail-closed, revalidation RNIC en base, suppression du résolveur de rôle mort). Tâche bornée du cycle : **régression E2E de la PR #90 corrigée** — le commit `f4a28bce` a renommé le libellé du badge d'état sans mettre à jour `e2e/urbanisme.spec.ts` ; correctif `5a683c3` poussé sur la branche de la PR (5 tests Playwright OK en local, ancien spec en échec sur le même code = preuve par mutation).
-Cycle précédent : 00-14 — vérification du push `f843f3e` (PR #98 brouillon), 18 tests d'invariant Firebase OK, B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères** (impossible pour un `project_id` GCP ≤ 30) → secret malformé.
-Cycle précédent : 00-13 — A-11 (PR #105, résolveur de rôle Firebase mort), non fusionnée à l'époque, **depuis fusionnée**.
-Dernier audit : 2026-12-16T00:10Z — `main` `898090c497`, **44 PR ouvertes** (42 brouillons), **296 branches** (182 `docs/master-progress-*`), CI `main` en échec sur les 2 checks Android uniquement (B-003) ; détail dans `WORK_LOG.md` cycle 00-17.
+Dernière mise à jour : 2026-12-16T01:10Z — cycle 00-21 : tâche bornée **B-008 corrigée sur branche dédiée** (PR **#108**, brouillon, commit `87498910`). `init_sentry()` n'interceptait que l'absence du module `sentry_sdk` : toute exception de `sentry_sdk.init()` remontait jusqu'à `create_app()`, appelé **au niveau module** dans `app/main.py`, donc une panne de télémétrie empêchait l'API entière de démarrer. Reproduit sur `main` `898090c497` avec les versions épinglées (`sentry-sdk[fastapi]==2.19.2`, `starlette==1.10.0`, sans `jinja2`) : `ImportError: jinja2 must be installed to use Jinja2Templates`. Correctif : init encapsulée, avertissement `sentry_init_failed` journalisé, `False` retourné. 3 tests de non-régression, dont 2 en échec sur le code d'avant correctif.
+Cycle précédent : 00-17 — régression E2E de la PR #90 corrigée (`5a683c3`, Playwright `26 passed`), `main` avancé à `898090c497` par 6 commits du propriétaire, PR #100/#101/#103/#105 fusionnées **sans revue indépendante rendue**.
+Cycle précédent : 00-14 — B-003 : `FIREBASE_EXPECTED_PROJECT_ID` mesure **45 caractères** (impossible pour un `project_id` GCP ≤ 30) → secret malformé.
+Dernier audit : 2026-12-16T01:10Z — `main` **inchangé** `898090c497` (2026-12-15T15:04:47Z), **47 PR ouvertes** (45 brouillons), **299 branches** (189 `docs/master-progress-*`), CI `main` en échec sur les 2 checks Android uniquement (B-003) ; détail dans `WORK_LOG.md` cycle 00-21.
 Exécution autonome : **activée et vérifiée** le 2026-12-13. Cadence réelle : cron horaire (`0 * * * *`, Europe/Paris) + déclencheurs GitHub push / pull request / échec CI. Limite : OpenHands n'offre pas de runtime persistant 24/7 ; il exécute des sessions planifiées ou déclenchées, pas une boucle continue. Ne pas parler de « 24/7 continu ».
 Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; chaque commit documentaire relance l'automatisation (B-007). Atténuation D-2026-12-14-05 : plus de commit documentaire en réponse à un push documentaire — rapport en issue #87 uniquement. Correction de fond = configuration d'automatisation, décision humaine.
 
@@ -12,6 +12,9 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Élément | État | Preuve |
 |---|---|---|
 | Branche par défaut | `main` | API `/repos` |
+| PR #108 `fix/backend-sentry-init-resilience-2026-12-16` | `open`, **brouillon**, base `main` `898090c497`, tête `87498910`, 2 fichiers (+77/−6) — correctif **B-008** | API `/pulls/108` |
+| CI PR #108 (head `87498910`) | Backend FastAPI/PostgreSQL (`Ran 555 tests … OK (skipped=11)`, les 3 nouveaux tests `... ok`), Backend PG16, Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; **2 checks Android rouges = B-003** | Run `49689731972`, job `153060060247` ; run `49689731965` |
+| Revue PR #108 (agent 08, sécurité) | **ACCEPTABLE AVEC RÉSERVES**, rendu le 2026-12-16T01:11Z : aucune faille, mais télémétrie morte durablement avec les pins actuels (**R2 P2**), `except Exception` masquant une dérive SDK (**R1 P2**, `TypeError` en 3.1.0), test de démarrage dépendant de l'environnement (**R4 P3**), non-fuite du DSN liée au texte d'erreur du SDK (**R3 P3**), retour booléen ambigu (**R5 P4**) | Commentaire PR #108 du 2026-12-16T01:11:18Z ; conversation `80ca6701debf4c878fa9c64dd1f47792` |
 | HEAD `main` | `898090c497` (2026-12-15T15:04:47Z, 6 commits du propriétaire) | API `/commits?sha=main` |
 | PR #100 / #101 / #103 / #105 | **fusionnées** par le propriétaire le 2026-12-15 (15:02:31Z, 15:03:13Z, 15:03:22Z, 15:03:32Z) | API `/pulls/{n}` → `merged: true` |
 | CI `main` (`898090c4`) — Backend, Frontend, Firestore, Release guard | verts | Runs `49571066018` (jobs `152636436788`, `152636437320`, `152636437543`, `152636437208`) |
@@ -34,7 +37,7 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | Déploiement `monty-site` / `monty-saas-web` | verts sur HEAD | Déploiements `8504073356`, `8504073393` |
 | Déploiement `monty-saas-api` | **rouge depuis 2026-11-30 — confirmé sur le nouveau `main`** | 12 échecs consécutifs ; nouveaux échecs `8571228773` (`5971bfc1`, 15:03:33Z), `8571259731` (`54c4acaf`, 15:04:42Z), `8571296795` (`898090c4`, 15:05:58Z) ; dernier succès `341a4816e8` (2026-11-27). B-001 |
 | Protection de `main` | **non vérifiable** (HTTP 403), aucun ruleset | API protection/rulesets, re-vérifié 2026-12-14T00:04Z |
-| PR ouvertes | **44** (42 brouillons) — baisse de 6 grâce aux fusions du 2026-12-15 | API `/pulls`, 2026-12-16T00:10Z |
+| PR ouvertes | **47** (45 brouillons) — +3 depuis le 2026-12-16T00:10Z (#106, #107, #108) | API `/pulls`, 2026-12-16T01:10Z |
 | PR #97 (branche `fix/ci-firebase-expected-project-2026-12-13`) | `open`, brouillon, non fusionnée — documentation B-003 seule | API `/pulls/97` |
 | PR #98 (branche `fix/ci-android-firebase-secret-diagnostics`) | `open`, brouillon, 6 fichiers (+472/−7), non fusionnée — diagnostics CI Firebase | API `/pulls/98` |
 | PR #99 (branche `docs/master-progress-continuous-grok-2026-12-13`) | `open`, brouillon, 1 fichier (+48/−50) — registre `docs/MON_AGENT_MASTER_PROGRESS.md` | API `/pulls/99` ; runs `49163870118`, `49163870159` (Android rouge B-003) |
@@ -43,7 +46,7 @@ Boucle à corriger : le déclencheur `mon-agent-push` n'a **aucun filtre** ; cha
 | CI PR #100 (head `fc65db4a`) | Backend FastAPI/PostgreSQL **538 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151024929145`, log `Ran 538 tests … OK (skipped=11)` |
 | CI PR #101 (head `806bdb1d`) | Backend FastAPI/PostgreSQL **535 tests OK (11 ignorés)**, Backend PG16, Frontend, Firestore, Playwright, Vercel **verts** ; 2 checks Android **rouges** = B-003 | Job `151026827885`, log `Ran 535 tests … OK (skipped=11)` |
 | Revues PR #100 / #101 | **Indépendantes** : 08 (sécurité) sur #100 et 09 (QA) sur #101, verdicts **ACCEPTABLE avec réserves non bloquantes** | Commentaires PR du 2026-12-14T00:07:48Z et 00:06:06Z ; conversations `7bb9d716…`, `5e435a6d…` |
-| Branches | **296** (182 `docs/master-progress-*`) — la dette continue de croître (B-004, B-007) | API `/branches`, 2026-12-16T00:10Z |
+| Branches | **299** (189 `docs/master-progress-*`) — la dette continue de croître (B-004, B-007) | `git ls-remote --heads`, 2026-12-16T01:10Z |
 | PR #4 (Flutter) | `open`, `draft`, non fusionnée, inchangée (tête `aed6a5501b`, `updated_at` 2026-11-29) | API `/pulls/4`, re-vérifié 2026-12-14T01:04Z |
 | PR #102 | `open`, **brouillon**, base `docs/all-hands-mon-agent-team-2026-12-13`, 2 commits (+113/−5) — la boucle documentaire B-007 a continué après le cycle 00-10 | API `/pulls/102` |
 | PR #103 `fix/security-rnic-tenant-revalidation-2026-12-14` | `open`, **brouillon**, base `main` `f623fbc`, 2 fichiers applicatifs (+20/−31) + 1 fichier de tests (7 tests) — correctif A-12 | API `/pulls/103` ; commit `a091ae5` |

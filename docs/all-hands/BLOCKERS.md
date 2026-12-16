@@ -114,3 +114,26 @@ Options :
 4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
 
 Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-008 — P1 — Une défaillance de la télémétrie Sentry empêche l'API de démarrer
+
+- Constaté le : 2026-12-16T00:20Z (cycle 00-17). Re-reproduit et corrigé sur branche dédiée le 2026-12-16T01:05Z (cycle 00-21).
+- Cause racine (vérifiée) : `app/core/observability.py::init_sentry()` n'intercepte que `ImportError` autour de `import sentry_sdk`. L'appel `sentry_sdk.init(...)` n'est pas protégé. Or `app/main.py` crée l'application **au niveau module** (`app = create_app()`), donc toute exception levée pendant `init_sentry()` fait échouer l'import du module et l'API ne démarre pas.
+- Déclencheur (vérifié) : depuis `main` `898090c4` (« upgrade backend runtime dependencies »), les versions épinglées sont `sentry-sdk[fastapi]==2.19.2` et `starlette==1.10.0`, et `jinja2` n'est pas une dépendance du backend. L'intégration Starlette de sentry-sdk appelle `patch_templates()` qui importe `starlette.templating` ; sans `jinja2`, ce module lève à l'import.
+- Preuves (cycle 00-21, venv Python 3.13, `pip install -r requirements.txt` de `main` `898090c497`, `jinja2` absent) :
+  - `SENTRY_DSN=https://publickey@example.invalid/1 python -c "from app.main import create_app; create_app()"` → `ImportError: jinja2 must be installed to use Jinja2Templates` (`sentry_sdk/integrations/starlette.py:553` → `starlette/templating.py:28`), **exit 1**.
+  - Contrôle sans `SENTRY_DSN`, même code : `APP BOOT OK`, **exit 0**. Le défaut n'apparaît que si `SENTRY_DSN` est défini.
+  - Avec `sentry-sdk==2.78.0` (au lieu de 2.19.2), même DSN : **démarrage OK** — la montée de version proposée par la PR #96 supprime bien ce mode de panne.
+- Correctif proposé : PR **#108** (brouillon, `87498910`) — `sentry_sdk.init()` encapsulé dans `try/except Exception`, avertissement JSON `sentry_init_failed` journalisé avec la trace, `False` retourné. 3 tests de non-régression, dont 2 en échec sur le code d'avant correctif (démarrage réel de `app.main` avec DSN, absorption d'une exception d'init).
+- Impact : si `SENTRY_DSN` est défini dans l'environnement de production, l'API ne peut pas démarrer, donc le health check `/api/v1/health` échoue et le déploiement est marqué en échec. `SENTRY_DSN` **n'est pas déclaré dans `render.yaml`** : sa valeur réelle dans le dashboard Render est inconnue (aucun accès). Le lien avec B-001 reste donc une **hypothèse non vérifiée**, pas une cause démontrée.
+- Limite : le correctif supprime un mode de panne de démarrage ; il ne rétablit pas la télémétrie en cas d'échec d'init (elle reste désactivée, avec un avertissement). Il ne prouve pas non plus la cause de B-001.
+
+Options :
+1. **Fusionner la PR #108 après revue indépendante** — avantages : démarrage de l'API indépendant d'une dépendance optionnelle, réversible ; inconvénients : une fusion vers `main` déclenche les déploiements de production, donc autorisation humaine explicite requise (D-2026-12-12-02).
+2. **Rebaser puis fusionner la PR #96** (sentry-sdk 2.19.2 → 2.78.0) — avantages : corrige aussi la cause directe, vérifié expérimentalement ; inconvénients : PR en conflit (`mergeable_state: dirty`), sans revue, et une montée de version de SDK reste à valider.
+3. **1 puis 2** (défense en profondeur) — recommandé : le garde-fou protège des dérives futures, la montée de version rétablit la télémétrie.
+4. **Ne rien faire** — avantages : nul ; inconvénients : tout environnement avec `SENTRY_DSN` (recette, préproduction, production) est exposé à une panne totale de démarrage.
+
+- Revue indépendante 08 rendue le 2026-12-16T01:11Z : **ACCEPTABLE AVEC RÉSERVES**. Aucune faille (DSN jamais présent dans les journaux, vérifié sur 4 DSN ; `send_default_pii=False` conservé ; ni auth, ni RLS, ni CORS touchés). Réserve principale **R2 (P2)** : avec les versions épinglées, l'init échoue **à chaque démarrage**, donc le correctif transforme une panne bruyante en **perte silencieuse des exceptions non gérées**, alors que `/api/v1/health` répond toujours `200`. L'agent 08 a mesuré la borne : `sentry-sdk` **2.20.0, 2.30.0, 2.42.0 et 3.1.0** s'initialisent sans `jinja2` ; **2.19.2** échoue. La montée de version est donc le correctif de fond, et la PR #96 (2.78.0) reste pertinente malgré son conflit. Autres réserves : R1 (P2) passer l'événement en `ERROR` avec `error_type` et tester un `TypeError` ; R3 (P3) ne pas dépendre du texte d'erreur du SDK ; R4 (P3) rendre le test de démarrage déterministe et couvrir le chemin nominal ; R5 (P4) retour booléen ambigu, ignoré par `app/main.py:22`.
+
+Décision attendue : autorisation de fusion (option 1 ou 3) après revue 08, et arbitrage sur la PR #96. Recommandation révisée après revue : **option 3** (garde-fou #108 + montée `sentry-sdk ≥ 2.20.0`), et traiter R1/R4 dans une PR de suivi.
