@@ -85,6 +85,22 @@ def enforce_public_lead_rate_limit(request: Request, settings: Settings) -> None
         )
 
 
+def enforce_public_geo_rate_limit(request: Request, settings: Settings) -> None:
+    """Protège les connecteurs géographiques publics (IGN) contre les boucles d'appel."""
+    identity = client_ip(request, settings)
+    decision = _rate_limiter.check_and_consume(
+        f"public-geo:{identity}",
+        max_requests=40,
+        window_seconds=600,
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de consultations géographiques. Réessayez dans quelques minutes.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+
+
 def use_postgres_tenant_store(sf: object, agency_id: str) -> bool:
     """Choisit PostgreSQL ou, hors production uniquement, le store mémoire.
 

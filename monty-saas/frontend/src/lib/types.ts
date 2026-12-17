@@ -1297,3 +1297,65 @@ export interface PriceIndexHistoryRecord {
 
 
 
+
+// --- Cadastre & urbanisme (IGN APICarto) ---
+export interface ParcelContextSource {
+  name: string;
+  url: string;
+  licence: string;
+  retrieved_at: string;
+  status: "OK" | "UNAVAILABLE" | string;
+}
+
+export interface CadastreParcel {
+  id: string | null;
+  section: string | null;
+  number: string | null;
+  commune: string | null;
+  code_insee: string | null;
+  area_m2: number | null;
+}
+
+export interface UrbanismZone {
+  label: string;
+  description: string | null;
+  type: string | null;
+  document_id: string | null;
+  valid_from: string | null;
+  regulation_reference: string | null;
+}
+
+export interface UrbanismPrescription {
+  label: string;
+  type_code: string | null;
+  subtype_code: string | null;
+  nature: string | null;
+  document: string | null;
+  valid_from: string | null;
+}
+
+export interface UrbanismServitude {
+  type: string | null;
+  category: string | null;
+  name: string | null;
+  geometry_mode: string | null;
+  document: string | null;
+}
+
+export interface ParcelContextResult {
+  available: boolean;
+  has_data: boolean;
+  partial: boolean;
+  cached: boolean;
+  location: { lat: number; lon: number };
+  municipality: { code_insee: string | null; name: string | null; has_local_urban_plan: boolean | null } | null;
+  parcel: CadastreParcel | null;
+  parcel_status: "FOUND" | "NOT_FOUND" | "UNAVAILABLE" | string;
+  zoning: UrbanismZone[];
+  urbanism_status: "ZONED" | "RNU" | "NOT_COVERED" | "UNAVAILABLE" | string;
+  prescriptions: UrbanismPrescription[];
+  servitudes: UrbanismServitude[];
+  sources: ParcelContextSource[];
+  limits: string[];
+  reason: string | null;
+}
