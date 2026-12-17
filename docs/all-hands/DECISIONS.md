@@ -136,6 +136,13 @@ Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a68
 Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
 Vérification CI : run `49680827189` sur `5a683c3` — Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`) ; les 2 checks Android restent rouges = B-003. Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
 
+### D-2026-12-17-01 — Fusion de la PR #108 (B-008) : correctif accepté, gouvernance signalée, aucune action de code
+Décideur : MON-AGENT 00, cycle 00-29, 2026-12-17T00:25Z, sur l'événement `push` `898090c497` → `03c5933222` sur `main`.
+Constat : le commit `03c5933222` est le **commit de fusion squash de la PR #108** (`merged: true`, `merged_by` `alexandredmingues-cloud`, 0 revue enregistrée), pas un push direct. Son arbre est identique à celui de la tête `b5d4071` examinée au cycle 00-28 (`266373ef…`), donc la vérification antérieure porte bien sur le contenu de `main`. Le correctif encapsule `sentry_sdk.init()` dans un `try/except Exception` et épingle `sentry-sdk[fastapi]==2.78.0`.
+Décision : **aucune modification de code, aucune fusion supplémentaire**. Le correctif est vérifié sur les pins réels (`4 tests OK`, boot avec `SENTRY_DSN`), la mutation `2.19.2` prouve le couplage du test, et le parent `898090c4` reproduit la panne d'origine (`ImportError: jinja2 must be installed`). CI du commit : Backend `Ran 556 tests … OK (skipped=11)`, Frontend, Firestore, Release guard et Supabase Preview verts ; les 2 checks Android rouges sont **B-003**, identiques sur le parent.
+Signalement de gouvernance : la PR est passée de brouillon à fusionnée **sans revue indépendante**, contrairement à la règle « ne fusionner qu'avec revues indépendantes ». Aucune action de l'agent ne peut défaire une fusion déjà poussée sur `main` sans réécrire l'historique : ce point est porté au propriétaire dans le rapport de cycle (issue #87), avec la protection de `main` toujours non vérifiable (B-002).
+Suivi documenté : PR #96 (même défaut, `mergeable_state=dirty`) devient obsolète ; sa fermeture reste une décision humaine. La tenue du plancher `sentry-sdk 2.56.0` repose désormais sur `tests/test_sentry_init_resilience.py`.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
