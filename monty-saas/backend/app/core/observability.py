@@ -53,12 +53,18 @@ def init_sentry(settings: Settings) -> bool:
     except ImportError:
         return False
 
-    sentry_sdk.init(
-        dsn=settings.sentry_dsn,
-        environment=settings.environment,
-        traces_sample_rate=0.1 if settings.is_production else 0.0,
-        send_default_pii=False,
-    )
+    try:
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            environment=settings.environment,
+            traces_sample_rate=0.1 if settings.is_production else 0.0,
+            send_default_pii=False,
+        )
+    except Exception:
+        # La télémétrie est optionnelle : une erreur d'initialisation ne doit jamais
+        # empêcher l'API de démarrer (app.main crée l'application au niveau module).
+        configure_json_logging().warning("sentry_init_failed", exc_info=True)
+        return False
     return True
 
 
