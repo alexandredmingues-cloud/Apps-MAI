@@ -693,7 +693,7 @@ Problème : `/api/v1/health/ready` renvoyait **toujours 200** avec `status: "deg
 
 Correctif (3 fichiers, +48/−4) :
 - `app/api/v1/router.py` : helper `_apply_readiness_http_status()` → **503** si `ENVIRONMENT=production` et sonde non prête, appliqué au retour normal **et** au payload en cache 60 s ;
-- `render.yaml` : `healthCheckPath: /api/v1/health/ready` ;
+- `render.yaml` : `healthCheckPath: /api/v1/health/ready` ; **(annulé au commit `256d039` : `healthCheckPath` reste `/api/v1/health`, voir §6)** ;
 - `tests/test_readiness_probe.py` : 2 tests ajoutés (503 en production ; 503 sur payload en cache), 2 tests existants adaptés à la nouvelle signature.
 
 Preuves locales (venv + `requirements.txt` de `main`, 2026-12-17T01:05Z) :
@@ -715,3 +715,11 @@ Statuts : **défini** oui ; **réalisé** oui (commit `3fc8217`, branche `fix/ap
 - B-002 (protection de `main`) : `main` répond `protected: false` — confirmé par API, décision humaine (issue #66).
 - B-003 : inchangé, exige la modification d'un secret (hors autonomie).
 - Les 7 PR documentaires empilées ne sont pas réécrites ; la documentation du cycle est poussée **sur la branche de la PR #86** plutôt que dans une 8e PR (D-2026-12-17-02).
+
+### 6. Révision du 2026-12-17T01:20Z — revue indépendante intégrée (commit `256d039`)
+
+Un audit indépendant rendu sur la PR #113 (commentaire `7791400429`) a établi un point P2 décisif : sur Render, un `healthCheckPath` en échec **retire l'instance du routage puis la redémarre** (15 s de checks en échec ; déploiement annulé après 15 min). Brancher la readiness sur ce chemin aurait transformé une panne transitoire de PostgreSQL en boucle de redémarrage, alors que le service pouvait continuer à dégrader proprement.
+
+Conception corrigée : `healthCheckPath` **reste** `/api/v1/health` ; la liveness renvoie **503 en production uniquement si aucune base n'est configurée** (`sf is None`) — erreur de configuration permanente, cas exact de B-001 — et reste `200 degraded` si la base est configurée mais injoignable ; la readiness `/api/v1/health/ready` renvoie 503 pour le monitoring. Quatre tests HTTP réels (`TestClient` + `dependency_overrides`) ont été ajoutés à la demande du même audit (P3), pour que le statut soit vérifié **à travers FastAPI** et pas seulement au retour de fonction.
+
+Preuves : `tests.test_readiness_probe` → **8 OK** ; mutation (helper de readiness neutralisé → 2 échecs ; `503` de liveness neutralisé → 1 échec `200 != 503`) ; suite complète → **`Ran 562 tests`, OK (skipped=164)**. Tête `256d039`, non fusionnée, non déployée.
