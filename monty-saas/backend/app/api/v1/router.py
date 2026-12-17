@@ -94,6 +94,7 @@ class HealthResponse(BaseModel):
 
 @router.get("/health", response_model=HealthResponse, tags=["System"])
 async def health_check(
+    response: Response,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> HealthResponse:
@@ -107,6 +108,11 @@ async def health_check(
     if sf is None and settings.is_production:
         # Sans PostgreSQL en production, tous les domaines basculent en mémoire (données non persistées).
         overall_status = "degraded"
+        # Absence totale de base = erreur de configuration permanente, pas une panne
+        # transitoire : la liveness doit échouer pour qu'un déploiement non persisté
+        # ne soit jamais déclaré sain (B-001). Une base configurée mais injoignable
+        # reste un 200 « degraded » : elle ne doit pas faire redémarrer le service.
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
     if sf is not None:
         t0 = time.perf_counter()

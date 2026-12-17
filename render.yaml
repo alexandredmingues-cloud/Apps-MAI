@@ -6,9 +6,11 @@ services:
     plan: starter
     buildCommand: apt-get update && apt-get install -y --no-install-recommends apksigner && pip install -r requirements.txt
     startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ] || [ -n "$DATABASE_URL" ]; then alembic upgrade head && python scripts/provision_rls_context_secret.py; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
-    # Readiness, pas liveness : un déploiement sans PostgreSQL/migrations/RLS ne doit
-    # jamais être déclaré sain (B-001 : l'API de production a servi 20 jours en repli mémoire).
-    healthCheckPath: /api/v1/health/ready
+    # Liveness : Render retire du routage puis redémarre une instance dont ce check échoue
+    # 15 s. On garde donc /api/v1/health ici et on réserve /api/v1/health/ready (503 si la
+    # production n'est pas prête) au monitoring, pour qu'une panne transitoire de base ne
+    # sorte pas le service du trafic.
+    healthCheckPath: /api/v1/health
     disk:
       name: monty-storage
       mountPath: /opt/render/project/src/monty-saas/backend/storage
