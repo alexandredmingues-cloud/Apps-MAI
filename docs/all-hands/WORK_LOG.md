@@ -723,3 +723,11 @@ Un audit indépendant rendu sur la PR #113 (commentaire `7791400429`) a établi 
 Conception corrigée : `healthCheckPath` **reste** `/api/v1/health` ; la liveness renvoie **503 en production uniquement si aucune base n'est configurée** (`sf is None`) — erreur de configuration permanente, cas exact de B-001 — et reste `200 degraded` si la base est configurée mais injoignable ; la readiness `/api/v1/health/ready` renvoie 503 pour le monitoring. Quatre tests HTTP réels (`TestClient` + `dependency_overrides`) ont été ajoutés à la demande du même audit (P3), pour que le statut soit vérifié **à travers FastAPI** et pas seulement au retour de fonction.
 
 Preuves : `tests.test_readiness_probe` → **8 OK** ; mutation (helper de readiness neutralisé → 2 échecs ; `503` de liveness neutralisé → 1 échec `200 != 503`) ; suite complète → **`Ran 562 tests`, OK (skipped=164)**. Tête `256d039`, non fusionnée, non déployée.
+
+### 7. Second correctif du 2026-12-17T01:26Z — tête `3e285cb` (2 fichiers, +87/−3)
+
+Une seconde vérification indépendante a corrigé un point factuel du diagnostic : `deps.get_db_session_factory` lève déjà `HTTPException(503)` en production quand aucune base n'est configurée, donc sur `main` la liveness `/api/v1/health` **échouait déjà** dans ce cas. Le `503` ajouté dans `health_check` au commit `256d039` était donc du **code mort** en production ; il a été retiré, et `render.yaml` est revenu à l'état de `main`. Le vrai défaut reste celui de la readiness : `200` avec `status="degraded"` alors que migrations, RLS, écriture réelle ou stockage persistant pouvaient manquer.
+
+Périmètre final de la PR #113 : `app/api/v1/router.py` (helper `_apply_readiness_http_status` + 2 appels) et `tests/test_readiness_probe.py` (8 tests, dont 4 HTTP via `TestClient` et un test qui verrouille le garde-fou existant de la liveness). Preuves : 8 tests OK, mutation du helper → 2 échecs (`200 != 503`), suite complète `Ran 562 tests`, OK (skipped=164). **Non fusionnée, non déployée.**
+
+Leçon de méthode à conserver : une sonde « 200 degraded » n'est un défaut que si aucun garde-fou en amont ne renvoie déjà 503 ; vérifier les dépendances FastAPI (`deps.py`) avant d'ajouter un statut dans un handler.
