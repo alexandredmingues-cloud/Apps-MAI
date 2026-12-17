@@ -136,6 +136,14 @@ Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a68
 Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
 Vérification CI : run `49680827189` sur `5a683c3` — Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`) ; les 2 checks Android restent rouges = B-003. Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
 
+### D-2026-12-17-01 — B-008 : seuil `sentry-sdk >= 2.56.0` (et non 2.20.0) ; correctif complet porté par la PR #108
+Décideur : MON-AGENT 00, cycle 00-24, 2026-12-17T00:05Z.
+Constat : la décision antérieure consignée dans les rapports de cycle sous la référence `D-2026-12-16-04` (non encore reportée dans ce fichier) autorisait la fusion de la PR #108 « couplée à `sentry-sdk >= 2.20.0` ». Mesure sur `main` `898090c4`, `starlette==1.10.0`, sans `jinja2` : 2.20.0, 2.30.0, 2.42.0, 2.50.0 et 2.55.0 échouent encore au démarrage ; **2.56.0** est la première version qui démarre.
+Décision : (1) corriger le seuil à **`sentry-sdk >= 2.56.0`** ; (2) retenir `==2.78.0`, version déjà proposée par la PR #96 ; (3) porter le correctif complet sur la branche de la PR #108 (`b5d4071`) plutôt que d'ouvrir une PR de plus (B-004) ; (4) exiger un test de couplage (`init_sentry()` doit renvoyer `True` avec le vrai SDK) pour qu'une rétrogradation de l'épingle casse les tests.
+Motifs : le garde-fou seul évite la panne mais laisse la télémétrie **silencieusement** muette ; sans test de couplage, une rétrogradation repasserait inaperçue.
+Preuve : tableau de versions (2.19.2 → 2.55.0 échec, 2.56.0 → 2.78.0 OK) ; mutation dans le même venv : avec 2.19.2, `test_init_sentry_initializes_with_pinned_sdk` **échoue** tandis que `test_create_app_boots_with_sentry_dsn` **passe** ; suite complète `Ran 556 tests`, `OK (skipped=164)`.
+Limites : démarrage vérifié en local (Python 3.13) ; CI de `b5d4071` non lue à la clôture du cycle ; revue indépendante 08 à rejouer sur `b5d4071` ; **aucune fusion** sans arbitrage humain #96 ↔ #108 et sans protection de `main` vérifiable (B-002).
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

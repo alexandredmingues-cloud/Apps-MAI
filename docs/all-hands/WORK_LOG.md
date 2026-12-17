@@ -661,3 +661,105 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
+
+## 2026-12-16T01:06–01:13Z — Cycle 00-22 : push `8749891` (PR #108) — correctif B-008 vérifié, fusion refusée
+
+Agent : MON-AGENT 00. Branche de code examinée : `fix/backend-sentry-init-resilience-2026-12-16` (PR #108, brouillon). Branche documentaire de ce cycle : `docs/all-hands-cycle-00-22-b008-fix-verified` (PR brouillon, base `docs/all-hands-mon-agent-team-2026-12-13`). Aucune fusion, aucun push sur `main`, PR #4 et PR #96 non touchées, aucun secret lu ni modifié.
+
+Note de numérotation : l'issue #87 contenait déjà les cycles 00-00 à 00-20 et un cycle **00-21** publié à 01:11:07Z par une session parallèle (échec du check Android de cette même PR #108). Ce cycle est donc numéroté **00-22** ; l'historique n'est pas réécrit. Cause : B-007 (déclencheur sans filtre).
+
+### 1. Événement reçu
+| Élément | Valeur |
+|---|---|
+| Événement | `push`, création de branche (`before=000…0`, `created=true`) |
+| Branche | `fix/backend-sentry-init-resilience-2026-12-16` |
+| Commit | `87498910d21985edde2a9beffdebd0e209f00d33` (2026-12-16T01:06:32Z) |
+| Auteur / pousseur | `openhands <openhands@all-hands.dev>` / `alexandredmingues-cloud` |
+| Fichiers | `monty-saas/backend/app/core/observability.py` (+12/−6), `monty-saas/backend/tests/test_sentry_init_resilience.py` (nouveau, +65) |
+| Parent | `898090c4970c2296a18ea937ad25c4f985e2c40b` = HEAD de `main` |
+| PR | **#108**, brouillon, base `main`, 1 commit, 2 fichiers (+77/−6), `mergeable=true`, **0 revue** |
+
+Le push n'est **pas** direct sur `main` : rien à signaler de ce côté. Aucune action irréversible demandée par le diff (pas de migration, pas de secret, pas de configuration).
+
+### 2. Revue du correctif (lecture du diff)
+- `init_sentry()` protégeait uniquement `import sentry_sdk`. Le correctif encapsule l'appel `sentry_sdk.init(...)` dans `try/except Exception`, journalise `sentry_init_failed` avec `exc_info=True` via `configure_json_logging()` et retourne `False`.
+- Aucun autre chemin n'est modifié : `app/main.py:22` appelle `init_sentry(settings)` sans utiliser la valeur de retour, donc le changement se limite à empêcher la propagation de l'exception. Pas d'effet sur `assert_production_ready()` ni sur le `lifespan`.
+- Portée correcte pour un correctif de démarrage : la télémétrie reste optionnelle, l'API démarre.
+
+### 3. Preuves locales (venv isolé, versions épinglées de la branche)
+Recette : `/tmp/b008venv` créé avec `monty-saas/backend/requirements.txt` **de la branche examinée** (`fastapi==0.168.0`, `starlette==1.10.0`, `sentry-sdk[fastapi]==2.19.2`) plus `markupsafe`, **sans** `jinja2`.
+
+| Mesure | Parent `898090c4` | Branche `8749891` |
+|---|---|---|
+| `SENTRY_DSN=… python -c "import app.main"` | `ImportError: jinja2 must be installed to use Jinja2Templates` (`starlette/templating.py:28`, via `sentry_sdk/integrations/starlette.py:553`) | **`boot ok`** + avertissement JSON `sentry_init_failed` (trace conservée) |
+| `unittest tests.test_sentry_init_resilience` | **1 échec + 1 erreur** sur 3 tests | **3 tests OK** |
+| Suite complète `unittest discover -s tests` | **555 tests : 1 échec + 1 erreur**, 164 ignorés (12,6 s) | **555 tests : OK**, 164 ignorés (12,5 s) |
+
+Conclusion : la régression est bien reproduite sur le parent, le correctif la supprime, et **aucune autre régression** n'apparaît sur les 555 tests. Le test `test_init_sentry_swallows_initialization_error` échoue sur le code d'avant correctif (preuve par mutation), et `test_create_app_boots_with_sentry_dsn` échoue aussi sur le parent **avec les versions épinglées** : le test protège donc réellement le démarrage.
+
+Piège de méthode à retenir : installer `requirements.txt` depuis la branche documentaire (`fastapi==0.115.6`, `starlette==0.41.3`) **masque** le défaut — `test_create_app_boots_with_sentry_dsn` passe alors même sur le code d'avant correctif. Toute reproduction de B-008 doit utiliser les pins de la branche examinée.
+
+### 4. CI du commit `8749891` (11 checks)
+- **Verts** : `Backend FastAPI & PostgreSQL Tests` (job `153060060247`, `Ran 555 tests`, `OK (skipped=11)`, les 3 nouveaux tests exécutés et OK), `Backend tests with PostgreSQL 16`, `Frontend Next.js Typecheck & Build`, `Frontend lint, typecheck and production build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Playwright E2E (CRM acquéreur/vendeur)`, `Vercel Preview Comments` ; `Supabase Preview` sauté.
+- **Rouges** : `Android Kotlin Unit Tests & Firebase Config Check` (job `153060060335`, étape 8) et `Emulator install, launch, auth & backend calls` (job `153060058214`) — **même état sur `main` `898090c4`** (jobs `152636437340`, `152636435294`) : **B-003**, sans lien avec ce diff. Déjà documenté par le cycle 00-21.
+
+### 5. Conflit de correctifs à arbitrer (humain)
+La PR **#96** (`fix/sentry-sdk-starlette-compat-2026-12-13`, brouillon depuis le 2026-12-13) traite la **même** régression (A-07) par une autre voie : montée de `sentry-sdk` à `2.78.0` + `tests/test_sentry_startup.py`. Elle est `mergeable=false`, `mergeable_state=dirty` (conflit avec `main`, dont `requirements.txt` a changé au commit `898090c4`).
+- Les deux correctifs ne doivent pas être fusionnés ensemble : tests redondants, `requirements.txt` divergent.
+- #108 (fail-open) débloque le démarrage sans changer les dépendances ; #96 (montée de version) rétablit en plus la télémétrie.
+- **Décision attendue du propriétaire** : garder #108 puis traiter la télémétrie dans un second temps, ou reprendre #96 et fermer #108. Aucune fermeture n'est décidée ici.
+
+### 6. Risque résiduel (P2, hors périmètre de ce correctif)
+Avec `sentry-sdk==2.19.2`, `starlette==1.10.0` et `jinja2` absent, l'intégration Starlette reste inopérante : l'API démarre mais **la télémétrie est silencieusement désactivée** en production (une seule ligne de log). Deux suites possibles, à traiter dans une PR distincte : ajouter `jinja2` aux dépendances, ou monter `sentry-sdk`. À ne pas confondre avec le correctif de disponibilité : celui-ci est acquis, celui-là reste ouvert.
+
+### 7. Statuts (distincts)
+- **Défini** : vérifier le correctif B-008 porté par la PR #108 ; reproduire la régression sur le parent ; contrôler la CI ; documenter le conflit avec #96.
+- **Réalisé** : revue du diff, reproduction avant/après avec les pins de la branche, suite complète 555 tests, relevé CI complet, ce journal et `STATUS.md`.
+- **Testé** : oui en local (3/3 tests du correctif, 555 tests de la suite) et en CI (backend vert, 3 nouveaux tests exécutés).
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+- **Non vérifié** : comportement de la télémétrie Sentry en production (B-001 : le déploiement `monty-saas-api` échoue toujours), protection de `main` (B-002, HTTP 403), contenu des secrets Firebase (B-003).
+
+## 2026-12-17T00:05–00:20Z — Cycle 00-24 : B-008 — plancher de version mesuré, PR #108 complétée (garde-fou + épingle)
+
+Agent : MON-AGENT 00. Branche de code touchée : `fix/backend-sentry-init-resilience-2026-12-16` (PR #108, brouillon) — commit `b5d4071`. Branche documentaire : `docs/all-hands-cycle-00-22-b008-fix-verified` (PR #110, brouillon, base `docs/all-hands-mon-agent-team-2026-12-13`). Aucune fusion, aucun push sur `main`, PR #4 et PR #96 non modifiées, aucun secret lu ni modifié.
+
+Numérotation : l'issue #87 contenait 00-00 à 00-23. Ce cycle est donc **00-24** ; l'historique n'est pas réécrit.
+
+### 1. État réel constaté (API GitHub, 2026-12-17T00:04Z)
+- `main` inchangé : `898090c497` (2026-12-15T15:04:47Z). 6 commits du propriétaire, tous antérieurs.
+- **50 PR ouvertes** (48 brouillons) — contre 44 au cycle 00-17 : +6, dont 4 PR documentaires parallèles (#107, #109, #110, #111) issues de la boucle B-007.
+- **312 branches** (`/branches?per_page=1` → `last` page 312), contre 296 au cycle 00-17.
+- 24 issues ouvertes (hors PR).
+- CI `main` `898090c4` : `Monty CI — Tri-Platform Verification` et `Android Instrumented Tests` en `failure` (runs `49571066018`, `49571066014`) — B-003, comme documenté.
+
+### 2. Tâche bornée choisie
+Fermer B-008 de façon vérifiable : mesurer le **plancher de version réel** de `sentry-sdk` avec les épingles de `main`, puis compléter la PR #108 (déjà revue par 08 pour le garde-fou) plutôt que d'ouvrir une PR de plus.
+
+### 3. Mesures
+Recette : worktree détaché sur `main` `898090c4`, venv isolé (`uv venv`, Python 3.13), `pip install -r monty-saas/backend/requirements.txt` de `main`, **sans `jinja2`** (`markupsafe` présent via `alembic`→`Mako`). Commande : `ENVIRONMENT=development DATABASE_URL="" SENTRY_DSN=https://publickey@example.invalid/1 python -c "from app.main import create_app; create_app()"`.
+
+| sentry-sdk | Résultat |
+|---|---|
+| 2.19.2 (épingle `main`) | `ImportError: jinja2 must be installed to use Jinja2Templates` |
+| 2.20.0 / 2.30.0 / 2.42.0 / 2.50.0 / 2.55.0 | même `ImportError` |
+| **2.56.0** / 2.57.0 / 2.58.0 / 2.60.0 / 2.78.0 | `BOOT OK` |
+| 2.19.2 + `jinja2==3.1.6` | `BOOT OK` |
+
+Conclusion : le seuil « ≥ 2.20.0 » de la décision antérieure (`D-2026-12-16-04`, non reportée dans `DECISIONS.md`) **ne corrige rien** avec `starlette==1.10.0`. Le plancher est **2.56.0**.
+
+### 4. Modification poussée (PR #108, commit `b5d4071`)
+- `monty-saas/backend/requirements.txt` : `sentry-sdk[fastapi]==2.19.2` → `==2.78.0` ;
+- `monty-saas/backend/tests/test_sentry_init_resilience.py` : nouveau `test_init_sentry_initializes_with_pinned_sdk` (le vrai SDK doit s'initialiser et `init_sentry()` renvoyer `True`).
+- Message de commit et commentaire de PR publiés avec le détail des mesures.
+
+### 5. Tests
+- `unittest tests.test_sentry_init_resilience -v` avec 2.78.0 → **4 tests OK**.
+- Mutation (installation de 2.19.2 dans le même venv) → `test_init_sentry_initializes_with_pinned_sdk` **échoue** (`AssertionError: False is not true`), `test_create_app_boots_with_sentry_dsn` **passe** : le garde-fou protège la disponibilité, l'épingle protège la télémétrie.
+- Suite complète `unittest discover -s tests` (sans PostgreSQL) → **`Ran 556 tests`, `OK (skipped=164)`** (15,8 s).
+- CI de `b5d4071` : runs `49938453369`, `49938453389`, `49938453365` lancés à 00:08:44Z — **statut non lu** à la clôture de ce cycle.
+
+### 6. Statuts
+- **Défini** : mesurer le plancher de version et compléter #108. **Réalisé** : oui. **Testé** : oui en local (4 tests ciblés + 556 tests + mutation). **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+- **Non vérifié** : CI de `b5d4071` ; revue indépendante 08 sur `b5d4071` (la revue existante porte sur `8749891`) ; comportement réel de Sentry en production (B-001) ; protection de `main` (B-002) ; secrets Firebase (B-003).
+- **Avertissement** : l'installation de `sentry-sdk` 2.78.0 émet un `DeprecationWarning` sur `send_default_pii` (remplacé par `data_collection`). Non bloquant, à traiter séparément.
+
