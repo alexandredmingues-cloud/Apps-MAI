@@ -114,3 +114,17 @@ Options :
 4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
 
 Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-008 — P1 — Régression de démarrage `SENTRY_DSN` sur `main` (`sentry-sdk 2.19.2` + `starlette 1.10.0`)
+
+- Constaté le : 2026-12-16 (cycles 00-21/00-22). Plancher de version **mesuré** le 2026-12-17T00:05Z (cycle 00-24) par MON-AGENT 00.
+- Cause (reproduite) : `monty-saas/backend/app/main.py` exécute `app = create_app()` au niveau module ; `create_app()` appelle `init_sentry()`, qui appelle `sentry_sdk.init(...)`. Avec `starlette==1.10.0` et sans `jinja2`, l'intégration Starlette de `sentry_sdk` (`integrations/starlette.py:553` → `starlette/templating.py:28`) lève `ImportError: jinja2 must be installed to use Jinja2Templates`. Dès que `SENTRY_DSN` est défini, **l'API ne démarre pas**.
+- Preuve (venv isolé, `requirements.txt` de `main` `898090c4`, sans `jinja2`) : `SENTRY_DSN=… python -c "from app.main import create_app; create_app()"` → traceback ci-dessus. Mesure par version : 2.19.2, 2.20.0, 2.30.0, 2.42.0, 2.50.0, 2.55.0 → **échec** ; 2.56.0, 2.57.0, 2.58.0, 2.60.0, 2.78.0 → **démarrage OK**. Variante : `2.19.2` + `jinja2==3.1.6` → démarrage OK.
+- Impact : toute instance dont `SENTRY_DSN` est défini ne démarre pas ; sans `SENTRY_DSN`, démarrage normal mais télémétrie absente. Effet en production **non mesuré** (B-001 empêche de lire les déploiements).
+- État : correctif complet **sur la branche de la PR #108** (`b5d4071`) — garde-fou `try/except`, `sentry-sdk[fastapi]==2.78.0`, test de couplage. **Non fusionné, non déployé.** `main` reste en 2.19.2.
+- Options :
+  1. **Fusionner #108 après revue indépendante rejouée** — avantages : corrige démarrage *et* télémétrie, un seul correctif ; inconvénients : autorisation humaine requise (B-002), arbitrage avec #96. Recommandé.
+  2. **N'appliquer que l'épingle** via la PR #96 — avantages : diff minimal ; inconvénients : PR `dirty`, sans revue, et sans garde-fou pour un `SENTRY_DSN` malformé.
+  3. **Ajouter `jinja2` aux dépendances** — avantages : corrige le démarrage sans toucher `sentry-sdk` ; inconvénients : dépendance de template inutile à une API JSON, ne protège pas des autres erreurs d'init.
+  4. **Ne rien faire** — avantages : nul ; inconvénients : démarrage cassé dès que `SENTRY_DSN` est défini.
+- Décision attendue : autorisation de fusion (option 1) ou choix explicite d'une autre option.
