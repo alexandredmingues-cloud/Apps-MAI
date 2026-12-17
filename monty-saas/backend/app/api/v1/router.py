@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
@@ -199,8 +199,17 @@ _READINESS_CACHE: dict[str, object] = {"at": 0.0, "payload": None}
 _READINESS_CACHE_TTL_SECONDS = 60.0
 
 
+def _apply_readiness_http_status(
+    response: Response, payload: ReadinessResponse, settings: Settings
+) -> None:
+    """En production, une sonde non prête doit être un échec HTTP, pas un 200 « degraded »."""
+    if settings.is_production and payload.status != "ready":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+
 @router.get("/health/ready", response_model=ReadinessResponse, tags=["System"])
 async def readiness_check(
+    response: Response,
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> ReadinessResponse:
@@ -212,6 +221,7 @@ async def readiness_check(
     now_mono = time.monotonic()
     cached = _READINESS_CACHE.get("payload")
     if cached is not None and now_mono - float(_READINESS_CACHE["at"]) < _READINESS_CACHE_TTL_SECONDS:
+        _apply_readiness_http_status(response, cached, settings)  # type: ignore[arg-type]
         return cached  # type: ignore[return-value]
 
     db_reachable: bool | None = None
@@ -330,6 +340,7 @@ async def readiness_check(
     )
     _READINESS_CACHE["at"] = now_mono
     _READINESS_CACHE["payload"] = payload
+    _apply_readiness_http_status(response, payload, settings)
     return payload
 
 
