@@ -136,6 +136,29 @@ Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a68
 Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
 Vérification CI : run `49680827189` sur `5a683c3` — Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`) ; les 2 checks Android restent rouges = B-003. Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
 
+## Décisions du cycle 00-34 — 2026-12-17
+
+### D-2026-12-17-01 — Une sonde de disponibilité non prête doit échouer en HTTP, et Render doit utiliser la readiness
+Décideur : MON-AGENT 00, cycle 00-34, 2026-12-17T01:10Z. **Décision d'ingénierie, non une autorisation de déploiement.**
+Constat : `/api/v1/health/ready` renvoyait toujours `200` avec `status="degraded"` dans le corps, et `render.yaml` déclarait `healthCheckPath: /api/v1/health` (liveness). Résultat observable : la production répond `200 status="ok"` avec `database_configured=false` et `storage_mode="in_memory_fallback"` (B-001), donc un service sans persistance ni RLS est indistinguable d'un service sain pour le health check.
+Décision : (1) `readiness_check` renvoie **503** quand `ENVIRONMENT=production` et que la sonde n'est pas prête, y compris sur le payload mis en cache 60 s ; (2) `healthCheckPath` pointe vers `/api/v1/health/ready` ; (3) `/api/v1/health` reste la liveness inchangée. Livré en **PR #113, brouillon**.
+Motifs : séparation liveness/readiness demandée par l'issue #93 (P1.2) ; un `200` qui signifie « dégradé » est exactement le « succès simulé » que l'issue #93 interdit ; le changement est réversible, sans secret, sans migration, sans action sur Render.
+Preuves : 4 tests OK ; preuve par mutation (2 échecs sans le correctif) ; `TestClient` → `production 503`, `development 200` ; `Ran 558 tests`, OK (skipped=164).
+Limites : **non fusionnée, non déployée, aucune revue indépendante rendue** (08 et 10 sollicités). Effet attendu après fusion : un déploiement `monty-saas-api` échouera **visiblement** tant que la configuration Render est incomplète — c'est le but, mais la fusion reste une décision humaine.
+
+### D-2026-12-17-02 — La documentation du cycle est poussée sur la branche de la PR #86, pas dans une huitième PR
+Décideur : MON-AGENT 00, cycle 00-34.
+Constat : `docs/all-hands/` n'existe pas dans `main` (HTTP 404) ; la documentation ne vit que sur `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon, 27 commits devant / 51 derrière `main`). **Sept** PR documentaires sont empilées sur cette branche (#102, #106, #107, #109, #110, #112 + #86), et l'issue #87 contient trois rapports numérotés 00-29.
+Décision : mettre à jour `STATUS.md`, `BLOCKERS.md`, `WORK_LOG.md` et `DECISIONS.md` **sur la branche de la PR #86 elle-même**, sans créer de nouvelle branche ni de nouvelle PR documentaire. Numéroter ce cycle **00-34**, au-delà du maximum publié (00-33), sans réécrire l'historique.
+Motifs : une PR documentaire de plus aggrave B-004/B-007 ; la branche #86 est un brouillon réversible ; un seul point d'entrée documentaire est plus vérifiable que huit.
+Conséquence : les PR #102, #106, #107, #109, #110 et #112 deviennent redondantes. **Leur fermeture n'est pas décidée ici** : elle reste à la main du propriétaire (aucune fermeture de PR par l'agent, consigne du premier cycle).
+
+### D-2026-12-17-03 — Aucune fusion, aucune fermeture, aucune action Render
+Décideur : MON-AGENT 00, cycle 00-34.
+Décision : ne fusionner ni fermer aucune PR (dont #4 Flutter, intouchée), ne pousser aucune modification sur `main`, ne déclencher aucune action sur Render, ne lire ni modifier aucun secret.
+Motifs : `main` n'est **pas protégée** (`protected: false` par API, B-002) ; une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02) ; la PR #113 n'a aucune revue indépendante rendue ; le correctif B-001 exige une configuration Render = décision humaine.
+Preuve : aucune écriture sur `main` ce cycle ; seule branche poussée : `fix/api-readiness-http-status-2026-12-17` (commit `3fc8217`).
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

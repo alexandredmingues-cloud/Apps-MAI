@@ -661,3 +661,57 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
+
+## Cycle 00-34 — 2026-12-17T01:01–01:15Z — audit en lecture seule + PR #113 (readiness 503)
+
+Numérotation : l'issue #87 contient déjà 00-00 à 00-33, dont **trois** rapports numérotés 00-29 (dérive B-007). Ce cycle est **00-34** ; aucun historique réécrit.
+
+### 1. État réel (API GitHub, 2026-12-17T01:02Z)
+
+| Élément | Valeur |
+|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, 2026-12-17T00:17:58Z (squash PR #108), branche **non protégée** (`protected: false`) |
+| PR ouvertes | **51** (49 brouillons), dont 7 PR documentaires empilées sur `docs/all-hands-mon-agent-team-2026-12-13` (#102, #106, #107, #109, #110, #112 + #86) |
+| Branches | **314** |
+| Issues ouvertes | **24** |
+| CI `main` `03c5933` | Backend, Frontend, Firestore, Release guard **verts** ; **2 checks Android rouges = B-003** (run `49939970671`, job `152636437340`, étape « Inject real google-services.json when available ») |
+| `docs/all-hands/` dans `main` | **absent** (HTTP 404) — la documentation ne vit que sur la branche `docs/all-hands-mon-agent-team-2026-12-13` (27 commits devant `main`, 51 derrière), PR #86 |
+
+### 2. Fait nouveau majeur — la production est observable et se contredit (B-001)
+
+Trois lectures HTTP en lecture seule, aucune écriture, aucun secret :
+
+- `GET https://monty-saas-api.onrender.com/api/v1/health` → **200** `{"status":"ok","environment":"production","database_configured":false,"storage_mode":"in_memory_fallback","redis_configured":false,"openai_configured":false,"stripe_configured":false}`.
+- `GET /api/v1/health/ready` → **404** (route présente dans `main` depuis `43d0598f`, 2026-12-12).
+- `GET /openapi.json` → **125 routes** ; build local de `03c5933` (même `requirements.txt`, venv) → **133 routes**. **8 routes absentes** en production : `/api/v1/health/ready`, `/api/v1/portal/documents/{document_id}` et `/content`, `/api/v1/crm/contacts/{contact_id}/search-criteria`, `/api/v1/crm/deal-score`, `/api/v1/crm/public-leads/neutral`, `/api/v1/crm/public-leads/{lead_id}/assign`, `/api/v1/team/invites/claim-authenticated`. Aucune route de production n'est absente de `main`.
+
+Conclusion : la production exécute un build **antérieur au 2026-12-12**, cohérent avec le dernier déploiement réussi (`341a4816e8`, 2026-11-27), et sert **sans base, sans RLS, sans stockage persistant** tout en répondant `status: "ok"`. Hypothèse principale (non prouvée, logs Render inaccessibles) : les variables `sync: false` de `render.yaml` ne sont pas renseignées sur Render, donc `assert_production_ready()` fait échouer chaque nouveau déploiement au démarrage et l'ancien conteneur reste en ligne. B-001 est mis à jour avec cette hypothèse et une option 2 (confirmer les variables, sans les publier).
+
+### 3. Tâche bornée traitée — PR #113 (brouillon)
+
+Problème : `/api/v1/health/ready` renvoyait **toujours 200** avec `status: "degraded"` dans le corps ; `render.yaml` utilisait `/api/v1/health` (liveness) comme `healthCheckPath`. Un déploiement non prêt ne pouvait donc jamais être distingué d'un déploiement sain.
+
+Correctif (3 fichiers, +48/−4) :
+- `app/api/v1/router.py` : helper `_apply_readiness_http_status()` → **503** si `ENVIRONMENT=production` et sonde non prête, appliqué au retour normal **et** au payload en cache 60 s ;
+- `render.yaml` : `healthCheckPath: /api/v1/health/ready` ;
+- `tests/test_readiness_probe.py` : 2 tests ajoutés (503 en production ; 503 sur payload en cache), 2 tests existants adaptés à la nouvelle signature.
+
+Preuves locales (venv + `requirements.txt` de `main`, 2026-12-17T01:05Z) :
+- `python -m unittest tests.test_readiness_probe` → **4 tests OK** ;
+- **preuve par mutation** : sans les deux appels au helper, **2 échecs** (`200 != 503`) ; restauré → 4 OK ;
+- **preuve HTTP réelle** via `TestClient` sur le routeur monté : `production → 503`, `development → 200` ;
+- suite complète backend sans PostgreSQL : **`Ran 558 tests`, OK (skipped=164)** (556 avant, +2).
+
+Statuts : **défini** oui ; **réalisé** oui (commit `3fc8217`, branche `fix/api-readiness-http-status-2026-12-17`) ; **testé** oui (local, preuve par mutation, HTTP réel) ; **vérifié en CI** non ; **fusionné** non ; **déployé** non.
+
+### 4. Délégations (2, périmètres indépendants, lecture seule)
+
+- Agent **08 (cybersécurité)** : revue indépendante de la PR #113 (angle sécurité/exposition).
+- Agent **10 (DevOps)** : analyse indépendante du déploiement Render et du choix readiness comme health check (angle ops, sans action sur Render).
+
+### 5. Non traité volontairement
+
+- Aucune fusion, aucune fermeture de PR, aucun push sur `main` (consigne du premier cycle) ; PR #4 Flutter non touchée.
+- B-002 (protection de `main`) : `main` répond `protected: false` — confirmé par API, décision humaine (issue #66).
+- B-003 : inchangé, exige la modification d'un secret (hors autonomie).
+- Les 7 PR documentaires empilées ne sont pas réécrites ; la documentation du cycle est poussée **sur la branche de la PR #86** plutôt que dans une 8e PR (D-2026-12-17-02).

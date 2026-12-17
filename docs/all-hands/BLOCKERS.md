@@ -2,22 +2,30 @@
 
 Chaque blocage est daté, attribué et appuyé par une preuve. Aucun blocage n'est déclaré sans vérification.
 
-## B-001 — P0 — Déploiement production de l'API en échec depuis 13 jours
+## B-001 — P0 — Déploiement production de l'API en échec depuis le 2026-11-27 : la production sert en repli mémoire, sans base ni RLS
 
 - Constaté le : 2026-12-12T23:50Z par MON-AGENT 00. Re-vérifié le 2026-12-14T00:04Z, puis le 2026-12-16T00:12Z **sur le nouveau `main`**.
 - Re-vérification du 2026-12-16T00:12Z : `main` ayant avancé à `898090c497` (6 commits, 2026-12-15T15:02–15:04Z), trois nouveaux déploiements `monty-saas-api` ont été créés et **tous en `failure`** : `8571228773` (`5971bfc1`, échec 15:03:33Z), `8571259731` (`54c4acaf`, échec 15:04:42Z), `8571296795` (`898090c4`, échec 15:05:58Z). Sur les mêmes commits, `monty-site` et `monty-saas-web` sont **verts** (`8571244684`, `8571244669`, succès 15:04:22–15:04:26Z). Le blocage n'est donc ni résolu par les 6 commits du propriétaire, ni lié au frontend. Total : **12 échecs consécutifs** depuis le 2026-11-30.
 - Preuve : 9 déploiements `monty-saas-api` en `failure` consécutifs (2026-11-30T19:34:47Z → 2026-12-12T23:47:59Z). Dernier succès : `341a4816e8`, 2026-11-27T09:54:20Z. Déploiements frontend verts sur les mêmes SHA. Le dernier déploiement `8504073404` est toujours `failure` (2026-12-12T23:49:14Z) ; aucun nouveau déploiement depuis, car `main` n'a pas bougé (`f623fbc492`).
-- Impact : le code servi par l'API de production n'est pas celui de `main` ; écart de 15 jours. Cause (build, migration Alembic, provisioning RLS, health check) non déterminée.
+- Impact : le code servi par l'API de production n'est pas celui de `main` ; écart de **20 jours** au 2026-12-17 (dernier déploiement réussi le 2026-11-27). Pire que la seule divergence : la production tourne **sans persistance et sans RLS** (voir la ré-vérification du 2026-12-17T01:03Z).
 - Cause certaine : inconnue. Hypothèses non vérifiées : échec `alembic upgrade head` sur la base de production, échec de `scripts/provision_rls_context_secret.py`, échec `pip install`/`apt-get apksigner`, ou health check `/api/v1/health`.
+- **Ré-verification du 2026-12-17T01:03Z — la production est observable et se contredit elle-même** (lecture seule, aucune action sur Render) :
+  - `GET https://monty-saas-api.onrender.com/api/v1/health` → **HTTP 200** : `{"status":"ok","environment":"production","database_configured":false,"storage_mode":"in_memory_fallback","redis_configured":false,"openai_configured":false,"stripe_configured":false}`. L'API de production tourne donc **sans PostgreSQL, sans RLS et sans stockage persistant**, tout en répondant `status: "ok"`.
+  - `GET /api/v1/health/ready` → **HTTP 404**. Or cette route existe dans `main` depuis `43d0598f` (2026-12-12T11:17:56Z, « readiness probe »). La production exécute donc un build **antérieur au 2026-12-12**.
+  - `GET /openapi.json` → **125 routes**, contre **133** mesurées sur `03c5933` (build local, même `requirements.txt`). Les **8 routes absentes** sont : `/api/v1/health/ready`, `/api/v1/portal/documents/{document_id}`, `/api/v1/portal/documents/{document_id}/content`, `/api/v1/crm/contacts/{contact_id}/search-criteria`, `/api/v1/crm/deal-score`, `/api/v1/crm/public-leads/neutral`, `/api/v1/crm/public-leads/{lead_id}/assign`, `/api/v1/team/invites/claim-authenticated`. Aucune route de production n'est absente de `main` : la production est bien un sous-ensemble ancien, pas une autre application.
+  - **Hypothèse principale révisée** : `production_config_errors()` (`app/core/config.py`) refuse le démarrage en production sans `DATABASE_URL` PostgreSQL, sans stockage persistant et sans secret JWT sûr ; `app/main.py` appelle `settings.assert_production_ready()` **au chargement du module**. Si les variables `sync: false` de `render.yaml` (`DATABASE_URL`, `DATABASE_URL_SYNC`, `RLS_CONTEXT_SECRET`, `SUPABASE_*`) ne sont pas renseignées sur Render, chaque nouveau déploiement **échoue au démarrage** et Render continue de servir l'ancien conteneur — celui d'avant le garde-fou, qui répond en repli mémoire. Cette hypothèse explique les trois faits ci-dessus et l'absence de `redis/stripe/openai` configurés dans `/health`. **Non prouvée** : les logs Render restent inaccessibles (aucun jeton).
+  - Conséquence produit : les parcours livrés après le 2026-11-27 (critères acquéreur/vendeur persistés, coffre-fort documents, assignation de prospects) **ne sont pas en production**, et rien en production n'est persisté ni isolé par RLS.
+  - Mitigation partielle apportée par le cycle 00-34 : **PR #113** (brouillon) fait renvoyer **503** à `/api/v1/health/ready` en production non prête et pointe `render.yaml` `healthCheckPath` vers cette sonde. Elle ne corrige pas B-001 : elle rend l'échec visible au lieu d'un `200` trompeur. **Non fusionnée, non déployée.**
 - Accès manquant : logs Render (`https://dashboard.render.com/web/srv-dc2rbo6k1f9s738stfj0/deploys/dep-dcetqbnlk1mc73a3d3j0`). Aucun démon Docker local pour reproduire le build.
 
 Options :
 1. **Humain transmet les logs Render du déploiement** — avantages : diagnostic immédiat, aucun risque ; inconvénients : action humaine requise. Recommandé.
-2. **Autoriser un accès lecture Render (clé API en secret)** — avantages : diagnostic reproductible par l'agent ; inconvénients : nouveau secret, portée à définir.
-3. **Reproduire le build en local avec Docker** — avantages : isole la phase build ; inconvénients : Docker indisponible ici, ne couvre pas les migrations de production.
-4. **Ne rien faire** — avantages : nul ; inconvénients : API de production figée, risque de divergence croissante.
+2. **Humain vérifie les variables d'environnement `sync: false` du service `monty-saas-api` sur Render** (`DATABASE_URL`, `DATABASE_URL_SYNC`, `RLS_CONTEXT_SECRET`, `SUPABASE_*`), sans en publier les valeurs — avantages : teste directement l'hypothèse principale du 2026-12-17, sans secret transmis ; inconvénients : action humaine, réponse binaire (renseignées / absentes). **Recommandé en complément de l'option 1.**
+3. **Autoriser un accès lecture Render (clé API en secret)** — avantages : diagnostic reproductible par l'agent ; inconvénients : nouveau secret, portée à définir.
+4. **Reproduire le build en local avec Docker** — avantages : isole la phase build ; inconvénients : Docker indisponible ici, ne couvre pas les migrations de production.
+5. **Ne rien faire** — avantages : nul ; inconvénients : API de production figée en repli mémoire (aucune persistance, aucune RLS), écart croissant.
 
-Décision attendue : option 1 ou 2, avec les logs ou l'autorisation correspondante.
+Décision attendue : option 1 et/ou 2, avec les logs ou la confirmation des variables.
 
 ## B-002 — P0 — Protection de `main` non vérifiable
 
