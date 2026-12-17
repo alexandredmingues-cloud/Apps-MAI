@@ -6,7 +6,9 @@ services:
     plan: starter
     buildCommand: apt-get update && apt-get install -y --no-install-recommends apksigner && pip install -r requirements.txt
     startCommand: sh -c 'if [ -n "$DATABASE_URL_SYNC" ] || [ -n "$DATABASE_URL" ]; then alembic upgrade head && python scripts/provision_rls_context_secret.py; fi && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'
-    healthCheckPath: /api/v1/health
+    # Readiness, pas liveness : un déploiement sans PostgreSQL/migrations/RLS ne doit
+    # jamais être déclaré sain (B-001 : l'API de production a servi 20 jours en repli mémoire).
+    healthCheckPath: /api/v1/health/ready
     disk:
       name: monty-storage
       mountPath: /opt/render/project/src/monty-saas/backend/storage
