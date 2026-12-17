@@ -20,13 +20,56 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 DEFAULT_PACKAGE = "com.aistudio.montyimmo.kxmpzq"
 
+# GCP project ids: 6-30 chars, lower-case letters/digits/hyphens, letter first.
+_GCP_PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+
 
 def _normalize_sha1(value: str) -> str:
     return value.replace(":", "").replace(" ", "").strip().lower()
+
+
+def _normalize_project_id(value: str) -> str:
+    """Strip whitespace and quotes pasted into the secret, then casefold.
+
+    GCP project ids are lower-case, so a case difference is a copy/paste
+    artefact, not a different project. The comparison stays a single-project
+    allowlist: no other value is ever accepted.
+    """
+    text = (value or "").strip()
+    while len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    return text.casefold()
+
+
+def _project_id_format_problem(value: str) -> str | None:
+    """Explain why `value` cannot be a GCP project id, or return None if plausible.
+
+    Only metadata is described (length, shape); the value itself is never echoed.
+    """
+    if len(value) > 30:
+        return (
+            f"{len(value)} caractères, alors qu'un identifiant de projet GCP en compte "
+            "30 au maximum"
+        )
+    if not _GCP_PROJECT_ID.match(value):
+        return (
+            "forme hors du format GCP (minuscules, chiffres et tirets, "
+            "commençant par une lettre, 6 à 30 caractères)"
+        )
+    return None
+
+
+def _annotate(message: str) -> None:
+    """Surface an actionable error in the GitHub Actions check run."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title=Configuration Firebase incohérente::{escaped}")
 
 
 def main() -> int:
@@ -56,6 +99,7 @@ def main() -> int:
         return 3
 
     errors: list[str] = []
+    hints: list[str] = []
     project_info = data.get("project_info") or {}
     project_id = str(project_info.get("project_id") or "").strip()
     project_number = str(project_info.get("project_number") or "").strip()
@@ -63,7 +107,32 @@ def main() -> int:
         errors.append("project_info.project_id absent.")
     expected_project = args.expected_project.strip()
     if expected_project and project_id != expected_project:
-        errors.append(f"project_id='{project_id}' != attendu '{expected_project}'.")
+        if _normalize_project_id(project_id) == _normalize_project_id(expected_project):
+            print(
+                "[WARN] FIREBASE_EXPECTED_PROJECT_ID diffère par des guillemets, des espaces "
+                "ou la casse : comparaison normalisée acceptée, mais nettoyer le secret.",
+                file=sys.stderr,
+            )
+        else:
+            errors.append(
+                f"project_id='{project_id}' ne correspond pas au secret "
+                f"FIREBASE_EXPECTED_PROJECT_ID (valeur masquée, "
+                f"{len(expected_project)} caractères)."
+            )
+            hints.append(
+                "Les deux secrets décrivent des projets Firebase différents : "
+                "soit aligner FIREBASE_EXPECTED_PROJECT_ID sur le project_id du fichier "
+                "injecté, soit remplacer GOOGLE_SERVICES_JSON_BASE64 par le "
+                "google-services.json du projet attendu. Décision humaine requise."
+            )
+            problem = _project_id_format_problem(expected_project)
+            if problem:
+                hints.append(
+                    "La valeur de FIREBASE_EXPECTED_PROJECT_ID ne peut pas être un "
+                    f"identifiant de projet GCP : {problem}. Le secret est donc erroné, "
+                    "pas seulement différent : la seule correction possible est de le "
+                    "remplacer dans Settings → Secrets and variables → Actions."
+                )
 
     clients = data.get("client") or []
     if not isinstance(clients, list) or not clients:
@@ -122,6 +191,9 @@ def main() -> int:
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)
+        for hint in hints:
+            print(f"[HINT] {hint}", file=sys.stderr)
+        _annotate(" ".join(errors + hints))
         return 4
 
     print("[OK] google-services.json valide")

@@ -176,8 +176,7 @@ jobs:
       - name: Inject real google-services.json when available
         if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
         run: |
-          umask 077
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+          python3 scripts/inject_google_services.py --output app/google-services.json
           python3 scripts/verify_firebase_config.py
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -197,6 +196,18 @@ jobs:
             app/build/reports/tests/**
             app/build/test-results/**
           if-no-files-found: ignore
+
+  firebase-config-scripts:
+    name: Firebase config scripts (unit tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test secret injection and configuration verification
+        run: python -m unittest discover -s scripts/tests -v
 
   android-release-guard:
     name: Android Release — Firebase stub & signing guard
@@ -244,8 +255,7 @@ jobs:
       - name: Inject real google-services.json
         if: steps.release-secrets.outputs.release_ready == 'true'
         run: |
-          umask 077
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+          python3 scripts/inject_google_services.py --output app/google-services.json
           python3 scripts/verify_firebase_config.py
       - name: Build signed Release APK & AAB
         if: steps.release-secrets.outputs.release_ready == 'true'
