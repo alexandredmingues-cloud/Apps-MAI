@@ -27,6 +27,13 @@ class SentryInitResilienceTests(unittest.TestCase):
     def test_init_sentry_returns_false_without_dsn(self) -> None:
         self.assertFalse(init_sentry(_settings("")))
 
+    def test_init_sentry_initializes_with_pinned_sdk(self) -> None:
+        # Avec starlette 1.10.0 et sans jinja2, l'intégration Starlette de
+        # sentry-sdk lève ImportError jusqu'à la version 2.55.0 incluse : le
+        # garde-fou ci-dessous éviterait la panne mais la télémétrie resterait
+        # muette. Ce test couple donc l'épingle de requirements.txt au comportement.
+        self.assertTrue(init_sentry(_settings("https://publickey@example.invalid/1")))
+
     def test_init_sentry_swallows_initialization_error(self) -> None:
         broken_sdk = types.SimpleNamespace(init=self._raise_import_error)
 
