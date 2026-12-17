@@ -661,3 +661,36 @@ Note de numérotation : ce journal s'arrêtait au cycle 00-14 alors que l'issue 
 - **Testé** : 5 tests Playwright OK en local, ancien spec en échec (preuve par mutation), lint et typecheck verts.
 - **Fusionné** : non (PR #90 reste un brouillon ; verdict QA non rendu à la clôture). **Déployé** : non. **Vérifié en CI** : **oui** — run `49680827189` (MON-AGENT Web CRM Validation) sur `5a683c3` : Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`), dont les 5 tests `urbanisme.spec.ts` ; les 2 checks Android restent rouges = B-003, comme sur `main`.
 - **Non vérifié** : contenu réel des secrets Firebase (HTTP 403, B-003), protection de `main` (B-002), logs Render du déploiement API (B-001), comportement en production.
+
+## 2026-12-17T00:18–00:30Z — Cycle 00-29 : fusion de la PR #108 (B-008) vérifiée sur `main` `03c5933`
+
+Agent : MON-AGENT 00. Événement : `push` `898090c497` → `03c5933222` sur `main` (`forced: false`, 1 commit, `committer: GitHub`). Branche documentaire de ce cycle : `docs/all-hands-cycle-00-29-b008-merged-2026-12-17` (base `docs/all-hands-mon-agent-team-2026-12-13`). Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
+Numérotation : l'issue #87 contenait jusqu'à **00-28** (00-24 à 00-28 publiés entre 00:15Z et 00:17Z par des sessions parallèles). Ce rapport est donc numéroté **00-29**.
+
+### 1. Nature exacte du push
+- Le commit `03c5933222` n'est pas un push direct : c'est le **commit de fusion squash de la PR #108** (`merged: true`, `merged_at` 2026-12-17T00:17:58Z, `merged_by` `alexandredmingues-cloud`). Parent unique : `898090c497`.
+- L'arbre du commit de fusion est **identique** à celui de la tête de PR `b5d4071` (`266373ef753256ad70180d057a713af449b6dbcf`) : le contenu examiné en cycle 00-28 est bien celui qui est dans `main`.
+- Fichiers : `monty-saas/backend/app/core/observability.py` (+12/−6), `monty-saas/backend/requirements.txt` (+1/−1), `monty-saas/backend/tests/test_sentry_init_resilience.py` (nouveau, +72).
+- **Écart de gouvernance** : la PR #108 était un brouillon sans revue ; elle a été passée en revue-ready puis **fusionnée sans aucune revue indépendante** (0 revue via `/pulls/108/reviews`). La règle « ne fusionner qu'avec revues indépendantes » n'a pas été respectée par la fusion elle-même ; le CTO ne peut que le constater.
+
+### 2. Vérification du correctif (B-008)
+- Venv isolé `/tmp/venv-audit`, `pip install -r requirements.txt` sur `03c5933` : `sentry-sdk 2.78.0`, `starlette 1.10.0`, `fastapi 0.168.0`, `jinja2` **absent**, `MarkupSafe 3.0.4` présent via `alembic`→`Mako`.
+- `pytest tests/test_sentry_init_resilience.py -q` → **4 passed**.
+- `SENTRY_DSN=… python -c "import app.main"` → `boot ok` (la télémétrie s'initialise).
+- Mutation `sentry-sdk==2.19.2` sur le code fusionné : **1 failed, 3 passed** — seul `test_init_sentry_initializes_with_pinned_sdk` échoue (télémétrie muette), et `import app.main` renvoie toujours `boot ok` avec `sentry_init_failed` journalisé : le garde-fou fonctionne.
+- Contre-épreuve sur le parent `898090c4` (sans garde-fou) avec `2.19.2` : `import app.main` **échoue** (`ImportError: jinja2 must be installed to use Jinja2Templates`). B-008 est donc réel sur l'ancien `main` et corrigé sur le nouveau.
+
+### 3. CI du commit `03c5933`
+- Backend FastAPI & PostgreSQL Tests : **success**, `Ran 556 tests in 168.443s` / `OK (skipped=11)` (job `153925155909`), y compris les 4 tests `test_sentry_init_resilience`.
+- Frontend Next.js, Firestore Security Rules, Android Release guard, Supabase Preview : **success**.
+- Android Kotlin Unit Tests et Emulator install/launch : **failure** — `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, exit 4, c'est-à-dire **B-003**. Ces deux checks échouent **déjà sur le parent `898090c4`** (mêmes noms, mêmes conclusions) : aucun lien avec ce diff.
+- Playwright E2E et « Backend tests with PostgreSQL 16 » n'apparaissent pas sur ce commit : ils sont déclenchés par `pull_request`, pas par le push sur `main`.
+
+### 4. Statuts
+- **Défini** : vérifier la fusion de la PR #108 et le correctif B-008 ; mettre à jour la documentation.
+- **Testé** : 4 tests ciblés OK ; boot avec DSN OK ; mutation 2.19.2 → 1 échec attendu, API toujours debout ; parent → démarrage en échec.
+- **Fusionné** : oui, par le propriétaire (squash) — **sans revue indépendante**.
+- **Déployé** : non vérifié (déploiements Render non audités dans ce cycle ; B-001 reste ouvert).
+- **Vérifié en CI** : oui, sur `03c5933`, hors B-003.
+- **Non vérifié** : contenu réel des secrets Firebase (B-003, HTTP 403), protection de `main` (B-002), logs Render (B-001), comportement en production.
