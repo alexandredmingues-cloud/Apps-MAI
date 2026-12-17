@@ -74,13 +74,14 @@ class ReadinessProbeTests(unittest.TestCase):
 class HealthHttpStatusTests(unittest.TestCase):
     """Le statut doit survivre à la couche FastAPI, pas seulement au retour de fonction."""
 
-    def _client(self, settings) -> TestClient:
+    def _client(self, settings, *, stub_session_factory: bool = True) -> TestClient:
         api_router._READINESS_CACHE["at"] = 0.0
         api_router._READINESS_CACHE["payload"] = None
         app = FastAPI()
         app.include_router(api_router.router)
         app.dependency_overrides[api_router.get_settings] = lambda: settings
-        app.dependency_overrides[api_router.get_db_session_factory] = lambda: None
+        if stub_session_factory:
+            app.dependency_overrides[api_router.get_db_session_factory] = lambda: None
         return TestClient(app)
 
     def test_readiness_returns_503_over_http_in_production(self) -> None:
@@ -96,15 +97,13 @@ class HealthHttpStatusTests(unittest.TestCase):
         res = self._client(settings).get("/api/v1/health/ready")
         self.assertEqual(res.status_code, 200)
 
-    def test_liveness_returns_503_when_production_has_no_database(self) -> None:
-        """Sans base configurée, le health check Render doit échouer (B-001), pas répondre 200."""
+    def test_liveness_already_fails_closed_in_production_without_database(self) -> None:
+        """Garde-fou existant (deps.get_db_session_factory) : ne pas le dupliquer dans le handler."""
         settings = replace(
             load_settings(), database_url="", environment="production", jwt_secret="x" * 48
         )
-        res = self._client(settings).get("/api/v1/health")
+        res = self._client(settings, stub_session_factory=False).get("/api/v1/health")
         self.assertEqual(res.status_code, 503)
-        self.assertEqual(res.json()["status"], "degraded")
-        self.assertFalse(res.json()["database_configured"])
 
     def test_liveness_stays_200_outside_production_without_database(self) -> None:
         settings = replace(load_settings(), database_url="", environment="development")
