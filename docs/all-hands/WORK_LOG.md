@@ -732,9 +732,9 @@ Périmètre final de la PR #113 : `app/api/v1/router.py` (helper `_apply_readine
 
 Leçon de méthode à conserver : une sonde « 200 degraded » n'est un défaut que si aucun garde-fou en amont ne renvoie déjà 503 ; vérifier les dépendances FastAPI (`deps.py`) avant d'ajouter un statut dans un handler.
 
-## Cycle 00-37 — 2026-12-18T00:09–00:20Z — vérification du push `7673179` (PR #114, auth optionnelle fail-closed)
+## Cycle 00-37-a (rapport parallèle) — 2026-12-18T00:09–00:17Z — vérification du push `7673179` (PR #114, auth optionnelle fail-closed)
 
-Numérotation : le dernier cycle publié dans l'issue #87 est **00-36**. Ce cycle est **00-37** ; aucun historique réécrit.
+Numérotation **corrigée au cycle 00-38** : le numéro **00-37 était déjà pris** avant ce commit — **quatre rapports 00-37 et un addendum** avaient été publiés dans l'issue #87 entre 00:15:44Z et 00:17:12Z, soit **avant** l'horodatage du commit (00:17:29Z). L'affirmation initiale (« le dernier cycle publié est 00-36 ») était donc fausse. Cette section est conservée telle quelle pour la trace et renommée **00-37-a** (rapport parallèle) ; aucun historique réécrit. Horodatages internes ramenés à **00:17Z** : la version d'origine annonçait 00:20Z, soit 2 min 31 s **après** le commit, ce qui la rendait non probante.
 
 ### 1. Push vérifié
 
@@ -744,7 +744,7 @@ Numérotation : le dernier cycle publié dans l'issue #87 est **00-36**. Ce cycl
 | Auteur / committer | `openhands <openhands@all-hands.dev>` (commit co-signé `Co-authored-by: openhands`) |
 | Branche | `fix/auth-optional-tenant-no-anonymous-downgrade-2026-12-18` — **branche dédiée**, aucun push sur `main` |
 | Fichiers | `monty-saas/backend/app/api/v1/deps.py` (+44/−8), `tests/test_optional_tenant_fail_closed.py` (nouveau, 202 lignes), `tests/test_rnic_tenant_revalidation.py` (+51/−38) — **3 fichiers, +259/−38** |
-| PR | **#114**, **brouillon**, base `main` `03c5933`, `mergeable: MERGEABLE`, **0 revue** |
+| PR | **#114**, **brouillon**, base `main` `03c5933`, `mergeable: MERGEABLE` ; **1 revue `COMMENTED`** (id `6402577869`, 00:16:08Z), **0 approbation** |
 
 ### 2. Correctif (comportement)
 
@@ -785,8 +785,45 @@ Aucun échec CI n'est lié au diff : les deux rouges sont le défaut préexistan
 
 ### 6. Statuts
 
-**Défini** oui ; **réalisé** oui (`7673179`) ; **testé** oui (local + mutation) ; **vérifié en CI** oui (hors B-003) ; **revu** non (0 revue indépendante, PR brouillon) ; **fusionné** non ; **déployé** non.
+**Défini** oui ; **réalisé** oui (`7673179`) ; **testé** oui (local + mutation) ; **vérifié en CI** oui (hors B-003) ; **revu** oui mais **non approuvé** (1 revue `COMMENTED`, id `6402577869`, 00:16:08Z ; l'annonce « 0 revue » était inexacte) ; **fusionné** non ; **déployé** non.
 
 ### 7. Non traité volontairement
 
 Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 Flutter intacte, aucun correctif frontend ouvert dans ce cycle (périmètre indépendant ; PR dédiée à ouvrir sur décision).
+
+## Cycle 00-38 — 2026-12-18T00:19–00:21Z — vérification du push `46a771d` (documentation du cycle 00-37)
+
+**Événement** : push `46a771d14fd54703c5febf91eb40ee548e1f7907` (2026-12-18T00:17:29Z) sur la branche **dédiée** `docs/all-hands-cycle-00-37-auth-optional-tenant-2026-12-18` (création de branche, `before` = zéros). Aucun push sur `main`, aucun force-push.
+
+| Élément | Valeur |
+|---|---|
+| Commit | `46a771d`, auteur/committer `openhands <openhands@all-hands.dev>` |
+| Branche | `docs/all-hands-cycle-00-37-auth-optional-tenant-2026-12-18` (branche dédiée, non `main`) |
+| Fichiers | `docs/all-hands/STATUS.md` (+7/−1), `docs/all-hands/WORK_LOG.md` (+59/−0) — **documentation seule** |
+| CI du commit | 2 check-runs seulement (`Vercel Preview Comments` succès, `Supabase Preview` sauté) : les workflows de tests ne se déclenchent pas sur un diff documentaire. **Aucun échec lié au push.** |
+
+### 1. Contenu vérifié exact (recalculé indépendamment)
+
+Le rapport du push est **factuellement juste sur le fond**. Contrôles refaits dans un worktree de `7673179` (venv jetable, `requirements.txt` + `requirements-dev.txt`, Python 3.13) :
+
+- **7 endpoints** consomment `get_optional_tenant` — confirmé par `git grep` : `create_rnic_particulier_checkout`, `verify_rnic_pass_status`, `create_seller_pack_checkout` (billing), `get_active_module_flags`, `get_rnic_access_status`, `search_rnic_coproprietes_endpoint`, `evaluate_monty_price_index`. La correction du message de commit (« 6 routes ») est donc fondée.
+- Tests ciblés : **23 passed, 15 subtests passed** — conforme.
+- Suite complète : **402 passed, 164 skipped, 116 subtests passed** — conforme (402 + 164 = 566, cohérent avec la CI).
+- **Mutation** (`deps.py` du parent `03c5933` remis dans le worktree) : **21 failed, 12 passed** — conforme.
+- **Code mort** : suppression du bloc `if sf is None and settings.is_production` → `test_optional_tenant_fail_closed` reste **10 passed**. La branche n'est pas couverte et `get_db_session_factory` lève déjà 503 en production : constat fondé.
+- **Frontend** : `grep -rn "401" monty-saas/frontend/src` → **0 occurrence** ; `requestJson` (`api-client.ts:142`) ajoute `Authorization` dès qu'un jeton est en mémoire ; seuls `getActiveModuleFlags` et `priceIndexEvaluate` passent `includeAuth=false` ; JWT `ttl_seconds = 3600` (`security.py:82`). Constat fondé.
+- CI de `7673179` : Backend FastAPI & PostgreSQL, Backend PostgreSQL 16, Frontend (2 jobs), Firestore, Playwright E2E, Release guard, Vercel **succès** ; `Supabase Preview` sauté ; **2 échecs Android = B-003** (`project_id='gen-lang-client-0330245181'`), identiques sur `main`. Conforme.
+
+### 2. Trois défauts de forme corrigés (commit de correction, même branche de travail)
+
+1. **Numérotation** : auto-numéroté 00-37 alors que 00-37 était déjà publié 5 fois (4 rapports + 1 addendum, 00:15:44Z–00:17:12Z). Renommé **00-37-a** ; ce rapport est le **00-38**.
+2. **Horodatages internes postérieurs au commit** : en-tête `00:09–00:20Z` et `STATUS.md` « Dernière mise à jour : 2026-12-18T00:20Z » pour un commit à 00:17:29Z. Ramenés à `00:17Z` / `00:21Z` (≤ horodatage du commit de correction). Défaut récurrent (déjà relevé sur les PR #107 et #112) : un rapport dont l'heure de fin suit le commit ne prouve rien.
+3. **« 0 revue »** : une revue indépendante (`COMMENTED`, id `6402577869`) a été soumise à **00:16:08Z**, avant le commit. Remplacé par « 1 revue `COMMENTED`, 0 approbation ».
+
+### 3. Statuts
+
+**Défini** oui ; **réalisé** oui (`46a771d` + correction) ; **testé** oui (recalcul indépendant ci-dessus) ; **vérifié en CI** oui (documentaire, aucun échec) ; **revu** oui (ce rapport) ; **fusionné** non ; **déployé** non.
+
+### 4. Non traité volontairement
+
+Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 Flutter intacte, PR #114 non modifiée (aucun code touché), aucun correctif frontend ouvert. La dérive de numérotation reste **B-007** (déclencheur `mon-agent-push` sans filtre) : ce cycle en est une occurrence de plus, non corrigée ici.
