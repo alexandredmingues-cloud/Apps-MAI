@@ -191,15 +191,30 @@ async def get_current_tenant(
     return ctx
 
 
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 async def get_optional_tenant(
     authorization: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> TenantContext | None:
-    """Retourne le tenant si un jeton Bearer valide est fourni, sinon None (routes publiques)."""
-    if not authorization or not authorization.startswith("Bearer "):
+    """Retourne le tenant pour un Bearer valide, ou None si aucun en-tête n'est fourni.
+
+    Un en-tête présent mais inexploitable ne retombe jamais en anonyme : cela
+    contournerait la distinction authentifié/anonyme sur les routes publiques.
+    """
+    if authorization is None or not authorization.strip():
         return None
-    token = authorization.removeprefix("Bearer ").strip()
+    scheme, _, raw_token = authorization.partition(" ")
+    token = raw_token.strip()
+    if scheme.lower() != "bearer" or not token:
+        raise _unauthorized("En-tête Authorization invalide : schéma Bearer et jeton requis.")
     try:
         payload = decode_access_token(token, settings.effective_jwt_secret)
         ctx = TenantContext(
@@ -208,11 +223,24 @@ async def get_optional_tenant(
             role=MontyRole(payload["role"]),
             email=str(payload.get("email") or ""),
         )
-        if not await _revalidate_session(ctx, sf, settings):
-            return None
-        return ctx
-    except Exception:
-        return None
+    except Exception as exc:
+        raise _unauthorized("Session invalide ou expirée.") from exc
+
+    if sf is None and settings.is_production:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Vérification de session indisponible : persistance obligatoire en production.",
+        )
+    try:
+        still_valid = await _revalidate_session(ctx, sf, settings)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Vérification de session temporairement indisponible.",
+        ) from exc
+    if not still_valid:
+        raise _unauthorized("Session révoquée ou rôle modifié : reconnectez-vous.")
+    return ctx
 
 
 def check_ai_rate_limit(ctx: TenantContext) -> None:
