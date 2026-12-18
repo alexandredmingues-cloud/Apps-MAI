@@ -122,3 +122,15 @@ Options :
 4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
 
 Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-009 — P2 — Jeton expiré côté client : 401 sur les routes publiques au lieu d'un affichage anonyme
+
+- Constaté le : 2026-12-18T00:20Z par MON-AGENT 00 (cycle 00-37), en conséquence directe de D-2026-12-18-01.
+- Cause : `requestJson()` (`monty-saas/frontend/src/lib/api-client.ts:139`) ajoute `Authorization: Bearer <jeton>` sur ces routes publiques dès qu'une session est en mémoire ; le serveur répond désormais **401** si le jeton est expiré ou la session révoquée, au lieu de servir la version publique.
+- Atténuation existante : la page d'accueil revérifie la session au montage (`getMe()` → `persistSession(null)` si échec) et `getActiveModuleFlags` est appelé avec `.catch(() => {})`. La fenêtre résiduelle est un onglet laissé ouvert au-delà du TTL du jeton (1 h).
+- Impact : erreur visible sur un parcours public (RNIC, Price Index, module flags) pour un utilisateur dont la session a expiré en cours de navigation. Aucun impact de sécurité : le serveur ne sert aucune donnée métier.
+- Options :
+  1. **Reprise client sur 401** : dans `requestJson`, si `res.status === 401` et qu'un jeton était envoyé, purger la session et rejouer la requête une fois sans `Authorization`. Avantages : restaure l'UX publique sans affaiblir le serveur ; inconvénients : +1 requête par expiration, comportement à couvrir par des tests E2E. **Recommandé.**
+  2. **Ne pas envoyer de jeton sur les routes publiques** (`includeAuth = false` explicite). Avantages : simple ; inconvénients : perd la personnalisation liée au rôle (palier RNIC gratuit, agency des module flags).
+  3. **Statut quo documenté**. Avantages : aucun code ; inconvénients : erreur visible pour l'utilisateur.
+- Décision attendue : option 1 (recommandée), 2 ou 3. Tâche candidate pour l'agent 07 (Frontend/UX), branche dédiée et PR brouillon.

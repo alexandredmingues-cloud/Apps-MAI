@@ -161,6 +161,18 @@ Décision : ne fusionner ni fermer aucune PR (dont #4 Flutter, intouchée), ne p
 Motifs : `main` n'est **pas protégée** (`protected: false` par API, B-002) ; une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02) ; la PR #113 n'a aucune revue indépendante rendue ; le correctif B-001 exige une configuration Render = décision humaine.
 Preuve : aucune écriture sur `main` ce cycle ; seule branche poussée : `fix/api-readiness-http-status-2026-12-17` (commit `3fc8217`).
 
+### D-2026-12-18-01 — Le downgrade d'authentification P0 est corrigé ; le contrat des routes publiques change
+
+Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-17T18:34:39Z (issue #93).
+
+Constat vérifié sur `main` `03c5933` : `get_optional_tenant()` retournait `None` pour tout en-tête `Authorization` inexploitable, ce qui transformait une tentative authentifiée invalide en contexte anonyme sur 6 routes publiques. Aucune fuite inter-agences n'a été reproduite ; le défaut est un contournement de la distinction authentifié/anonyme.
+
+Décision : absence d'en-tête = anonyme ; schéma ou jeton invalide = 401 ; revalidation base impossible = 503 ; session, adhésion ou rôle révoqué = 401. Les messages d'erreur ne reprennent ni le jeton ni le détail de l'exception.
+
+Conséquence acceptée : un client portant un jeton expiré reçoit désormais 401 sur ces routes au lieu d'un affichage public. La purge de session au montage du frontend limite la fenêtre ; le risque résiduel est suivi en B-009, sans correctif frontend dans ce cycle pour garder le diff atomique.
+
+Périmètre : `deps.py` + tests backend uniquement. Ni migration, ni secret, ni route, ni schéma, ni `main`, ni production. PR **brouillon** #114, non fusionnée, revue indépendante 08 déléguée.
+
 ## Décisions non prises (en attente humaine)
 
 - Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;

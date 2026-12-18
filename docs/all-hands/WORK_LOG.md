@@ -731,3 +731,52 @@ Une seconde vérification indépendante a corrigé un point factuel du diagnosti
 Périmètre final de la PR #113 : `app/api/v1/router.py` (helper `_apply_readiness_http_status` + 2 appels) et `tests/test_readiness_probe.py` (8 tests, dont 4 HTTP via `TestClient` et un test qui verrouille le garde-fou existant de la liveness). Preuves : 8 tests OK, mutation du helper → 2 échecs (`200 != 503`), suite complète `Ran 562 tests`, OK (skipped=164). **Non fusionnée, non déployée.**
 
 Leçon de méthode à conserver : une sonde « 200 degraded » n'est un défaut que si aucun garde-fou en amont ne renvoie déjà 503 ; vérifier les dépendances FastAPI (`deps.py`) avant d'ajouter un statut dans un handler.
+
+
+## Cycle 00-37 — 2026-12-18T00:04–00:35Z — P0 : fin du downgrade d'authentification sur les routes publiques (PR #114)
+
+**Événement** : ordre de travail humain du 2026-12-17T18:34:39Z dans l'issue #93 (« fermer le downgrade d'une authentification Bearer invalide vers un accès anonyme »). Aucun push d'événement GitHub à l'origine de ce cycle ; la numérotation suit le dernier rapport publié (00-36) dans l'issue #87.
+
+### 1. État réel relevé (lecture seule)
+
+- `main` = `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (2026-12-17T00:17:58Z, squash de la PR #108), **inchangé depuis** le cycle 00-36.
+- 51 PR ouvertes (dont #114 nouvelle), 322 branches, 7 issues ouvertes (dont #93 et #87).
+- PR #113 (readiness 503) toujours **brouillon, 0 revue**, tête `3e285cb` : non touchée par ce cycle.
+
+### 2. Tâche bornée — PR #114
+
+Branche `fix/auth-optional-tenant-no-anonymous-downgrade-2026-12-18`, créée depuis `main` `03c5933`, commit `7673179`, **PR brouillon #114**.
+
+Fichiers : `monty-saas/backend/app/api/v1/deps.py` (+30/−9), `tests/test_rnic_tenant_revalidation.py` (6 tests inversés), `tests/test_optional_tenant_fail_closed.py` (nouveau, 10 tests).
+
+Matrice des statuts HTTP, vérifiée sur les routes réelles via `TestClient` :
+
+| Cas | Avant | Après |
+|---|---|---|
+| Aucun en-tête `Authorization` | anonyme | anonyme (inchangé) |
+| Schéma non Bearer (`Basic …`) | anonyme | 401 + `WWW-Authenticate: Bearer` |
+| `Bearer` sans jeton | anonyme | 401 |
+| JWT invalide / expiré / rôle inconnu | anonyme | 401 |
+| Revalidation base en exception | anonyme | 503 |
+| Session ou adhésion révoquée | anonyme | 401 |
+| Jeton valide, adhésion active | tenant | tenant (inchangé) |
+
+Les tests vérifient aussi qu'aucun service métier n'est appelé après échec d'auth : `search_rnic_coproprietes.assert_not_called()`, aucun appel Stripe, aucune lecture de pass RNIC.
+
+### 3. Preuves
+
+- `python -m unittest discover -s tests` → **`Ran 566 tests`, OK (skipped=164)** (venv local, `requirements.txt` + `requirements-dev.txt`).
+- `tests.test_optional_tenant_fail_closed` → 10 OK ; `test_rnic_tenant_revalidation` + `test_web_tenant_binding` + `test_neutral_public_leads_authorization` + `test_interconnections_tenant_sql_guards` + `test_postgres_tenant_filters` → 33 OK.
+- **Test inverse** : `deps.py` rétabli à l'état de `main` → **14 échecs** dans le nouveau fichier ; restauré → 10 OK. Les tests ne sont pas circulaires.
+- CI du commit `7673179` : Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges = B-003** ; jobs backend PostgreSQL encore en cours à 00:33Z.
+- Aucun test PostgreSQL réel (base absente) : la revalidation est simulée par `AsyncMock`. Limite consignée.
+
+### 4. Délégation (1)
+
+Agent **08 (cybersécurité)** : revue indépendante de la PR #114, conversation `8e9d28ca363d4cbebcf636e4193b74c7`, périmètre lecture seule (contournements, fuites, non-circularité des tests, risque client). Verdict non encore rendu.
+
+### 5. Non traité volontairement
+
+- Aucune fusion, aucun déploiement, aucun push sur `main`, PR #4 Flutter non touchée.
+- Pas de correctif frontend : la purge de session au montage (`getMe()` → `persistSession(null)`) limite la fenêtre ; le risque résiduel est consigné en **B-009** et proposé à l'agent 07.
+- Documentation poussée **sur la branche de la PR #86** (pas de 8e PR documentaire), conformément à D-2026-12-17-02.
