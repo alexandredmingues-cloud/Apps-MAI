@@ -781,7 +781,7 @@ Agent **08 (cybersécurité)** : revue indépendante de la PR #114, conversation
 - Pas de correctif frontend : la purge de session au montage (`getMe()` → `persistSession(null)`) limite la fenêtre ; le risque résiduel est consigné en **B-009** et proposé à l'agent 07.
 - Documentation poussée **sur la branche de la PR #86** (pas de 8e PR documentaire), conformément à D-2026-12-17-02.
 
-### Addendum au cycle 00-37 — vérification indépendante du push `7673179` (2026-12-18T00:20Z)
+### Addendum au cycle 00-37 — vérification indépendante du push `7673179` (2026-12-18T00:18Z)
 
 Vérification menée en parallèle de la rédaction du cycle ci-dessus ; aucun chiffre du cycle n'est réécrit. Éléments ajoutés :
 
