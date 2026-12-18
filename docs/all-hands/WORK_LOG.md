@@ -731,3 +731,62 @@ Une seconde vérification indépendante a corrigé un point factuel du diagnosti
 Périmètre final de la PR #113 : `app/api/v1/router.py` (helper `_apply_readiness_http_status` + 2 appels) et `tests/test_readiness_probe.py` (8 tests, dont 4 HTTP via `TestClient` et un test qui verrouille le garde-fou existant de la liveness). Preuves : 8 tests OK, mutation du helper → 2 échecs (`200 != 503`), suite complète `Ran 562 tests`, OK (skipped=164). **Non fusionnée, non déployée.**
 
 Leçon de méthode à conserver : une sonde « 200 degraded » n'est un défaut que si aucun garde-fou en amont ne renvoie déjà 503 ; vérifier les dépendances FastAPI (`deps.py`) avant d'ajouter un statut dans un handler.
+
+## Cycle 00-37 — 2026-12-18T00:09–00:20Z — vérification du push `7673179` (PR #114, auth optionnelle fail-closed)
+
+Numérotation : le dernier cycle publié dans l'issue #87 est **00-36**. Ce cycle est **00-37** ; aucun historique réécrit.
+
+### 1. Push vérifié
+
+| Élément | Valeur |
+|---|---|
+| Commit | `76731798f73bd449ebb4c68db3079a33e60e699d`, 2026-12-18T00:09:14Z |
+| Auteur / committer | `openhands <openhands@all-hands.dev>` (commit co-signé `Co-authored-by: openhands`) |
+| Branche | `fix/auth-optional-tenant-no-anonymous-downgrade-2026-12-18` — **branche dédiée**, aucun push sur `main` |
+| Fichiers | `monty-saas/backend/app/api/v1/deps.py` (+44/−8), `tests/test_optional_tenant_fail_closed.py` (nouveau, 202 lignes), `tests/test_rnic_tenant_revalidation.py` (+51/−38) — **3 fichiers, +259/−38** |
+| PR | **#114**, **brouillon**, base `main` `03c5933`, `mergeable: MERGEABLE`, **0 revue** |
+
+### 2. Correctif (comportement)
+
+`get_optional_tenant()` (utilisée par les routes publiques) ne retombe plus en anonyme :
+
+- **aucun en-tête** `Authorization` → `None` (accès public inchangé) ;
+- schéma non Bearer, jeton vide, JWT invalide/expiré ou rôle inconnu → **401** + `WWW-Authenticate: Bearer` ;
+- JWT décodable mais revalidation en base **en erreur** → **503** ;
+- session révoquée ou rôle modifié → **401**.
+
+**7 endpoints** consomment `get_optional_tenant` : `/rnic/access-status`, `/rnic/search`, `POST /billing/rnic-pass`, `/billing/rnic-pass/verify`, `POST /billing/seller-pack/checkout`, `/module-flags/active`, `POST /price-index/evaluate`. Le message de commit annonce « 6 routes » : c'est inexact (7), sans effet sur le code.
+
+### 3. Preuves locales (venv jetable, `requirements.txt` + `requirements-dev.txt` du commit, Python 3.13)
+
+- Tests ciblés : `pytest tests/test_optional_tenant_fail_closed.py tests/test_rnic_tenant_revalidation.py` → **23 passed, 15 subtests passed**.
+- Suite complète backend sans PostgreSQL : **402 passed, 164 skipped, 116 subtests passed**.
+- **Preuve par mutation** : `deps.py` du parent `03c5933` remis dans le worktree → **21 failed, 12 passed**. Les tests couvrent bien le correctif.
+- **Mutation ciblée** : suppression du bloc `if sf is None and settings.is_production` (503) → `test_production_without_database_is_503_even_with_valid_token` **passe quand même**. Ce bloc est **du code mort** : en production, `get_db_session_factory` (`deps.py:24-31`) lève déjà 503 avant d'appeler `get_optional_tenant`. Le test nomme une branche qu'il ne couvre pas (même schéma que la PR #113). Sans risque de sécurité, mais la couverture annoncée est fausse.
+
+### 4. CI du commit `7673179` (API GitHub, 2026-12-18T00:16Z)
+
+| Job | Résultat |
+|---|---|
+| Backend FastAPI & PostgreSQL | **succès** — `Ran 566 tests in 149.6s` OK + `Ran 4 tests` OK (job `154783648807`) |
+| Backend tests with PostgreSQL 16 | **succès** (job `154783505059`) |
+| Frontend Next.js Typecheck & Build / Frontend lint, typecheck, build | **succès** |
+| Firestore Security Rules, Android Release guard, Vercel, Supabase Preview (sauté) | **succès** |
+| Playwright E2E (CRM acquéreur/vendeur) | **succès** (check-run `154785703569`) |
+| Android Kotlin Unit Tests & Firebase Config Check | **échec = B-003** — `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, exit 4 |
+| Emulator install, launch, auth & backend calls | **échec = B-003** — même étape d'injection Firebase |
+
+Aucun échec CI n'est lié au diff : les deux rouges sont le défaut préexistant B-003, identique sur `main` et sur toutes les branches.
+
+### 5. Deux constats (non bloquants pour le correctif, à traiter avant ou avec la fusion)
+
+1. **Le frontend n'a aucun traitement du 401** (aucune occurrence de `401` dans `monty-saas/frontend/src`). `api-client.ts:142` ajoute `Authorization: Bearer <jeton>` dès qu'un jeton est en mémoire, et les appels RNIC/billing publics l'envoient : `getRnicAccessStatus` (994), `searchRnicCoproprietes` (1012), `verifyRnicPass` (1031), `createRnicCheckoutPass` (1015), `createSellerPackCheckout` (1302). Seuls `getActiveModuleFlags` (1144) et `priceIndexEvaluate` (1334) passent `includeAuth=false`. Le JWT vit **3600 s** (`security.py:82`) et la session est persistée en `sessionStorage` **sans rafraîchissement**. Conséquence : après une heure, un utilisateur connecté reçoit **401 sur les pages publiques RNIC et sur le retour Stripe** (`rnic-pass/verify`) au lieu de la vue anonyme — un acheteur peut ne pas voir son pass activé. Correctif attendu côté frontend (sur 401 : purge de session + rejeu anonyme, ou redirection vers la connexion), dans une PR séparée.
+2. **Le correctif n'est pas déployé** : la production exécute un build antérieur (B-001), donc aucun effet en ligne tant que le déploiement n'est pas rétabli.
+
+### 6. Statuts
+
+**Défini** oui ; **réalisé** oui (`7673179`) ; **testé** oui (local + mutation) ; **vérifié en CI** oui (hors B-003) ; **revu** non (0 revue indépendante, PR brouillon) ; **fusionné** non ; **déployé** non.
+
+### 7. Non traité volontairement
+
+Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 Flutter intacte, aucun correctif frontend ouvert dans ce cycle (périmètre indépendant ; PR dédiée à ouvrir sur décision).
