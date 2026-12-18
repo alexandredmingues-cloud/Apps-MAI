@@ -747,7 +747,7 @@ Leçon de méthode à conserver : une sonde « 200 degraded » n'est un défaut 
 
 Branche `fix/auth-optional-tenant-no-anonymous-downgrade-2026-12-18`, créée depuis `main` `03c5933`, commit `7673179`, **PR brouillon #114**.
 
-Fichiers : `monty-saas/backend/app/api/v1/deps.py` (+30/−9), `tests/test_rnic_tenant_revalidation.py` (6 tests inversés), `tests/test_optional_tenant_fail_closed.py` (nouveau, 10 tests).
+Fichiers : `monty-saas/backend/app/api/v1/deps.py` (+36/−8, relevé sur `/pulls/114/files`), `tests/test_rnic_tenant_revalidation.py` (6 tests inversés), `tests/test_optional_tenant_fail_closed.py` (nouveau, 10 tests).
 
 Matrice des statuts HTTP, vérifiée sur les routes réelles via `TestClient` :
 
@@ -768,7 +768,7 @@ Les tests vérifient aussi qu'aucun service métier n'est appelé après échec 
 - `python -m unittest discover -s tests` → **`Ran 566 tests`, OK (skipped=164)** (venv local, `requirements.txt` + `requirements-dev.txt`).
 - `tests.test_optional_tenant_fail_closed` → 10 OK ; `test_rnic_tenant_revalidation` + `test_web_tenant_binding` + `test_neutral_public_leads_authorization` + `test_interconnections_tenant_sql_guards` + `test_postgres_tenant_filters` → 33 OK.
 - **Test inverse** : `deps.py` rétabli à l'état de `main` → **14 échecs** dans le nouveau fichier ; restauré → 10 OK. Les tests ne sont pas circulaires.
-- CI du commit `7673179` : Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges = B-003** ; jobs backend PostgreSQL encore en cours à 00:33Z.
+- CI du commit `7673179` : Frontend (2 jobs), Firestore, Android Release guard, Vercel **verts** ; 2 checks Android **rouges = B-003** ; **les deux jobs backend PostgreSQL sont verts** (`Backend tests with PostgreSQL 16` 00:09:24→00:13:27Z, `Backend FastAPI & PostgreSQL Tests` conclu à 00:13:12Z), donc **avant** ce commit documentaire (00:14:05Z).
 - Aucun test PostgreSQL réel (base absente) : la revalidation est simulée par `AsyncMock`. Limite consignée.
 
 ### 4. Délégation (1)
@@ -780,3 +780,32 @@ Agent **08 (cybersécurité)** : revue indépendante de la PR #114, conversation
 - Aucune fusion, aucun déploiement, aucun push sur `main`, PR #4 Flutter non touchée.
 - Pas de correctif frontend : la purge de session au montage (`getMe()` → `persistSession(null)`) limite la fenêtre ; le risque résiduel est consigné en **B-009** et proposé à l'agent 07.
 - Documentation poussée **sur la branche de la PR #86** (pas de 8e PR documentaire), conformément à D-2026-12-17-02.
+
+
+## Cycle 00-38 — 2026-12-18T00:19Z — audit du push documentaire `f175296` (cycle 00-37) : contenu vérifié, cinq défauts de forme corrigés
+
+**Événement** : push `f1752967` (2026-12-18T00:14:05Z, auteur/committer `openhands`, 4 fichiers `docs/all-hands/`, +75/−1) sur `docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**. Aucun code applicatif touché : aucun correctif de code justifié.
+
+**Vérification indépendante** (venv neuf sur la tête de PR #114 `7673179` ; routes relevées sur `main` `03c5933`, car l'arbre de la branche documentaire est antérieur à `main`) :
+
+- `unittest tests.test_optional_tenant_fail_closed` → **10 OK** ; `deps.py` rétabli à `main` → **14 échecs** de sous-tests ; `unittest discover -s tests` → **`Ran 566 tests`, OK (skipped=164)**. Les chiffres du document sont **exacts**.
+- Contrat 401/503 conforme au code et aux tests ; les messages ne reprennent ni le jeton ni l'exception.
+- Les 7 routes sont exactes : `notaries_rnic_router.py:241` et `:278`, `billing_router.py:135`, `:206`, `:267`, `interconnect_router.py:513`, `price_index_router.py:89`.
+- CI `7673179` : 10 verts ; 2 rouges = **B-003** préexistant sur `main` (même `project_id='gen-lang-client-0330245181'`, exit 4) ; `Supabase Preview` sauté.
+- B-009 : `requestJson` envoie bien `Authorization` dès qu'un jeton est en mémoire et **aucun** traitement du 401 n'existe dans `src/`. Constat conservé.
+
+**Défauts corrigés ce cycle** :
+
+| Fichier | Défaut du cycle 00-37 | Valeur réelle |
+|---|---|---|
+| `WORK_LOG.md` | `deps.py` « +30/−9 » | **+36/−8** (API `/pulls/114/files`) |
+| `WORK_LOG.md` | backend « encore en cours à 00:33Z » | **verts à 00:13:12Z et 00:13:27Z**, donc avant le commit de 00:14:05Z |
+| `STATUS.md`, `DECISIONS.md` | « 6 routes publiques » | **7** |
+| `STATUS.md` | « Dernière mise à jour : 00:20Z » | postérieur au commit de 00:14:05Z → ramené à **00:19Z** |
+| `BLOCKERS.md` (B-009) | `api-client.ts:139` ; impact « Price Index, module flags » | en-tête posé **ligne 142** ; ces deux routes sont appelées avec `includeAuth = false` |
+
+**Constat ajouté (non bloquant)** : le nouveau fichier de tests couvre **5 des 7 routes** (manquent `POST /api/v1/billing/rnic-pass` et `POST /api/v1/billing/seller-pack/checkout`). Vérifié à la main via `TestClient` sur `7673179` : `Basic …` et JWT invalide → **401** sur les deux, donc le correctif s'y applique, mais aucun test ne le verrouille.
+
+**Numérotation** : six rapports « 00-37 » ont été publiés dans l'issue #87 entre 00:15:44Z et 00:17:54Z pour ce même commit (B-007). Ce cycle prend **00-38** ; aucun historique réécrit.
+
+**Statuts** : défini oui ; créé oui (branche + PR brouillon) ; testé oui ; vérifié oui ; **revu non** ; **fusionné non** ; **déployé non**. Aucune fusion, aucun push sur `main`, PR #4 Flutter intacte.

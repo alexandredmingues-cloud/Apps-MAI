@@ -125,10 +125,10 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 
 ## B-009 — P2 — Jeton expiré côté client : 401 sur les routes publiques au lieu d'un affichage anonyme
 
-- Constaté le : 2026-12-18T00:20Z par MON-AGENT 00 (cycle 00-37), en conséquence directe de D-2026-12-18-01.
-- Cause : `requestJson()` (`monty-saas/frontend/src/lib/api-client.ts:139`) ajoute `Authorization: Bearer <jeton>` sur ces routes publiques dès qu'une session est en mémoire ; le serveur répond désormais **401** si le jeton est expiré ou la session révoquée, au lieu de servir la version publique.
+- Constaté le : 2026-12-18 par MON-AGENT 00 (cycle 00-37, avant le commit documentaire de 00:14:05Z), en conséquence directe de D-2026-12-18-01.
+- Cause : `requestJson()` (`monty-saas/frontend/src/lib/api-client.ts:138`, en-tête posé ligne 142) ajoute `Authorization: Bearer <jeton>` sur ces routes publiques dès qu'une session est en mémoire ; le serveur répond désormais **401** si le jeton est expiré ou la session révoquée, au lieu de servir la version publique.
 - Atténuation existante : la page d'accueil revérifie la session au montage (`getMe()` → `persistSession(null)` si échec) et `getActiveModuleFlags` est appelé avec `.catch(() => {})`. La fenêtre résiduelle est un onglet laissé ouvert au-delà du TTL du jeton (1 h).
-- Impact : erreur visible sur un parcours public (RNIC, Price Index, module flags) pour un utilisateur dont la session a expiré en cours de navigation. Aucun impact de sécurité : le serveur ne sert aucune donnée métier.
+- Impact : erreur visible sur les routes publiques **qui envoient le jeton par défaut** (`/api/v1/rnic/access-status`, `/api/v1/rnic/search`, `POST /api/v1/billing/rnic-pass`, `/api/v1/billing/rnic-pass/verify`, `POST /api/v1/billing/seller-pack/checkout`) pour un utilisateur dont la session a expiré en cours de navigation. `/api/v1/module-flags/active` et `/api/v1/price-index/evaluate` sont appelés avec `includeAuth = false` (`api-client.ts:1142-1146` et `1334-1338`) : ils ne reçoivent pas ce 401. Aucun impact de sécurité : le serveur ne sert aucune donnée métier.
 - Options :
   1. **Reprise client sur 401** : dans `requestJson`, si `res.status === 401` et qu'un jeton était envoyé, purger la session et rejouer la requête une fois sans `Authorization`. Avantages : restaure l'UX publique sans affaiblir le serveur ; inconvénients : +1 requête par expiration, comportement à couvrir par des tests E2E. **Recommandé.**
   2. **Ne pas envoyer de jeton sur les routes publiques** (`includeAuth = false` explicite). Avantages : simple ; inconvénients : perd la personnalisation liée au rôle (palier RNIC gratuit, agency des module flags).
