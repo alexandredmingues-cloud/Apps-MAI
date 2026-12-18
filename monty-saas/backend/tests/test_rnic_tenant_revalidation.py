@@ -85,22 +85,16 @@ class RnicTenantRevalidationTests(unittest.TestCase):
         self.assertTrue(body["free_tier_eligible"])
         self.assertTrue(body["has_full_access"])
 
-    def test_revoked_membership_loses_free_rnic_tier_despite_valid_jwt(self) -> None:
+    def test_revoked_membership_is_rejected_instead_of_downgraded_to_public(self) -> None:
         with patch.object(PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)):
             res = self.client.get("/api/v1/rnic/access-status", headers=self._bearer())
-        self.assertEqual(res.status_code, 200, res.text)
-        body = res.json()
-        self.assertEqual(body["role"], "PUBLIC")
-        self.assertFalse(body["free_tier_eligible"])
-        self.assertFalse(body["has_full_access"])
+        self.assertEqual(res.status_code, 401, res.text)
+        self.assertEqual(res.headers.get("www-authenticate"), "Bearer")
+        self.assertNotIn("role", res.json())
 
-    def test_rnic_search_treats_revoked_membership_as_public(self) -> None:
+    def test_rnic_search_rejects_revoked_membership_without_running_the_search(self) -> None:
         with patch.object(
             PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
-        ), patch.object(
-            PostgresNotariesRnicRepository,
-            "has_active_rnic_pass",
-            new=AsyncMock(return_value=False),
         ), patch.object(
             rnic_router_module,
             "search_rnic_coproprietes",
@@ -111,8 +105,8 @@ class RnicTenantRevalidationTests(unittest.TestCase):
                 params={"postal_code": "34000"},
                 headers=self._bearer(),
             )
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertFalse(search.call_args.kwargs["has_full_access"])
+        self.assertEqual(res.status_code, 401, res.text)
+        search.assert_not_called()
 
     def test_rnic_search_keeps_full_access_for_active_membership(self) -> None:
         with patch.object(
@@ -130,7 +124,7 @@ class RnicTenantRevalidationTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertTrue(search.call_args.kwargs["has_full_access"])
 
-    def test_billing_pass_lookup_ignores_revoked_jwt_identity(self) -> None:
+    def test_billing_pass_lookup_rejects_revoked_membership(self) -> None:
         with patch.object(
             PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
         ), patch.object(
@@ -139,9 +133,8 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             new=AsyncMock(return_value=False),
         ) as pass_check:
             res = self.client.get("/api/v1/billing/rnic-pass/verify", headers=self._bearer())
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertIsNone(pass_check.await_args.kwargs["user_id"])
-        self.assertFalse(res.json()["active"])
+        self.assertEqual(res.status_code, 401, res.text)
+        pass_check.assert_not_called()
 
     def test_billing_pass_lookup_keeps_identity_for_active_membership(self) -> None:
         with patch.object(
@@ -160,7 +153,7 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             self.settings, stripe_secret_key="sk_test_fake"
         )
 
-    def test_rnic_pass_checkout_drops_identity_of_revoked_membership(self) -> None:
+    def test_rnic_pass_checkout_rejects_revoked_membership_before_calling_stripe(self) -> None:
         self._stripe_settings()
         STRIPE_PAYLOADS.clear()
         body = {
@@ -172,8 +165,8 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
         ), patch.object(billing_module.httpx, "AsyncClient", _FakeStripeClient):
             res = self.client.post("/api/v1/billing/rnic-pass", json=body, headers=self._bearer())
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(STRIPE_PAYLOADS[0]["metadata[user_id]"], "")
+        self.assertEqual(res.status_code, 401, res.text)
+        self.assertEqual(STRIPE_PAYLOADS, [])
 
     def test_rnic_pass_checkout_keeps_identity_for_active_membership(self) -> None:
         self._stripe_settings()
@@ -198,7 +191,7 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             "cancel_url": "https://monty.example/annule",
         }
 
-    def test_seller_pack_checkout_drops_identity_of_revoked_membership(self) -> None:
+    def test_seller_pack_checkout_rejects_revoked_membership(self) -> None:
         self._stripe_settings()
         with patch.object(
             PostgresAuthRepository, "validate_session", new=AsyncMock(return_value=False)
@@ -210,8 +203,8 @@ class RnicTenantRevalidationTests(unittest.TestCase):
             res = self.client.post(
                 "/api/v1/billing/seller-pack/checkout", json=self._seller_pack_body(), headers=self._bearer()
             )
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(create_order.await_args.kwargs["buyer_user_id"], "")
+        self.assertEqual(res.status_code, 401, res.text)
+        create_order.assert_not_called()
 
     def test_seller_pack_checkout_keeps_identity_for_active_membership(self) -> None:
         self._stripe_settings()
@@ -229,7 +222,7 @@ class RnicTenantRevalidationTests(unittest.TestCase):
         self.assertEqual(create_order.await_args.kwargs["buyer_user_id"], USER_ID)
 
 
-    def test_revalidation_exception_degrades_to_public_without_granting_access(self) -> None:
+    def test_revalidation_failure_returns_503_without_running_the_search(self) -> None:
         with patch.object(
             PostgresAuthRepository,
             "validate_session",
@@ -244,8 +237,8 @@ class RnicTenantRevalidationTests(unittest.TestCase):
                 params={"postal_code": "34000"},
                 headers=self._bearer(),
             )
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertFalse(search.call_args.kwargs["has_full_access"])
+        self.assertEqual(res.status_code, 503, res.text)
+        search.assert_not_called()
 
     def test_firebase_identity_is_revalidated_by_verified_email(self) -> None:
         token = create_access_token(
@@ -265,15 +258,13 @@ class RnicTenantRevalidationTests(unittest.TestCase):
                 "/api/v1/rnic/access-status",
                 headers={"Authorization": f"Bearer {token}"},
             )
-        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.status_code, 401, res.text)
         self.assertEqual(validate_firebase.await_args.kwargs, {
             "email": "agent@example.com",
             "agency_id": AGENCY_ID,
             "role": "DIRECTOR",
         })
-        self.assertEqual(res.json()["role"], "PUBLIC")
-        self.assertFalse(res.json()["free_tier_eligible"])
-        self.assertFalse(res.json()["has_full_access"])
+        self.assertNotIn("role", res.json())
 
 
 if __name__ == "__main__":
