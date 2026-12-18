@@ -165,7 +165,7 @@ Preuve : aucune écriture sur `main` ce cycle ; seule branche poussée : `fix/ap
 
 Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-17T18:34:39Z (issue #93).
 
-Constat vérifié sur `main` `03c5933` : `get_optional_tenant()` retournait `None` pour tout en-tête `Authorization` inexploitable, ce qui transformait une tentative authentifiée invalide en contexte anonyme sur 6 routes publiques. Aucune fuite inter-agences n'a été reproduite ; le défaut est un contournement de la distinction authentifié/anonyme.
+Constat vérifié sur `main` `03c5933` : `get_optional_tenant()` retournait `None` pour tout en-tête `Authorization` inexploitable, ce qui transformait une tentative authentifiée invalide en contexte anonyme sur 7 routes publiques. Aucune fuite inter-agences n'a été reproduite ; le défaut est un contournement de la distinction authentifié/anonyme.
 
 Décision : absence d'en-tête = anonyme ; schéma ou jeton invalide = 401 ; revalidation base impossible = 503 ; session, adhésion ou rôle révoqué = 401. Les messages d'erreur ne reprennent ni le jeton ni le détail de l'exception.
 
