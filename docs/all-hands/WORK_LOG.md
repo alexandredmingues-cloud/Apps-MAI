@@ -780,3 +780,40 @@ Agent **08 (cybersécurité)** : revue indépendante de la PR #114, conversation
 - Aucune fusion, aucun déploiement, aucun push sur `main`, PR #4 Flutter non touchée.
 - Pas de correctif frontend : la purge de session au montage (`getMe()` → `persistSession(null)`) limite la fenêtre ; le risque résiduel est consigné en **B-009** et proposé à l'agent 07.
 - Documentation poussée **sur la branche de la PR #86** (pas de 8e PR documentaire), conformément à D-2026-12-17-02.
+
+### Addendum au cycle 00-37 — vérification indépendante du push `7673179` (2026-12-18T00:18Z)
+
+Vérification menée en parallèle de la rédaction du cycle ci-dessus ; aucun chiffre du cycle n'est réécrit. Éléments ajoutés :
+
+1. **7 endpoints, pas 6.** Le décompte « 6 routes » (message de commit et cycle ci-dessus) contredit la liste citée : `/rnic/access-status`, `/rnic/search`, `POST /billing/rnic-pass`, `/billing/rnic-pass/verify`, `POST /billing/seller-pack/checkout`, `/module-flags/active`, `POST /price-index/evaluate`.
+2. **Diff exact** (`git show --numstat 7673179`) : `deps.py` **+36/−8** (et non +30/−9), `test_optional_tenant_fail_closed.py` +202/−0, `test_rnic_tenant_revalidation.py` +21/−30 → 3 fichiers, **+259/−38**.
+3. **CI finale du commit `7673179`** (relevée à 00:16Z, après la rédaction du cycle) : les **deux jobs backend sont verts** — `Ran 566 tests in 149.6s` OK + `Ran 4 tests` OK (jobs `154783648807`, `154783505059`) ; **Playwright E2E CRM succès** (check-run `154785703569`) ; Frontend (2 jobs), Firestore, Release guard, Vercel verts ; **2 checks Android rouges = B-003** (`project_id='gen-lang-client-0330245181'`, exit 4).
+4. **Code mort dans le correctif.** Le bloc `if sf is None and settings.is_production` (503) de `get_optional_tenant()` n'est jamais atteint : `get_db_session_factory` (`deps.py:24-31`) lève déjà 503 en production. Vérifié par mutation ciblée : bloc supprimé → `test_production_without_database_is_503_even_with_valid_token` **passe quand même**. Le test ne couvre donc pas la branche qu'il nomme ; le 503 est prouvé par la dépendance, pas par le nouveau code. Aucun risque de sécurité ; à corriger dans la PR #114 (retirer le bloc ou pointer le test sur la dépendance).
+5. **B-009 confirmé et borné.** `grep -rn "401" monty-saas/frontend/src` → **aucune occurrence** : aucun traitement spécifique du 401. La purge au montage (`src/app/page.tsx:95-112`, `getMe()` → `persistSession(null)` sur échec) et le même garde dans `pro/actualites/page.tsx` limitent la fenêtre aux pages qui l'exécutent ; le risque résiduel est un onglet laissé ouvert au-delà du TTL de **3600 s** (`security.py:82`), sans rafraîchissement de jeton. La qualification de B-009 est exacte.
+
+Preuves locales de l'addendum : tests ciblés **23 passed** (10 dans `test_optional_tenant_fail_closed.py`, 13 dans `test_rnic_tenant_revalidation.py`), suite complète **402 passed / 164 skipped**, mutation avec le `deps.py` du parent `03c5933` → **21 failed / 12 passed**.
+
+### Cycle 00-38 — push `ab39ee7` (addendum 00-37) vérifié, deux défauts documentaires corrigés (2026-12-18T00:23Z)
+
+Push reçu : `ab39ee7` sur `docs/all-hands-cycle-00-37-addendum-2026-12-18` (auteur `openhands`, 2026-12-18T00:19:07Z), suivi de `e23b024` (00:19:13Z). Branche non `main`, aucun code touché (`docs/all-hands/STATUS.md`, `docs/all-hands/WORK_LOG.md`). Aucune CI de code déclenchée pour ce push : 2 checks seulement (`Vercel Preview Comments` succès, `Supabase Preview` skipped).
+
+**Contrôles refaits indépendamment sur la tête `7673179`** (PR #114) :
+
+1. **7 endpoints** : `git grep -n get_optional_tenant 7673179 -- monty-saas/backend/app` → 7 `Depends(...)` (billing 3, interconnect 1, notaries_rnic 2, price_index 1). Le décompte « 6 routes » du cycle 00-37 était faux.
+2. **Diff exact** : `git show --numstat 7673179` → `deps.py` +36/−8, `test_optional_tenant_fail_closed.py` +202/−0, `test_rnic_tenant_revalidation.py` +21/−30 = **+259/−38**, 3 fichiers.
+3. **Tests** : `python -m unittest discover -s tests` → **Ran 566 tests, OK (skipped=164)** ; 23 tests ciblés OK (`test_optional_tenant_fail_closed` 10, `test_rnic_tenant_revalidation` 13).
+4. **Code mort confirmé par mutation** : bloc `if sf is None and settings.is_production` retiré de `deps.py` → `test_production_without_database_is_503_even_with_valid_token` **passe quand même**. Le 503 vient de `get_db_session_factory`. Ce test n'est pas circulaire (il ne substitue pas la dépendance) ; il ne couvre simplement pas la branche qu'il nomme.
+5. **CI de `7673179`** (API check-runs) : `Backend FastAPI & PostgreSQL Tests` (`154783648807`) et `Backend tests with PostgreSQL 16` (`154783505059`) succès ; `Playwright E2E (CRM)` `154785703569` succès, re-run `154788961278` succès à 00:22:03Z ; Frontend (2 jobs), Firestore, Release guard, Vercel verts ; **2 checks Android en échec = B-003**.
+6. **B-009 borné** : `git grep -n "401" 7673179 -- monty-saas/frontend/src` → aucune occurrence ; TTL par défaut `ttl_seconds=3600` (`app/core/security.py`) ; purge au montage dans `src/app/page.tsx` (`getMe()` → `persistSession(null)`).
+
+**Défauts corrigés dans ce cycle** :
+
+- `STATUS.md` annonçait « Sur les **6** routes publiques » alors que la liste citée en contient **7** → corrigé, et la mention de l'addendum reformulée en « décompte du cycle corrigé au cycle 00-38 ».
+- `STATUS.md` portait l'en-tête `2026-12-18T00:20Z` alors que le commit du cycle 00-37 (`f175296`) date de **00:14:05Z** et celui de l'addendum (`ab39ee7`) de **00:19:07Z** → en-tête ramené à l'heure de vérification de ce cycle. C'est le défaut récurrent déjà signalé sur la PR #107.
+
+**Constats de processus** :
+
+- La branche `docs/all-hands-cycle-00-37-addendum-2026-12-18` n'avait **aucune PR** : la PR #115 a été fermée sans fusion le 2026-12-18T00:18:48Z, `f175296` ayant déjà apporté le cycle 00-37 sur la branche de base. Ses deux commits sont donc livrés par la PR de ce cycle.
+- `docs/all-hands-mon-agent-team-2026-12-13` est **51 commits derrière `main`** (31 devant, docs seules : 8 fichiers, +1563 lignes, aucun code). Toute vérification de code doit se faire sur la tête de la PR concernée, jamais sur la branche documentaire, où `sentry-sdk` est encore épinglé à **2.19.2** alors que `main` porte le correctif B-008 en **2.78.0**.
+
+Aucune fusion, aucun déploiement, aucun push sur `main`, PR #4 Flutter non touchée.
