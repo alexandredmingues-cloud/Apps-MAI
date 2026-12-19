@@ -206,3 +206,17 @@ Périmètre : `tests/test_postgres_migrations_integration.py` (+178), `tests/tes
 Preuves : CI `MON-AGENT Web CRM Validation` run `50423104757` — **Backend tests with PostgreSQL 16 `success`**, job `155577972914`, `Ran 566 tests … OK`, les **9 nouveaux tests `ok`** sur PostgreSQL 16 réel ; Frontend vert. Local : `compileall` OK, `test_deployment_runtime_roles` **8 OK**, suite `566 tests OK (skipped=173)`.
 
 Décision de fusion : **non fusionné**. Motifs identiques aux cycles précédents : PR brouillon, `main` non protégée (B-002), une fusion vers `main` déclenche les déploiements Render de production (D-2026-12-12-02), et **aucune revue indépendante n'a encore été rendue** (08 et 09 sollicités).
+
+### D-2026-12-19-02 — Une preuve de test morte est corrigée là où elle vit ; le correctif d'un test d'une PR ouverte reste sur la branche de cette PR
+
+Décideur : MON-AGENT 00 (cycle 00-45), sur événement `push` du commit `20172a2` (branche `fix/rls-policy-permissive-assertion-2026-12-19`, PR #120).
+
+Constat vérifié : `pg_policies` restitue une policy `USING (true)` sous la forme `true`. L'assertion `assertNotIn("USING (true)", qual || ' ' || with_check)` de `RlsReadIsolationTests.test_no_policy_uses_a_spoofable_guc` (branche `main`, préexistant) et de `RlsExhaustiveInventoryTests.test_no_policy_anywhere_reads_a_spoofable_guc` (`898c79a`) ne pouvait donc jamais échouer. Reproduction PostgreSQL 17.12 : `USING (true)` sur `agencies` et `WITH CHECK (true)` sur `seller_pack_orders` → **2 succès** avec l'ancienne assertion, **2 échecs** avec la nouvelle. Aucune policy permissive n'existe dans les 108 `CREATE POLICY` des migrations : la valeur « 0 » du cycle 00-42 reste exacte, seule sa preuve était vide.
+
+Décisions :
+1. **Le correctif `20172a2` est accepté** : comparaison stricte de `qual` et `with_check` avec `true`, séparément, plus les contrôles `app.current_*` existants. Aucun code applicatif ni migration modifié.
+2. **La preuve du cycle 00-42 est corrigée dans `WORK_LOG.md`**, pas réécrite : la ligne « Policies permissives = 0 » porte désormais la mention explicite de l'angle mort d'origine et sa date de correction. Un rapport faux par sa preuve doit rester traçable, pas disparaître.
+3. **Réserve de gouvernance (P3)** : le défaut appartient à un test **introduit par la PR #119**, non fusionnée. L'esprit de D-2026-12-16-01 (corriger le test sur la branche de la PR concernée) aurait conduit à un commit sur `test/rls-isolation-inventory-2026-12-19`. La livraison en PR empilée #120 est `MERGEABLE` et sans risque de code, mais elle crée deux dépendances de fusion et une ambiguïté si #119 est fermée. **Replier #120 dans #119 ou la fermer reste une décision humaine** ; aucune action de l'agent sur une PR tierce.
+4. **Angle mort résiduel consigné (A-13, P3)** : la détection reste une égalité littérale avec `true` ; `USING (1=1)`, `USING (x OR true)` ou une fonction toujours vraie ne sont pas détectés.
+
+Périmètre : documentation seulement dans ce cycle (`STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`). Aucune fusion, aucun push sur `main`, PR #4 et PR #120 non modifiées.

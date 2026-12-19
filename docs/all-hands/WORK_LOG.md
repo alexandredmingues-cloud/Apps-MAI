@@ -874,7 +874,7 @@ Les 9 nouveaux tests PostgreSQL de la PR #119 s'exécutent donc sur une vraie ba
 | Tables avec RLS sans FORCE | **0** | test CI |
 | Vues / vues matérialisées | **0** | `pg_class.relkind` |
 | Policies lisant un GUC `app.current_*` | **0** (toutes via `monty_current_agency_id()` / `monty_current_role()` / `monty_is_super_admin()` sur contexte **HMAC signé**, migration 0023 + 0031) | `pg_policies.qual` |
-| Policies permissives (`true`) | **0** | `pg_policies` |
+| Policies permissives (`true`) | **0** | `pg_policies` — **preuve d'origine invalide**, voir cycle 00-45 : l'assertion `assertNotIn("USING (true)", …)` ne pouvait jamais échouer ; la valeur est re-vérifiée depuis `20172a2` (PR #120) par égalité stricte sur `qual` et `with_check` |
 | Fonctions `SECURITY DEFINER` | **23**, toutes propriétaires `monty_auth` (BYPASSRLS), `search_path` figé, **aucun `EXECUTE` à PUBLIC** | `pg_proc` + `aclexplode` |
 
 **Six tables globales sans RLS** (justifiées : aucune dimension agence) :
@@ -919,3 +919,72 @@ Correctif (PR #119) : bloc `DO` idempotent avec `to_regclass()` qui réapplique 
 - La matrice est établie **statiquement** depuis les migrations puis **vérifiée par catalogue en CI** ; l'agent n'a pas de PostgreSQL local.
 - Les tests A/B HTTP (IDOR) existants (`test_postgres_persistence_integration`, `test_web_crm_e2e_api`) couvrent déjà les parcours d'écriture/lecture inter-agences ; ce cycle n'en ajoute pas de nouveaux et ne prétend pas couvrir chaque route une par une.
 - 9 tables du schéma ne sont référencées par aucun module de `app/` (`ai_usage_logs`, `buyer_dossiers`, `dvf_valuations`, `news_articles`, `news_sources`, `seller_documents`, `seller_dossiers`, `user_news_bookmarks`, `user_news_preferences`) : schéma probablement en avance sur le code, ou accès par un autre nom. Toutes sont sous RLS ; à confirmer par l'agent 01 (architecture).
+
+## Cycle 00-45 — 2026-12-19T01:17–01:40Z — assertion « policy permissive » réellement testée (PR #120)
+
+**Événement** : `push` du commit `20172a2ed41e3fdcff488472256147399e75998b` sur `fix/rls-policy-permissive-assertion-2026-12-19` (pas `main`, pas de force-push). Numérotation après le maximum publié (00-44).
+
+### 1. Identification
+
+| Champ | Valeur |
+|---|---|
+| Commit | `20172a2ed41e3fdcff488472256147399e75998b` (auteur et committer `openhands-agent`, 2026-12-19T01:16:36Z) |
+| Parent | `898c79a3494eb47650ff24733ebe20a0c0f36d05` (branche de la PR #119) |
+| Branche | `fix/rls-policy-permissive-assertion-2026-12-19` — **pas `main`** |
+| Fichier | `monty-saas/backend/tests/test_postgres_migrations_integration.py` — **+16/−10**, un seul fichier, **aucun code applicatif, aucune migration** |
+| PR | **#120**, brouillon, base `test/rls-isolation-inventory-2026-12-19` (**PR #119**, non fusionnée), `MERGEABLE`, **0 revue** |
+
+### 2. Le défaut annoncé est réel — vérifié indépendamment
+
+`pg_policies.qual` restitue une policy `USING (true)` sous la forme `true`, jamais `USING (true)`. L'assertion d'origine `assertNotIn("USING (true)", qual || ' ' || with_check)` ne pouvait donc jamais échouer. Reproduction sur **PostgreSQL 17.12** (paquets Debian extraits sans root, `initdb` local, port 55432) :
+
+| Policy créée | `qual` restitué | Ancienne assertion | Nouvelle assertion |
+|---|---|---|---|
+| `USING (true)` | `true` | passe (angle mort) | **échoue** |
+| `USING (TRUE)` / `USING ((true))` | `true` | passe | **échoue** |
+| `WITH CHECK (true)` | `with_check = true` | passe | **échoue** |
+| `USING (1=1)` / `USING (id > 0 OR true)` | `(1 = 1)` / `((id > 0) OR true)` | passe | passe (**limite résiduelle**) |
+
+### 3. Preuve par mutation sur le vrai schéma (PostgreSQL 17.12 local)
+
+Mutation appliquée dans `0036_global_tables_no_runtime_delete.sql` (**locale, jamais commitée, révertée**), puis `alembic upgrade head` par le `setUp` du harnais :
+
+```sql
+CREATE POLICY mutation_agencies_true ON public.agencies FOR SELECT USING (true);
+CREATE POLICY mutation_orders_check_true ON public.seller_pack_orders FOR INSERT WITH CHECK (true);
+```
+
+| Code testé | Résultat |
+|---|---|
+| `20172a2` (corrigé) | **2 échecs** — `agencies/mutation_agencies_true autorise tout`, `seller_pack_orders/mutation_orders_check_true autorise tout` |
+| `898c79a` (avant correctif) | **2 succès** — les deux policies permissives passaient |
+| `20172a2`, schéma sans mutation | **2 succès** — aucun faux positif |
+
+Suite complète locale, base réelle : **`Ran 566 tests`, OK (skipped=19)** — chiffre identique à celui annoncé par le commit et par la description de la PR.
+
+### 4. CI du commit `20172a2`
+
+| Check | Résultat | Preuve |
+|---|---|---|
+| `Backend tests with PostgreSQL 16` | **success** | run `50424108045`, job `155581312807` ; log : `test_no_policy_anywhere_reads_a_spoofable_guc … ok` (01:19:06Z), `test_no_policy_uses_a_spoofable_guc … ok` (01:19:17Z), `Ran 566 tests` |
+| `Frontend lint, typecheck and production build` | **success** | même run |
+| `Playwright E2E (CRM acquéreur/vendeur)` | en cours au 01:31Z | même run |
+| `Vercel Preview Comments` | success ; `Supabase Preview` skipped | check-runs du SHA |
+| Android | **aucun run déclenché** sur ce SHA | `actions/runs?head_sha=20172a2…` → 1 seul workflow |
+
+### 5. Ce que le correctif change pour la preuve du cycle 00-42
+
+Le cycle 00-42 affirmait « Policies permissives (`true`) : 0 » en citant `pg_policies`. La **valeur reste exacte** (aucune policy permissive dans les 108 `CREATE POLICY` des migrations ; le test corrigé passe sur PostgreSQL 16 réel et 17 local), mais **la preuve d'origine était vide**. La ligne de la matrice du cycle 00-42 est corrigée en conséquence dans ce journal. `RlsReadIsolationTests` (préexistant, branche `main`) était atteint par le même angle mort : la faiblesse ne vient pas de la PR #119 seule.
+
+### 6. Décision de ce cycle
+
+- **Aucune modification de code** : le correctif est exact et suffisant pour le défaut annoncé ; rien à ajouter.
+- **Aucune fusion**, aucun push sur `main`, PR #4 intouchable, PR #120 non modifiée.
+- Documentation mise à jour **sur la branche de la PR #86**, conformément à D-2026-12-17-02.
+- Réserve de gouvernance (P3) : le correctif d'un test **introduit par la PR #119** est livré dans une **PR empilée** (#120) au lieu d'un commit sur la branche de #119, contrairement à l'esprit de D-2026-12-16-01. Conséquence pratique : si #119 est fusionnée en squash et sa branche supprimée, #120 est automatiquement rebasée sur `main` ; si #119 est fermée, #120 emporte les deux commits. Replier ou fermer #120 reste une décision humaine.
+
+### 7. Limites
+
+- PostgreSQL 16 de la CI non reproduit localement : la vérification locale utilise **17.12** ; le comportement de `pg_policies` est identique, la CI 16 le confirme.
+- La détection reste une **égalité stricte avec `true`** : `USING (1=1)`, `USING (x OR true)` ou une policy permissive par effet de bord (fonction qui renvoie toujours vrai) ne sont pas détectées. Amélioration possible mais hors du défaut annoncé.
+- Aucune revue indépendante 08/09 rendue sur la PR #120 au moment de ce rapport.
