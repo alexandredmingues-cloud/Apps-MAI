@@ -2820,6 +2820,184 @@ class FirebaseExchangeMembershipTests(PostgresIntegrationBase):
         self.assertEqual(response.status_code, 403, response.text)
 
 
+GLOBAL_TABLES_WITHOUT_RLS = {
+    # Aucune dimension agence : état global de la plateforme, catalogue, cache public.
+    "agent_governance_state",
+    "country_jurisdiction_packs",
+    "dvf_mutations_cache",
+    "mobile_app_releases",
+    "monty_ai_engine_configs",
+    "whatsapp_consent_events",
+}
+# Tables globales dont le rôle runtime ne doit pas pouvoir supprimer l'historique (0036).
+GLOBAL_TABLES_WITHOUT_RUNTIME_DELETE = GLOBAL_TABLES_WITHOUT_RLS
+# Table d'identité verrouillée en lecture seule pour le runtime (0033).
+READ_ONLY_RUNTIME_TABLES = ("users",)
+
+
+class RlsExhaustiveInventoryTests(PostgresIntegrationBase):
+    """Inventaire exhaustif du catalogue : aucune table métier tenant sans RLS forcée.
+
+    Les autres classes vérifient cinq tables nommées ; celle-ci raisonne sur tout le
+    schéma `public`, pour qu'une migration future ne puisse pas ajouter une table
+    d'agence sans RLS sans faire échouer la CI.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+
+    def _public_relations(self) -> dict[str, dict[str, object]]:
+        rows = self._fetchall(
+            """
+            SELECT c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p')
+            """
+        )
+        return {
+            name: {"kind": kind, "rls": rls, "force": force}
+            for name, kind, rls, force in rows
+        }
+
+    def _tables_with_column(self, column: str) -> set[str]:
+        rows = self._fetchall(
+            """
+            SELECT table_name
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND column_name = %(c)s
+            """,
+            {"c": column},
+        )
+        return {row[0] for row in rows}
+
+    def test_no_view_or_materialized_view_bypasses_rls(self) -> None:
+        relations = self._public_relations()
+        exposed = {name: r["kind"] for name, r in relations.items() if r["kind"] in ("v", "m", "p")}
+        self.assertEqual(exposed, {}, f"vues sans RLS détectées : {exposed}")
+
+    def test_every_tenant_table_has_forced_rls_and_a_policy(self) -> None:
+        relations = self._public_relations()
+        tenant_tables = self._tables_with_column("agency_id")
+        self.assertGreater(len(tenant_tables), 20, "inventaire incohérent : tables d'agence introuvables")
+        policy_rows = self._fetchall("SELECT tablename FROM pg_policies WHERE schemaname = 'public'")
+        with_policy = {row[0] for row in policy_rows}
+        for table in sorted(tenant_tables):
+            relation = relations.get(table)
+            self.assertIsNotNone(relation, f"{table}: table d'agence absente du catalogue")
+            self.assertTrue(relation["rls"], f"{table}: RLS non activée")
+            self.assertTrue(relation["force"], f"{table}: FORCE RLS absente")
+            self.assertIn(table, with_policy, f"{table}: aucune policy RLS")
+
+    def test_rls_is_never_enabled_without_force(self) -> None:
+        relations = self._public_relations()
+        half_protected = {
+            name for name, r in relations.items() if r["kind"] == "r" and r["rls"] and not r["force"]
+        }
+        self.assertEqual(half_protected, set(), f"tables en RLS non forcée : {sorted(half_protected)}")
+
+    def test_tables_without_rls_are_an_explicit_allowlist(self) -> None:
+        relations = self._public_relations()
+        unprotected = {
+            name
+            for name, r in relations.items()
+            if r["kind"] == "r" and not r["rls"] and name not in ("alembic_version",)
+        }
+        self.assertEqual(
+            unprotected,
+            GLOBAL_TABLES_WITHOUT_RLS,
+            "une table sans RLS hors allowlist globale a été ajoutée, ou l'allowlist a dérivé",
+        )
+
+    def test_no_policy_anywhere_reads_a_spoofable_guc(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
+            "FROM pg_policies WHERE schemaname = 'public'"
+        )
+        self.assertTrue(rows, "aucune policy trouvée : le schéma n'est pas migré")
+        for table, policy, expression in rows:
+            self.assertNotIn("app.current_", expression, f"{table}/{policy} lit un GUC falsifiable")
+            self.assertNotIn("USING (true)", expression, f"{table}/{policy} est permissive")
+
+    def test_runtime_role_cannot_bypass_rls_nor_inherit_service_roles(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls
+            FROM pg_roles r WHERE r.rolname = %(role)s
+            """,
+            {"role": APP_ROLE},
+        )
+        self.assertEqual(len(rows), 1, f"{APP_ROLE} absent : la CI doit provisionner le rôle runtime")
+        can_login, is_super, bypass_rls = rows[0]
+        self.assertTrue(can_login, f"{APP_ROLE} doit pouvoir se connecter")
+        self.assertFalse(is_super, f"{APP_ROLE} ne doit jamais être SUPERUSER")
+        self.assertFalse(bypass_rls, f"{APP_ROLE} ne doit jamais être BYPASSRLS")
+        memberships = self._fetchall(
+            """
+            SELECT g.rolname
+            FROM pg_auth_members m
+            JOIN pg_roles r ON r.oid = m.member
+            JOIN pg_roles g ON g.oid = m.roleid
+            WHERE r.rolname = %(role)s
+            """,
+            {"role": APP_ROLE},
+        )
+        inherited = {row[0] for row in memberships}
+        self.assertEqual(
+            inherited & {SERVICE_ROLE, AUTH_ROLE},
+            set(),
+            f"{APP_ROLE} hérite d'un rôle BYPASSRLS : {sorted(inherited)}",
+        )
+
+    def test_runtime_role_cannot_delete_global_tables(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT t, has_table_privilege(%(role)s, 'public.' || t, 'DELETE')
+            FROM unnest(%(tables)s::text[]) AS t
+            """,
+            {"role": APP_ROLE, "tables": sorted(GLOBAL_TABLES_WITHOUT_RUNTIME_DELETE)},
+        )
+        for table, can_delete in rows:
+            self.assertFalse(can_delete, f"{APP_ROLE} peut supprimer l'historique de {table} (0036 contourné)")
+
+    def test_runtime_role_cannot_write_identity_rows(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT t, p, has_table_privilege(%(role)s, 'public.' || t, p)
+            FROM unnest(%(tables)s::text[]) AS t
+            CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) AS p
+            """,
+            {"role": APP_ROLE, "tables": list(READ_ONLY_RUNTIME_TABLES)},
+        )
+        for table, privilege, granted in rows:
+            self.assertFalse(granted, f"{APP_ROLE} détient {privilege} sur {table} (0033 contourné)")
+
+    def test_security_definer_functions_are_hardened(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT p.proname,
+                   pg_get_userbyid(p.proowner) AS owner,
+                   EXISTS (
+                     SELECT 1 FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS c
+                     WHERE c LIKE 'search_path=%%'
+                   ) AS has_search_path,
+                   EXISTS (
+                     SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS a
+                     WHERE a.grantee = 0
+                   ) AS public_execute
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.prosecdef
+            """
+        )
+        self.assertTrue(rows, "aucune fonction SECURITY DEFINER : inventaire incohérent")
+        for name, owner, has_search_path, public_execute in rows:
+            self.assertEqual(owner, AUTH_ROLE, f"{name}: propriétaire BYPASSRLS attendu {AUTH_ROLE}")
+            self.assertTrue(has_search_path, f"{name}: search_path non figé")
+            self.assertFalse(public_execute, f"{name}: EXECUTE accordé à PUBLIC")
+
+
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.post(
