@@ -850,3 +850,72 @@ Les 9 nouveaux tests PostgreSQL de la PR #119 s'exécutent donc sur une vraie ba
 
 - `GET /repos/.../actions/secrets` reste **HTTP 403** pour l'agent : la valeur de `FIREBASE_EXPECTED_PROJECT_ID` ne peut pas être lue, seulement constatée différente.
 - Android est hors périmètre produit ; cet échec ne bloque aucune fonctionnalité web, mais il masque une couverture instrumentée jamais exécutée.
+
+## Cycle 00-42 — 2026-12-19T01:02–01:45Z — Inventaire exhaustif RLS/grants (PR #119)
+
+**Événement** : ordre de travail humain du 2026-12-18T18:06Z dans l'issue #93 (« terminer la preuve exhaustive d'isolation PostgreSQL/RLS multi-agences »). Aucun push GitHub à l'origine du cycle ; numérotation après le dernier cycle publié (00-40).
+
+### 1. État réel relevé (lecture seule)
+
+- `main` = `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (2026-12-17T00:17:58Z), **inchangé depuis le cycle 00-37**.
+- **56 PR ouvertes** (54 brouillons), **342 branches**, **24 issues ouvertes** (2026-12-19T01:05Z).
+- PR #114 (P0 auth) : `draft`, `mergeable: true`, tête `7673179`. L'ordre humain du 2026-12-18 confirme que la CI `Web CRM Validation` est verte sur ce SHA (run `50189727617`) et que le job PostgreSQL a exécuté **566 tests OK** sur PostgreSQL 16 jetable.
+- PR #113 (readiness), #116, #117, #118 : brouillons, non touchées.
+- Environnement de l'agent : **aucun PostgreSQL local**, **aucun démon Docker** (`/var/run/docker.sock` absent) → la preuve catalogue ne peut venir que de la CI.
+
+### 2. Matrice d'isolation (source : migrations `alembic/versions/*.sql`, vérifiée par catalogue en CI)
+
+**50 tables métier dans `public`** (hors `alembic_version`), **62 policies**, **44 tables protégées**, **6 tables globales** sans RLS.
+
+| Élément | Valeur | Preuve |
+|---|---|---|
+| Tables portant `agency_id` | **37** | `information_schema.columns` (test CI) |
+| Tables avec RLS **activée + FORCÉE** | **44**, toutes avec ≥ 1 policy | `pg_class.relrowsecurity`/`relforcerowsecurity`, `pg_policies` |
+| Tables avec RLS sans FORCE | **0** | test CI |
+| Vues / vues matérialisées | **0** | `pg_class.relkind` |
+| Policies lisant un GUC `app.current_*` | **0** (toutes via `monty_current_agency_id()` / `monty_current_role()` / `monty_is_super_admin()` sur contexte **HMAC signé**, migration 0023 + 0031) | `pg_policies.qual` |
+| Policies permissives (`true`) | **0** | `pg_policies` |
+| Fonctions `SECURITY DEFINER` | **23**, toutes propriétaires `monty_auth` (BYPASSRLS), `search_path` figé, **aucun `EXECUTE` à PUBLIC** | `pg_proc` + `aclexplode` |
+
+**Six tables globales sans RLS** (justifiées : aucune dimension agence) :
+
+| Table | Contenu | Grant runtime final |
+|---|---|---|
+| `agent_governance_state` | kill-switch global des agents IA | SELECT/INSERT/UPDATE (DELETE révoqué par 0036) |
+| `country_jurisdiction_packs` | référentiel pays | idem |
+| `dvf_mutations_cache` | cache DVF public | idem |
+| `mobile_app_releases` | catalogue APK | idem |
+| `monty_ai_engine_configs` | configuration moteurs IA (clé masquée) | idem |
+| `whatsapp_consent_events` | consentements WhatsApp (`phone_masked`, `phone_hash`) | idem |
+
+**`users`** : RLS activée + forcée, **une seule policy SELECT** (`0033`), `REVOKE INSERT, UPDATE, DELETE … FROM monty_app` ; les écritures passent par les RPC `monty_auth_mark_login` / `monty_auth_email_exists` (SECURITY DEFINER, propriétaire `monty_auth`).
+
+**Session « système »** : `PostgresV2OpsRepository._open_system_session` utilise le **même** `session_factory` que les sessions tenant (rôle `monty_app`, **sans** contexte RLS), et n'est appelée que par les 9 méthodes portant sur les 6 tables globales (kill-switch, consentements, cache DVF). Une erreur qui viserait une table d'agence renverrait **zéro ligne** au lieu de fuiter.
+
+**Avertissements du job CI** « `monty_app` n'est pas membre de `monty_service` / `monty_auth` » : **attendus et conformes**. La migration `0021` exécute explicitement `REVOKE monty_service FROM monty_app;` et `REVOKE monty_auth FROM monty_app;` (les deux rôles sont BYPASSRLS) ; `preflight_db_roles.sql` échoue si l'héritage réapparaît. Le test CI `test_runtime_role_cannot_bypass_rls_nor_inherit_service_roles` verrouille l'invariant. **Aucune correction de privilège n'est justifiée** ; accorder ce membership affaiblirait l'isolation.
+
+### 3. Défaut réel trouvé et corrigé — B-010
+
+`scripts/init_db_roles.sql` (documenté comme rejouable après `alembic upgrade head`) contenait `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app;` + `ALTER DEFAULT PRIVILEGES …`. Un rejeu après migrations rouvrait :
+- `INSERT/UPDATE/DELETE` sur `users` (révoqués par 0033) ;
+- `DELETE` sur les 6 tables globales (révoqués par 0036) — tables **sans RLS**, donc sans filet.
+
+Correctif (PR #119) : bloc `DO` idempotent avec `to_regclass()` qui réapplique les deux restrictions. Test statique de verrouillage dans `tests/test_deployment_runtime_roles.py`. Aucun `DELETE FROM` du code applicatif ne vise ces six tables (6 `DELETE FROM` dans `app/`, tous sur des tables d'agence protégées) : perte de défense en profondeur, pas d'exploitation constatée.
+
+### 4. Défaut non corrigé, consigné — B-011 (P2)
+
+`POST /api/v1/agents/kill-switch` n'exige que `get_current_tenant` + `AGENCY_MANAGE`/`NEWS_ADMIN` alors que la ligne `scope_key='global'` coupe les agents IA de **toute** la plateforme. Tout DIRECTOR d'agence peut donc provoquer une indisponibilité transverse. Aucune fuite de données. Correctif = décision produit (réservé à `is_platform_admin` ou table scopée par agence).
+
+### 5. Livrable et preuves
+
+- Branche `test/rls-isolation-inventory-2026-12-19` depuis `main` `03c5933`, commit `898c79a`, **PR brouillon #119** (3 fichiers, **+222/−0**, aucune suppression).
+- `tests/test_postgres_migrations_integration.py` : classe `RlsExhaustiveInventoryTests` (9 tests) — additive, les tests existants ne sont pas réécrits.
+- CI `MON-AGENT Web CRM Validation`, run `50423104757` : **Backend tests with PostgreSQL 16 = success** (job `155577972914`), log `Ran 566 tests … OK` et les **9 nouveaux tests `... ok`** (01:10:26–01:10:33Z) ; Frontend lint/typecheck/build = success.
+- Local : `python -m compileall -q app tests` OK ; `python -m unittest tests.test_deployment_runtime_roles -v` → **8 OK** ; `python -m unittest discover -s tests` → **566 tests, OK (skipped=173)** (les 9 tests PostgreSQL sont ignorés sans base locale).
+- **Non fusionné, non déployé, aucune revue indépendante rendue** (08 et 09 sollicités).
+
+### 6. Limites honnêtes
+
+- La matrice est établie **statiquement** depuis les migrations puis **vérifiée par catalogue en CI** ; l'agent n'a pas de PostgreSQL local.
+- Les tests A/B HTTP (IDOR) existants (`test_postgres_persistence_integration`, `test_web_crm_e2e_api`) couvrent déjà les parcours d'écriture/lecture inter-agences ; ce cycle n'en ajoute pas de nouveaux et ne prétend pas couvrir chaque route une par une.
+- 9 tables du schéma ne sont référencées par aucun module de `app/` (`ai_usage_logs`, `buyer_dossiers`, `dvf_valuations`, `news_articles`, `news_sources`, `seller_documents`, `seller_dossiers`, `user_news_bookmarks`, `user_news_preferences`) : schéma probablement en avance sur le code, ou accès par un autre nom. Toutes sont sous RLS ; à confirmer par l'agent 01 (architecture).

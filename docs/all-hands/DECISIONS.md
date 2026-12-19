@@ -185,3 +185,24 @@ Périmètre : `deps.py` + tests backend uniquement. Ni migration, ni secret, ni 
 - aucun changement de secrets ou permissions.
 
 Toute décision nouvelle doit être datée, attribuée et justifiée.
+
+## Décisions du cycle 00-42 — 2026-12-19
+
+### D-2026-12-19-01 — Preuve d'isolation rendue exhaustive par le catalogue ; le script de rôles est aligné sur 0033/0036
+
+Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-18T18:06Z (issue #93).
+
+Constat : la preuve d'isolation existante était **ciblée** (`RLS_TABLES` = 5 tables nommées) alors que le schéma compte 50 tables métier. Deux questions restaient ouvertes : une table d'agence ajoutée plus tard pouvait-elle échapper à la RLS sans que rien ne le signale ; et les avertissements CI « `monty_app` n'est pas membre de `monty_service`/`monty_auth` » étaient-ils un défaut.
+
+Décisions :
+1. **Inventaire par catalogue, pas par liste** : la nouvelle classe `RlsExhaustiveInventoryTests` dérive les règles de `pg_class`/`pg_policies`/`pg_proc`/`pg_roles`. Une table portant `agency_id` sans RLS forcée, une table sans RLS hors allowlist, une vue, une policy sur GUC falsifiable, un rôle runtime privilégié, une fonction `SECURITY DEFINER` mal durcie **font échouer la CI**.
+2. **Les six tables globales sans RLS sont une allowlist explicite** : `agent_governance_state`, `country_jurisdiction_packs`, `dvf_mutations_cache`, `mobile_app_releases`, `monty_ai_engine_configs`, `whatsapp_consent_events`. Toute nouvelle table globale devra être ajoutée sciemment, avec justification.
+3. **Les avertissements de rôle sont conformes, pas un défaut** : `0021` révoque explicitement l'héritage `monty_app` → `monty_service`/`monty_auth` (tous deux BYPASSRLS). Accorder ce membership pour faire taire l'avertissement serait un affaiblissement d'isolation. Aucune modification de privilège.
+4. **Défaut corrigé — B-010** : `scripts/init_db_roles.sql` rouvrait, à chaque rejeu après migrations, les révocations de `0033` (`users` en lecture seule) et `0036` (`DELETE` sur les six tables globales, **sans RLS**). Un bloc `DO` idempotent (`to_regclass`) réapplique les deux restrictions ; un test statique verrouille le script. Ce correctif ne touche ni migration, ni secret, ni donnée, ni `main`.
+5. **Défaut consigné, non corrigé — B-011 (P2)** : le kill-switch global des agents IA est actionnable par tout DIRECTOR/ADMIN d'agence (`AGENCY_MANAGE`) alors qu'il coupe la plateforme entière. Le corriger change un contrat produit ; la décision revient à l'humain (options dans `BLOCKERS.md`).
+
+Périmètre : `tests/test_postgres_migrations_integration.py` (+178), `tests/test_deployment_runtime_roles.py` (+17), `scripts/init_db_roles.sql` (+27). Aucune suppression, aucun autre fichier.
+
+Preuves : CI `MON-AGENT Web CRM Validation` run `50423104757` — **Backend tests with PostgreSQL 16 `success`**, job `155577972914`, `Ran 566 tests … OK`, les **9 nouveaux tests `ok`** sur PostgreSQL 16 réel ; Frontend vert. Local : `compileall` OK, `test_deployment_runtime_roles` **8 OK**, suite `566 tests OK (skipped=173)`.
+
+Décision de fusion : **non fusionné**. Motifs identiques aux cycles précédents : PR brouillon, `main` non protégée (B-002), une fusion vers `main` déclenche les déploiements Render de production (D-2026-12-12-02), et **aucune revue indépendante n'a encore été rendue** (08 et 09 sollicités).
