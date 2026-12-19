@@ -1,0 +1,222 @@
+# Registre des décisions MON-AGENT
+
+## Décisions validées (configuration initiale)
+- Périmètre prioritaire : site web.
+- Sources : toutes les sources officielles pertinentes, priorité gratuite et traçable.
+- Organisation : équipe complète avec directeur technique et spécialistes.
+- Autonomie : maximale sur tâches techniques réversibles, tests, branches et PR validées.
+- Production, opérations destructives, dépenses et secrets : autorisation humaine explicite.
+- Flutter/Android hors périmètre de la campagne web ; PR Flutter #4 à laisser en attente.
+
+## Décisions du cycle 00-1 — 2026-12-12
+
+### D-2026-12-12-01 — Audit initial strictement en lecture seule
+Décideur : MON-AGENT 00. Aucune fusion, aucune fermeture de PR, aucune suppression de branche pendant l'audit initial. Motif : le graphe des PR et l'état de la CI n'étaient pas connus au démarrage ; 8 fusions venaient d'avoir lieu.
+Preuve d'application : aucun appel d'écriture GitHub effectué (seuls GET).
+
+### D-2026-12-12-02 — Une fusion dans `main` est traitée comme une mise en production
+Décideur : MON-AGENT 00. Constat : `main` déclenche automatiquement 3 déploiements Render avec `production_environment: true`. Conséquence : aucune fusion ne sera demandée par l'agent sans revue indépendante, CI verte et accord humain explicite.
+Preuve : déploiements `8504073404`, `8504073393`, `8504073356` créés dans la seconde suivant le push sur `main`.
+
+### D-2026-12-12-03 — Pas de délégation parallèle massive pendant ce cycle
+Décideur : MON-AGENT 00. Trois PR (#89, #90, #91) étaient déjà en vol sur des périmètres proches (`monty-saas/backend`, frontend) ; lancer d'autres travaux aurait créé des conflits. Une seule délégation indépendante est faite : revue en lecture seule de la PR #89 par l'agent 08 (cybersécurité).
+Preuve : horodatage des PR #89–#91 (2026-12-12T23:48–23:50Z).
+
+### D-2026-12-12-04 — Ne pas modifier les PR en cours d'autres sessions
+Décideur : MON-AGENT 00. Les PR #89, #90 et #91 ne sont ni éditées, ni fusionnées, ni fermées par ce cycle.
+
+### D-2026-12-12-05 — Aucune correction du job CI Android par l'agent
+Décideur : MON-AGENT 00. La cause est un secret (`GOOGLE_SERVICES_JSON_BASE64`) et Android est hors périmètre produit. Décision escaladée à l'humain (B-003) plutôt que contournée.
+
+### D-2026-12-12-06 — PR #89 : ne pas fusionner en l'état
+Décideur : MON-AGENT 00, sur la base de la revue indépendante de l'agent 08 (commentaire sur la PR #89, 2026-12-12T23:57:41Z).
+Motif : avec Starlette 1.10.0 et sentry-sdk 2.19.2, `import app.main` échoue si `SENTRY_DSN` est défini (`ImportError: jinja2 must be installed to use Jinja2Templates` via `sentry_sdk.integrations.starlette.patch_templates`). Le correctif de vulnérabilités est réel (`pip-audit` : 0 vulnérabilité connue) mais la régression est bloquante.
+Conditions avant fusion : corriger la régression (sentry-sdk 2.78.0 testé, ou jinja2, ou try/except autour de `sentry_sdk.init`), ajouter un test couvrant `create_app()` avec `SENTRY_DSN`, relancer `pip-audit`, `pip check` et la suite backend, puis revue humaine.
+
+## Décisions du cycle d'installation — 2026-12-13
+
+### D-2026-12-13-01 — 13 profils d'agents créés comme équivalent natif
+Décideur : OpenHands, sur autorisation explicite de l'utilisateur (issue #87, 2026-12-12T23:43:53Z). Les 13 rôles de `AGENTS.md` sont créés comme profils d'agents OpenHands (`/api/agent-profiles`), avec instructions de rôle et règles communes. Ce sont des configurations sélectionnables et délégables, pas 13 processus autonomes permanents. Preuve : 13 profils `mon-agent-00-*` à `mon-agent-12-*`, tous `materialize.valid=true`.
+
+### D-2026-12-13-02 — Cadence horaire, pas de 24/7 continu
+Décideur : OpenHands. Le scheduler accepte une granularité minimale de 60 s ; la cadence retenue est horaire (`0 * * * *`, Europe/Paris) pour le CTO, avec un timeout maximal de 1800 s par run. OpenHands n'offre pas de runtime persistant 24/7 : la formulation correcte est « exécution planifiée et événementielle », pas « 24/7 continu ». Coût et quotas à surveiller.
+
+### D-2026-12-13-03 — Déclencheurs GitHub via webhooks personnalisés vérifiés
+Décideur : OpenHands. Le connecteur GitHub intégré n'a pas livré les événements push/PR/CI lors des tests (aucun run créé). Solution retenue et vérifiée : 3 sources webhook personnalisées dans le service d'automatisation + 3 hooks de dépôt GitHub signés HMAC SHA-256. Les runs ont été créés avec `trigger_source=event` pour les trois familles d'événements. Ne pas affirmer que le connecteur intégré fonctionne.
+
+### D-2026-12-13-04 — Surveillance quotidienne de secours conservée
+Décideur : OpenHands. L'ancienne automatisation « vérification quotidienne (6 agents) » n'est pas supprimée : son prompt est remplacé par la nouvelle organisation à 13 rôles et elle reste active à `0 8 * * *` Europe/Paris, en lecture seule, comme filet de sécurité du CTO horaire. Preuve : automatisation `d17d1faf-e968-43d0-8c6c-6814af6b4933`, profil CTO, état ACTIVE.
+
+### D-2026-12-13-05 — Artefacts de test supprimés
+Décideur : OpenHands. Les tests de déclenchement ont utilisé une branche `smoke/...`, une PR brouillon #95 et un statut de commit `failure`. Après preuve, la branche a été supprimée, la PR #95 fermée, le statut remis en `success` et les runs de test annulés. Aucune production, aucun déploiement, aucune fusion.
+
+### D-2026-12-13-06 — PR #96 : correctif Sentry validé techniquement, ne pas fusionner maintenant
+Décideur : MON-AGENT 00. Contexte : événement `pull_request.opened` sur la PR #96 (branche `fix/sentry-sdk-starlette-compat-2026-12-13`, commit `c0aa955990`), qui lève la réserve de D-2026-12-12-06 sur #89.
+Revue : faite par le CTO (00), indépendante de la session auteure, sur un environnement reconstruit à partir de `requirements.txt` et non sur les affirmations de la PR.
+Vérifications reproduites : régression `ImportError: jinja2 must be installed` confirmée sur la pile de #89 (`fastapi 0.168.0`, `starlette 1.10.0`, `sentry-sdk 2.19.2`) ; le nouveau test échoue sur cette pile (il attrape donc la régression) ; `sentry-sdk 2.78.0` sur la même pile → démarrage OK ; pile de `main` + `sentry-sdk 2.78.0` → 535 tests OK (162 ignorés) ; pile #89+#96 → 535 tests OK, `pip-audit` 0 vulnérabilité, `pip check` OK ; `sentry-sdk 2.78.0` ne porte aucune vulnérabilité connue ; les 28 vulnérabilités restantes sont celles de #89 (`starlette` 14, `python-multipart` 12, `pytest` 2).
+Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) aucune revue indépendante 08/09 documentée ; (3) protection de `main` non vérifiable (B-002) ; (4) fusion dans `main` = déploiement production automatique, donc autorisation humaine explicite requise (D-2026-12-12-02).
+Réserves techniques à traiter avant fusion : (a) `init_sentry` ne protège que l'import ; un DSN malformé lève `BadDsn` et empêche le démarrage → garde-fou fail-open recommandé (A-08) ; (b) variable `SENTRY_AGENT_HINTS` inerte dans le test (lue par aucun code) ; (c) le test force `DATABASE_URL=""` sans nécessité ; (d) le test ne vérifie que le code de sortie, pas l'activation réelle du client Sentry.
+Preuve : commentaire de revue sur la PR #96 et section cycle 00-4 de `WORK_LOG.md`.
+
+## Décisions du cycle 00-6 — 2026-12-14
+
+### D-2026-12-14-01 — Audit de reprise strictement en lecture seule, aucune fusion ni fermeture
+Décideur : MON-AGENT 00. Constat : `main` est resté à `f623fbc492` (2026-12-12T23:55:37Z) ; 46 PR ouvertes (44 brouillons, 32 vers `main`), 271 branches, 2 nouvelles PR de sécurité (#100, #101) depuis le cycle précédent. Aucune fusion, fermeture, suppression de branche ni modification de PR d'autres sessions pendant ce cycle. Preuve : seuls des GET et les deux commentaires de revue délégués ; aucun appel de fusion.
+
+### D-2026-12-14-02 — PR #100 et #101 : revues indépendantes rendues, ne pas fusionner en l'état
+Décideur : MON-AGENT 00, sur la base des revues indépendantes des agents 08 (sécurité, PR #100) et 09 (QA, PR #101), plus vérification CTO.
+Constat : les deux correctifs sont techniquement valides, CI applicative verte et tests reproductibles.
+- #100 (head `fc65db4a`) : escalade `staff=true` + `preferred_role=DIRECTOR` sur appartenance `AGENT` désormais plafonnée à `AGENT` (200, sans `billing:manage`/`agency:manage`) ; appartenance `BUYER`/`SELLER` → 403. CI backend : 538 tests OK (11 ignorés), dont les 2 tests d'intégration ajoutés exécutés.
+- #101 (head `806bdb1d`) : `_revalidate_session` refuse en production sans base. CI backend : 535 tests OK (11 ignorés), dont les 2 tests ajoutés.
+Décision : **ne pas fusionner**. Motifs : (1) les deux PR sont en brouillon ; (2) la protection de `main` reste non vérifiable (B-002) ; (3) une fusion dans `main` déclenche les déploiements Render de production (D-2026-12-12-02), donc autorisation humaine explicite requise.
+Les deux PR sont **indépendantes** (fichiers et tests disjoints) et doivent rester isolées ; aucune réécriture d'historique.
+
+### D-2026-12-14-03 — Réserves de revue transformées en tâches, non corrigées dans ce cycle
+Décideur : MON-AGENT 00. Les réserves non bloquantes des revues 08/09 sont enregistrées comme tâches A-11 (`resolve_firebase_role` dupliqué dans `app/core/security.py`) et A-12 (`notaries_rnic_router._resolve_optional_tenant` sans revalidation base). Elles ne sont pas corrigées dans ce cycle borné : le cycle 00-6 avait pour unique tâche l'audit et la revue indépendante. Elles devront être traitées sur branche dédiée avec revue 08/09. Preuve du constat A-12 : `is_rnic_free_for_role` accorde l'accès gratuit RNIC aux rôles pros, JWT TTL par défaut 60 min (`config.py`).
+
+## Décisions du cycle 00-7 — 2026-12-14
+
+### D-2026-12-14-04 — Push documentaire `109a18c0` : aucune correction de code
+Décideur : MON-AGENT 00, sur événement `push` de l'automatisation CTO. Constat : le push porte sur `docs/all-hands-mon-agent-team-2026-12-13` (branche dédiée, PR #86 brouillon), auteur `openhands`, 4 fichiers de documentation, +90/−14, `forced: false`, aucune poussée sur `main`. CI : Backend 533 tests OK (11 ignorés), Frontend, Firestore, Release guard et Vercel verts ; seuls 2 checks Android en échec avec `project_id='gen-lang-client-0330245181' != attendu '***'` et exit 4, signature identique sur `main` (B-003).
+Décision : **aucun correctif de code**, aucune modification de workflow. Motifs : le diff ne contient aucun fichier exécutable ; le garde-fou `verify_firebase_config.py` est correct ; la cause est un secret (`FIREBASE_EXPECTED_PROJECT_ID` ou `GOOGLE_SERVICES_JSON_BASE64`) et sa correction est une décision humaine (B-003). Désactiver le contrôle affaiblirait la CI.
+Conséquence : aucune fusion, aucun déploiement. Le suivi documentaire est poursuivi sur la branche existante (PR #86) plutôt que sur une nouvelle branche, afin de ne pas ajouter de dette aux 271 branches existantes (B-004).
+
+### D-2026-12-14-05 — Arrêt de la boucle documentaire : plus de commit en réponse à un push documentaire
+Décideur : MON-AGENT 00 (cycle 00-10), sur événement `push` du commit `3dbf6594`.
+Constat : le déclencheur `mon-agent-push` se déclenche sur tout `push`, sans filtre. Les cycles CTO poussant leurs rapports sur `docs/all-hands-mon-agent-team-2026-12-13`, chaque rapport déclenche le cycle suivant. Preuve : 4 commits documentaires (`109a18c0`, `8b5bd3b7`, `3dbf6594`, `26db311b`) et 5 runs d'automatisation `RUNNING` simultanés entre 00:14:12Z et 00:19:48Z ; deux sessions ont écrit les mêmes fichiers en parallèle (cycles 00-7 et 00-8).
+Décision :
+1. Un cycle déclenché par un push **exclusivement documentaire** ne pousse plus de commit documentaire. Il publie son rapport en issue #87 et s'arrête. Exception : fait nouveau matériel (incident, régression, décision structurante), documenté une seule fois.
+2. Le présent cycle 00-10 est le dernier de la série à committer en réponse à un push documentaire : il consigne le constat B-007 et cette règle pour que la boucle s'éteigne au cycle suivant.
+3. La correction à la source (filtre `ref == 'refs/heads/main'` sur l'automatisation) est une **configuration d'automatisation** : elle est proposée en B-007 et **non appliquée** sans accord humain explicite.
+Motifs : aucune valeur produit produite par les cycles en chaîne ; consommation de tokens et de minutes CI ; écritures concurrentes sur `STATUS.md`/`WORK_LOG.md` ; aggravation de la dette de branches (B-004).
+Preuve : `WORK_LOG.md` cycle 00-10, `BLOCKERS.md` § B-007, `GET /api/automation/v1/ffa98ff6-…/runs`.
+
+## Décisions du cycle 00-11 — 2026-12-14
+
+### D-2026-12-14-06 — A-12 corrigé sur branche dédiée, PR #103 en brouillon, non fusionnée
+Décideur : MON-AGENT 00. Tâche bornée choisie à l'audit de reprise : la réserve A-12 des revues de #100/#101 (accès RNIC gratuit conservé après révocation d'appartenance, car le rôle du JWT était accepté sans revalidation base).
+Périmètre strict : `monty-saas/backend/app/api/v1/notaries_rnic_router.py`, `billing_router.py` et un nouveau fichier de tests. `deps.py` n'est pas modifié, donc aucun conflit de fichier avec la PR #101 ; `app/core/security.py` (A-11) n'est pas touché.
+Correctif : les 5 routes concernées (`/rnic/access-status`, `/rnic/search`, `/billing/rnic-pass`, `/billing/rnic-pass/verify`, `/billing/seller-pack/checkout`) utilisent `Depends(get_optional_tenant)`, qui revalide compte et appartenance via `PostgresAuthRepository`. Le helper `_resolve_optional_tenant` est supprimé.
+Preuves : 7 tests de non-régression ; 4 d'entre eux échouent sur le code d'avant correctif ; suite backend complète `Ran 540 tests … OK (skipped=162)`.
+Décision : **ne pas fusionner**. Motifs : (1) PR en brouillon ; (2) revue indépendante 08 demandée mais non encore rendue ; (3) protection de `main` non vérifiable (B-002) ; (4) une fusion dans `main` déclenche les déploiements Render de production, donc autorisation humaine explicite requise (D-2026-12-12-02).
+Point de vigilance accepté et documenté : `get_optional_tenant` retourne `None` si la revalidation lève une exception ; pendant une panne base, un utilisateur agence est dégradé au palier public. C'est une perte de service, pas une élévation de privilège.
+
+### D-2026-12-14-07 — Un seul commit documentaire pour un fait matériel, pas de rapport de push
+Décideur : MON-AGENT 00. Le cycle 00-11 n'a pas été déclenché par un push : il s'agit d'une reprise demandée. Conformément à D-2026-12-14-05, un seul commit documentaire est poussé, car le cycle produit un fait matériel (correctif de sécurité + PR). Les cycles déclenchés par un push exclusivement documentaire continuent de se limiter à un rapport en issue #87.
+
+### D-2026-12-14-08 — Push du correctif A-12 vérifié : aucun correctif ajouté, aucune fusion
+Décideur : MON-AGENT 00 (cycle 00-12), sur événement `push` du commit `a091ae5a` (branche `fix/security-rnic-tenant-revalidation-2026-12-14`, PR #103).
+Constat : le push n'est pas un push sur `main` ; le diff est conforme à l'objectif A-12 et la CI du commit est verte hors 2 checks Android relevant de B-003. Reproduction indépendante : 4 des 7 nouveaux tests échouent sur le code d'avant correctif, 7 passent après.
+Décision : **aucune modification de code** (rien à corriger), **aucune fusion** (brouillon, revue 08 attendue, protection `main` non vérifiable — B-002, et une fusion déclenche les déploiements de production — D-2026-12-12-02).
+Réserve documentaire : le message de commit annonce « 540 tests OK (162 ignorés) » ; la CI indique 540 tests collectés, 11 ignorés. Historique non réécrit, écart consigné dans `WORK_LOG.md`.
+
+## Décisions du cycle 00-13 — 2026-12-15
+
+### D-2026-12-15-01 — A-11 traité : suppression du résolveur de rôle Firebase mort, PR #105 en brouillon
+Décideur : MON-AGENT 00. Tâche bornée choisie à l'audit : réserve A-11 des revues de #100/#101.
+Constat vérifié sur `origin/main` `f623fbc492` : `app/core/security.py:151 resolve_firebase_role()` n'était importé par aucun module applicatif (seul `tests/test_security_hardening.py` l'utilisait), n'était pas plafonné par l'appartenance persistée, et divergeait du résolveur réellement branché : `{"staff": True}` + `SUPER_ADMIN` → `AGENT` (doublon) contre `BUYER` (`router._resolve_firebase_role`). Sa docstring affirmait être « la brique de référence » et prescrivait à l'endpoint de l'utiliser : affirmation fausse, risque de réintroduction du doublon permissif.
+Décision : supprimer le code mort et les 4 tests qui le validaient, et verrouiller l'invariant « un seul résolveur » par 3 tests sur l'implémentation de production. Aucune unification vers `app/core/security.py` : le résolveur de production est déjà durci par la PR #100 (plafonnement au rôle persisté), une unification aurait créé un conflit de fichier et un risque de régression de sécurité.
+Périmètre : `app/core/security.py`, `tests/test_security_hardening.py`, `tests/test_firebase_exchange_role_escalation.py`. Aucun autre fichier, aucun autre PR touchée.
+Preuves : suite complète locale 371 → 370 tests verts (371 − 4 + 3), 162 ignorés ; test de non-régression inversé (fichier remis à `origin/main` → échec).
+Décision : **ne pas fusionner**. Motifs identiques à D-2026-12-14-06 : brouillon, revue indépendante 08 demandée et non rendue, protection de `main` non vérifiable (B-002), fusion vers `main` = déploiements de production donc autorisation humaine (D-2026-12-12-02).
+
+## Décisions du cycle 00-14 — 2026-12-15
+
+### D-2026-12-15-02 — Push `f843f3e` (PR #98) : aucun correctif, aucun commit de code, documentation mise à jour une fois
+Décideur : MON-AGENT 00, sur événement `push` du commit `f843f3e4` sur `fix/ci-android-firebase-secret-diagnostics` (PR #98, brouillon).
+Constat : push sur branche dédiée, `forced: false`, 2 fichiers (+66/−0) — une section documentaire (`docs/FIREBASE_SETUP.md`) et 2 tests d'invariant (`scripts/tests/test_firebase_config_scripts.py`). Tests locaux **18 OK** ; mutation de retour à `base64 -d` dans les deux workflows → **2 échecs**, donc les tests protègent réellement l'invariant. CI du commit : Backend (2 jobs), Frontend (2 jobs), Firestore, Firebase config scripts (`Ran 18 tests … OK`), Release guard, Vercel **verts** ; 2 checks Android rouges = B-003, identiques sur `main`.
+Décision : **aucune modification de code ni de workflow, aucune fusion**. Motifs : diff sans code produit ; les 2 rouges sont B-003 (préexistant) ; PR en brouillon sans revue ; protection de `main` non vérifiable (B-002) ; une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02).
+Exception assumée à D-2026-12-14-05, documentée **une seule fois** : le message `[FAIL] … (valeur masquée, 45 caractères)` prouve que `FIREBASE_EXPECTED_PROJECT_ID` ne contient pas un identifiant de projet GCP (≤ 30 caractères, et une copie correcte entre guillemets produirait `[WARN]`). C'est un fait matériel qui change la façon de traiter B-003 : l'option 1 suppose d'abord d'identifier le contenu réel du secret. `STATUS.md`, `WORK_LOG.md` et `BLOCKERS.md` sont mis à jour dans ce seul commit.
+Réserve documentaire : le message de commit annonce « 2 tests échouent » en rétablissant « l'ancienne ligne » ; la mutation ne produit 2 échecs que si elle est appliquée aux **deux** workflows. Exact, mais à lire ainsi ; historique non réécrit.
+
+### D-2026-12-16-01 — Corriger la régression E2E de la PR #90 sur la branche de la PR, pas dans une nouvelle PR
+Décideur : MON-AGENT 00, cycle 00-17, 2026-12-16T00:20Z.
+Constat : sur la branche `feat/cadastre-urbanisme-2026-12-12` (PR #90, brouillon), le commit `f4a28bce` a remplacé le libellé du badge d'état « Données indisponibles » par « Services IGN indisponibles » et ajouté un état « Aucune donnée publiée trouvée » (`has_data`), sans mettre à jour `e2e/urbanisme.spec.ts`. Le job CI « Playwright E2E (CRM acquéreur/vendeur) » échouait donc (run `49570946663`, job `152643908635`, `e2e/urbanisme.spec.ts:148`), alors que le même job était vert sur le commit précédent `2edad72c`. Le libellé produit n'est pas un défaut : il distingue correctement une panne de service IGN d'une absence de donnée publiée.
+Décision : corriger **le test**, pas le libellé, et pousser le correctif `5a683c3` sur la branche de la PR #90 existante. Motifs : (1) le nouveau libellé est sémantiquement plus juste et protège la règle « aucune donnée inventée » ; (2) créer une seconde PR empilerait de la dette sur B-004 ; (3) la branche est un brouillon non fusionné, sans revue rendue, donc réversible.
+Preuve d'efficacité : le spec d'origine rejoué sur le même code produit **1 échec** (même assertion que la CI) ; le spec corrigé passe **5/5** en local ; `npm run lint` et `npm run typecheck` verts.
+Vérification CI : run `49680827189` sur `5a683c3` — Backend PostgreSQL 16 et Frontend verts, **Playwright E2E `26 passed (1.2m)`** (job `153031445281`) ; les 2 checks Android restent rouges = B-003. Limites : testé en local (backend FastAPI local sans PostgreSQL, routes API simulées par Playwright) ; revue indépendante QA déléguée à l'agent 09 (conversation `165f6870b6c64f04b903415f1cc5751b`), **verdict non rendu**. Aucune fusion, aucun push sur `main`, PR #4 non touchée.
+
+## Décisions du cycle 00-34 — 2026-12-17
+
+### D-2026-12-17-01 — Une sonde de disponibilité non prête doit échouer en HTTP, et Render doit utiliser la readiness
+Décideur : MON-AGENT 00, cycle 00-34, 2026-12-17T01:10Z. **Décision d'ingénierie, non une autorisation de déploiement.**
+Constat : `/api/v1/health/ready` renvoyait toujours `200` avec `status="degraded"` dans le corps, et `render.yaml` déclarait `healthCheckPath: /api/v1/health` (liveness). Résultat observable : la production répond `200 status="ok"` avec `database_configured=false` et `storage_mode="in_memory_fallback"` (B-001), donc un service sans persistance ni RLS est indistinguable d'un service sain pour le health check.
+Décision initiale : (1) `readiness_check` renvoie **503** quand `ENVIRONMENT=production` et que la sonde n'est pas prête, y compris sur le payload mis en cache 60 s ; (2) `healthCheckPath` pointe vers `/api/v1/health/ready` ; (3) `/api/v1/health` reste la liveness inchangée. Livré en **PR #113, brouillon**.
+**Amendement du 2026-12-17T01:20Z (commit `256d039`), après revue indépendante** : le point (2) est **annulé**. Sur Render, un `healthCheckPath` en échec retire l'instance du routage puis la redémarre (15 s de checks en échec → hors trafic ; 15 min → déploiement annulé) : brancher la readiness sur ce chemin aurait transformé une panne transitoire de PostgreSQL en boucle de redémarrage. `healthCheckPath` reste `/api/v1/health`, et la liveness renvoie **503 uniquement en production sans aucune base configurée** (`sf is None`) — erreur de configuration permanente, cas exact de B-001 — tout en restant `200 degraded` si la base est configurée mais injoignable. La readiness à 503 reste disponible pour le monitoring.
+**Second amendement du 2026-12-17T01:26Z (commit `3e285cb`)** : le `503` ajouté dans `health_check` est **retiré**. `deps.get_db_session_factory` lève déjà `HTTPException(503)` en production sans base : ce code était mort en production et dupliquait un garde-fou existant. `render.yaml` revient à l'état de `main`. Le correctif se limite à la readiness. Périmètre final : 2 fichiers, +87/−3. Preuves : 8 tests OK dont 4 HTTP via `TestClient` (dont un test qui verrouille le garde-fou existant de la liveness), mutation du helper de readiness → 2 échecs, `Ran 562 tests`, OK (skipped=164).
+Motifs : séparation liveness/readiness demandée par l'issue #93 (P1.2) ; un `200` qui signifie « dégradé » est exactement le « succès simulé » que l'issue #93 interdit ; le changement est réversible, sans secret, sans migration, sans action sur Render.
+Preuves : 4 tests OK ; preuve par mutation (2 échecs sans le correctif) ; `TestClient` → `production 503`, `development 200` ; `Ran 558 tests`, OK (skipped=164).
+Limites : **non fusionnée, non déployée, aucune revue indépendante rendue** (08 et 10 sollicités). Effet attendu après fusion : un déploiement `monty-saas-api` échouera **visiblement** tant que la configuration Render est incomplète — c'est le but, mais la fusion reste une décision humaine.
+
+### D-2026-12-17-02 — La documentation du cycle est poussée sur la branche de la PR #86, pas dans une huitième PR
+Décideur : MON-AGENT 00, cycle 00-34.
+Constat : `docs/all-hands/` n'existe pas dans `main` (HTTP 404) ; la documentation ne vit que sur `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon, 27 commits devant / 51 derrière `main`). **Sept** PR documentaires sont empilées sur cette branche (#102, #106, #107, #109, #110, #112 + #86), et l'issue #87 contient trois rapports numérotés 00-29.
+Décision : mettre à jour `STATUS.md`, `BLOCKERS.md`, `WORK_LOG.md` et `DECISIONS.md` **sur la branche de la PR #86 elle-même**, sans créer de nouvelle branche ni de nouvelle PR documentaire. Numéroter ce cycle **00-34**, au-delà du maximum publié (00-33), sans réécrire l'historique.
+Motifs : une PR documentaire de plus aggrave B-004/B-007 ; la branche #86 est un brouillon réversible ; un seul point d'entrée documentaire est plus vérifiable que huit.
+Conséquence : les PR #102, #106, #107, #109, #110 et #112 deviennent redondantes. **Leur fermeture n'est pas décidée ici** : elle reste à la main du propriétaire (aucune fermeture de PR par l'agent, consigne du premier cycle).
+
+### D-2026-12-17-03 — Aucune fusion, aucune fermeture, aucune action Render
+Décideur : MON-AGENT 00, cycle 00-34.
+Décision : ne fusionner ni fermer aucune PR (dont #4 Flutter, intouchée), ne pousser aucune modification sur `main`, ne déclencher aucune action sur Render, ne lire ni modifier aucun secret.
+Motifs : `main` n'est **pas protégée** (`protected: false` par API, B-002) ; une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02) ; la PR #113 n'a aucune revue indépendante rendue ; le correctif B-001 exige une configuration Render = décision humaine.
+Preuve : aucune écriture sur `main` ce cycle ; seule branche poussée : `fix/api-readiness-http-status-2026-12-17` (commit `3fc8217`).
+
+### D-2026-12-18-01 — Le downgrade d'authentification P0 est corrigé ; le contrat des routes publiques change
+
+Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-17T18:34:39Z (issue #93).
+
+Constat vérifié sur `main` `03c5933` : `get_optional_tenant()` retournait `None` pour tout en-tête `Authorization` inexploitable, ce qui transformait une tentative authentifiée invalide en contexte anonyme sur 6 routes publiques. Aucune fuite inter-agences n'a été reproduite ; le défaut est un contournement de la distinction authentifié/anonyme.
+
+Décision : absence d'en-tête = anonyme ; schéma ou jeton invalide = 401 ; revalidation base impossible = 503 ; session, adhésion ou rôle révoqué = 401. Les messages d'erreur ne reprennent ni le jeton ni le détail de l'exception.
+
+Conséquence acceptée : un client portant un jeton expiré reçoit désormais 401 sur ces routes au lieu d'un affichage public. La purge de session au montage du frontend limite la fenêtre ; le risque résiduel est suivi en B-009, sans correctif frontend dans ce cycle pour garder le diff atomique.
+
+Périmètre : `deps.py` + tests backend uniquement. Ni migration, ni secret, ni route, ni schéma, ni `main`, ni production. PR **brouillon** #114, non fusionnée, revue indépendante 08 déléguée.
+
+## Décisions non prises (en attente humaine)
+
+- Diagnostic et correction du déploiement production `monty-saas-api` (B-001) ;
+- vérification ou activation de la protection de `main` (B-002, issue #66) ;
+- correction ou suppression du secret `GOOGLE_SERVICES_JSON_BASE64` (B-003) ;
+- fermeture de PR obsolètes ou suppression de branches (B-004) ;
+- aucun nouvel abonnement ou fournisseur payant ;
+- aucun changement d'hébergement ;
+- aucune migration destructive distante ;
+- aucun changement de secrets ou permissions.
+
+Toute décision nouvelle doit être datée, attribuée et justifiée.
+
+## Décisions du cycle 00-42 — 2026-12-19
+
+### D-2026-12-19-01 — Preuve d'isolation rendue exhaustive par le catalogue ; le script de rôles est aligné sur 0033/0036
+
+Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-18T18:06Z (issue #93).
+
+Constat : la preuve d'isolation existante était **ciblée** (`RLS_TABLES` = 5 tables nommées) alors que le schéma compte 50 tables métier. Deux questions restaient ouvertes : une table d'agence ajoutée plus tard pouvait-elle échapper à la RLS sans que rien ne le signale ; et les avertissements CI « `monty_app` n'est pas membre de `monty_service`/`monty_auth` » étaient-ils un défaut.
+
+Décisions :
+1. **Inventaire par catalogue, pas par liste** : la nouvelle classe `RlsExhaustiveInventoryTests` dérive les règles de `pg_class`/`pg_policies`/`pg_proc`/`pg_roles`. Une table portant `agency_id` sans RLS forcée, une table sans RLS hors allowlist, une vue, une policy sur GUC falsifiable, un rôle runtime privilégié, une fonction `SECURITY DEFINER` mal durcie **font échouer la CI**.
+2. **Les six tables globales sans RLS sont une allowlist explicite** : `agent_governance_state`, `country_jurisdiction_packs`, `dvf_mutations_cache`, `mobile_app_releases`, `monty_ai_engine_configs`, `whatsapp_consent_events`. Toute nouvelle table globale devra être ajoutée sciemment, avec justification.
+3. **Les avertissements de rôle sont conformes, pas un défaut** : `0021` révoque explicitement l'héritage `monty_app` → `monty_service`/`monty_auth` (tous deux BYPASSRLS). Accorder ce membership pour faire taire l'avertissement serait un affaiblissement d'isolation. Aucune modification de privilège.
+4. **Défaut corrigé — B-010** : `scripts/init_db_roles.sql` rouvrait, à chaque rejeu après migrations, les révocations de `0033` (`users` en lecture seule) et `0036` (`DELETE` sur les six tables globales, **sans RLS**). Un bloc `DO` idempotent (`to_regclass`) réapplique les deux restrictions ; un test statique verrouille le script. Ce correctif ne touche ni migration, ni secret, ni donnée, ni `main`.
+5. **Défaut consigné, non corrigé — B-011 (P2)** : le kill-switch global des agents IA est actionnable par tout DIRECTOR/ADMIN d'agence (`AGENCY_MANAGE`) alors qu'il coupe la plateforme entière. Le corriger change un contrat produit ; la décision revient à l'humain (options dans `BLOCKERS.md`).
+
+Périmètre : `tests/test_postgres_migrations_integration.py` (+178), `tests/test_deployment_runtime_roles.py` (+17), `scripts/init_db_roles.sql` (+27). Aucune suppression, aucun autre fichier.
+
+Preuves : CI `MON-AGENT Web CRM Validation` run `50423104757` — **Backend tests with PostgreSQL 16 `success`**, job `155577972914`, `Ran 566 tests … OK`, les **9 nouveaux tests `ok`** sur PostgreSQL 16 réel ; Frontend vert. Local : `compileall` OK, `test_deployment_runtime_roles` **8 OK**, suite `566 tests OK (skipped=173)`.
+
+Décision de fusion : **non fusionné**. Motifs identiques aux cycles précédents : PR brouillon, `main` non protégée (B-002), une fusion vers `main` déclenche les déploiements Render de production (D-2026-12-12-02), et **aucune revue indépendante n'a encore été rendue** (08 et 09 sollicités).
+
+### D-2026-12-19-02 — Une preuve de test morte est corrigée là où elle vit ; le correctif d'un test d'une PR ouverte reste sur la branche de cette PR
+
+Décideur : MON-AGENT 00 (cycle 00-45), sur événement `push` du commit `20172a2` (branche `fix/rls-policy-permissive-assertion-2026-12-19`, PR #120).
+
+Constat vérifié : `pg_policies` restitue une policy `USING (true)` sous la forme `true`. L'assertion `assertNotIn("USING (true)", qual || ' ' || with_check)` de `RlsReadIsolationTests.test_no_policy_uses_a_spoofable_guc` (branche `main`, préexistant) et de `RlsExhaustiveInventoryTests.test_no_policy_anywhere_reads_a_spoofable_guc` (`898c79a`) ne pouvait donc jamais échouer. Reproduction PostgreSQL 17.12 : `USING (true)` sur `agencies` et `WITH CHECK (true)` sur `seller_pack_orders` → **2 succès** avec l'ancienne assertion, **2 échecs** avec la nouvelle. Aucune policy permissive n'existe dans les 108 `CREATE POLICY` des migrations : la valeur « 0 » du cycle 00-42 reste exacte, seule sa preuve était vide.
+
+Décisions :
+1. **Le correctif `20172a2` est accepté** : comparaison stricte de `qual` et `with_check` avec `true`, séparément, plus les contrôles `app.current_*` existants. Aucun code applicatif ni migration modifié.
+2. **La preuve du cycle 00-42 est corrigée dans `WORK_LOG.md`**, pas réécrite : la ligne « Policies permissives = 0 » porte désormais la mention explicite de l'angle mort d'origine et sa date de correction. Un rapport faux par sa preuve doit rester traçable, pas disparaître.
+3. **Réserve de gouvernance (P3)** : le défaut appartient à un test **introduit par la PR #119**, non fusionnée. L'esprit de D-2026-12-16-01 (corriger le test sur la branche de la PR concernée) aurait conduit à un commit sur `test/rls-isolation-inventory-2026-12-19`. La livraison en PR empilée #120 est `MERGEABLE` et sans risque de code, mais elle crée deux dépendances de fusion et une ambiguïté si #119 est fermée. **Replier #120 dans #119 ou la fermer reste une décision humaine** ; aucune action de l'agent sur une PR tierce.
+4. **Angle mort résiduel consigné (A-13, P3)** : la détection reste une égalité littérale avec `true` ; `USING (1=1)`, `USING (x OR true)` ou une fonction toujours vraie ne sont pas détectés.
+
+Périmètre : documentation seulement dans ce cycle (`STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`). Aucune fusion, aucun push sur `main`, PR #4 et PR #120 non modifiées.

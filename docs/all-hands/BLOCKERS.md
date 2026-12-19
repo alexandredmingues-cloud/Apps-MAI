@@ -1,0 +1,161 @@
+# Blocages et décisions attendues
+
+Chaque blocage est daté, attribué et appuyé par une preuve. Aucun blocage n'est déclaré sans vérification.
+
+## B-001 — P0 — Déploiement production de l'API en échec depuis le 2026-11-27 : la production sert en repli mémoire, sans base ni RLS
+
+- Constaté le : 2026-12-12T23:50Z par MON-AGENT 00. Re-vérifié le 2026-12-14T00:04Z, puis le 2026-12-16T00:12Z **sur le nouveau `main`**.
+- Re-vérification du 2026-12-16T00:12Z : `main` ayant avancé à `898090c497` (6 commits, 2026-12-15T15:02–15:04Z), trois nouveaux déploiements `monty-saas-api` ont été créés et **tous en `failure`** : `8571228773` (`5971bfc1`, échec 15:03:33Z), `8571259731` (`54c4acaf`, échec 15:04:42Z), `8571296795` (`898090c4`, échec 15:05:58Z). Sur les mêmes commits, `monty-site` et `monty-saas-web` sont **verts** (`8571244684`, `8571244669`, succès 15:04:22–15:04:26Z). Le blocage n'est donc ni résolu par les 6 commits du propriétaire, ni lié au frontend. Total : **12 échecs consécutifs** depuis le 2026-11-30.
+- Preuve : 9 déploiements `monty-saas-api` en `failure` consécutifs (2026-11-30T19:34:47Z → 2026-12-12T23:47:59Z). Dernier succès : `341a4816e8`, 2026-11-27T09:54:20Z. Déploiements frontend verts sur les mêmes SHA. Le dernier déploiement `8504073404` est toujours `failure` (2026-12-12T23:49:14Z) ; aucun nouveau déploiement depuis, car `main` n'a pas bougé (`f623fbc492`).
+- Impact : le code servi par l'API de production n'est pas celui de `main` ; écart de **20 jours** au 2026-12-17 (dernier déploiement réussi le 2026-11-27). Pire que la seule divergence : la production tourne **sans persistance et sans RLS** (voir la ré-vérification du 2026-12-17T01:03Z).
+- Cause certaine : inconnue. Hypothèses non vérifiées : échec `alembic upgrade head` sur la base de production, échec de `scripts/provision_rls_context_secret.py`, échec `pip install`/`apt-get apksigner`, ou health check `/api/v1/health`.
+- **Ré-verification du 2026-12-17T01:03Z — la production est observable et se contredit elle-même** (lecture seule, aucune action sur Render) :
+  - `GET https://monty-saas-api.onrender.com/api/v1/health` → **HTTP 200** : `{"status":"ok","environment":"production","database_configured":false,"storage_mode":"in_memory_fallback","redis_configured":false,"openai_configured":false,"stripe_configured":false}`. L'API de production tourne donc **sans PostgreSQL, sans RLS et sans stockage persistant**, tout en répondant `status: "ok"`.
+  - `GET /api/v1/health/ready` → **HTTP 404**. Or cette route existe dans `main` depuis `43d0598f` (2026-12-12T11:17:56Z, « readiness probe »). La production exécute donc un build **antérieur au 2026-12-12**.
+  - `GET /openapi.json` → **125 routes**, contre **133** mesurées sur `03c5933` (build local, même `requirements.txt`). Les **8 routes absentes** sont : `/api/v1/health/ready`, `/api/v1/portal/documents/{document_id}`, `/api/v1/portal/documents/{document_id}/content`, `/api/v1/crm/contacts/{contact_id}/search-criteria`, `/api/v1/crm/deal-score`, `/api/v1/crm/public-leads/neutral`, `/api/v1/crm/public-leads/{lead_id}/assign`, `/api/v1/team/invites/claim-authenticated`. Aucune route de production n'est absente de `main` : la production est bien un sous-ensemble ancien, pas une autre application.
+  - **Hypothèse principale révisée** : `production_config_errors()` (`app/core/config.py`) refuse le démarrage en production sans `DATABASE_URL` PostgreSQL, sans stockage persistant et sans secret JWT sûr ; `app/main.py` appelle `settings.assert_production_ready()` **au chargement du module**. Si les variables `sync: false` de `render.yaml` (`DATABASE_URL`, `DATABASE_URL_SYNC`, `RLS_CONTEXT_SECRET`, `SUPABASE_*`) ne sont pas renseignées sur Render, chaque nouveau déploiement **échoue au démarrage** et Render continue de servir l'ancien conteneur — celui d'avant le garde-fou, qui répond en repli mémoire. Cette hypothèse explique les trois faits ci-dessus et l'absence de `redis/stripe/openai` configurés dans `/health`. **Non prouvée** : les logs Render restent inaccessibles (aucun jeton).
+  - Conséquence produit : les parcours livrés après le 2026-11-27 (critères acquéreur/vendeur persistés, coffre-fort documents, assignation de prospects) **ne sont pas en production**, et rien en production n'est persisté ni isolé par RLS.
+  - Mitigation partielle apportée par le cycle 00-34 : **PR #113** (brouillon, tête `3e285cb`) fait renvoyer **503** à `/api/v1/health/ready` quand la production n'est pas prête (migrations, RLS, écriture, stockage). Précision issue des revues : sur `main`, `/api/v1/health` **échoue déjà** en 503 quand aucune base n'est configurée (`deps.get_db_session_factory`), donc un déploiement sans `DATABASE_URL` échouait déjà ; le défaut réel était la readiness qui répondait `200 degraded`. `render.yaml` reste inchangé (un `healthCheckPath` en échec fait sortir l'instance du trafic puis la redémarrer). Elle ne corrige pas B-001 : la production déployée, elle, est un build ancien **sans** ce garde-fou, d'où le `200` en repli mémoire. **Non fusionnée, non déployée.**
+- Accès manquant : logs Render (`https://dashboard.render.com/web/srv-dc2rbo6k1f9s738stfj0/deploys/dep-dcetqbnlk1mc73a3d3j0`). Aucun démon Docker local pour reproduire le build.
+
+Options :
+1. **Humain transmet les logs Render du déploiement** — avantages : diagnostic immédiat, aucun risque ; inconvénients : action humaine requise. Recommandé.
+2. **Humain vérifie les variables d'environnement `sync: false` du service `monty-saas-api` sur Render** (`DATABASE_URL`, `DATABASE_URL_SYNC`, `RLS_CONTEXT_SECRET`, `SUPABASE_*`), sans en publier les valeurs — avantages : teste directement l'hypothèse principale du 2026-12-17, sans secret transmis ; inconvénients : action humaine, réponse binaire (renseignées / absentes). **Recommandé en complément de l'option 1.**
+3. **Autoriser un accès lecture Render (clé API en secret)** — avantages : diagnostic reproductible par l'agent ; inconvénients : nouveau secret, portée à définir.
+4. **Reproduire le build en local avec Docker** — avantages : isole la phase build ; inconvénients : Docker indisponible ici, ne couvre pas les migrations de production.
+5. **Ne rien faire** — avantages : nul ; inconvénients : API de production figée en repli mémoire (aucune persistance, aucune RLS), écart croissant.
+
+Décision attendue : option 1 et/ou 2, avec les logs ou la confirmation des variables.
+
+## B-002 — P0 — Protection de `main` non vérifiable
+
+- Constaté le : 2026-12-12T23:50Z.
+- Preuve : `GET /branches/main/protection` → HTTP 403 « Resource not accessible by integration » ; `GET /rulesets` → `[]`.
+- Impact : impossible de prouver qu'une revue et une CI sont obligatoires avant fusion ; 8 fusions ont eu lieu dans `main` le 2026-12-12 entre 23:25Z et 23:48Z.
+- Dépendance : issue #66 ouverte.
+
+Options :
+1. **Humain confirme la configuration réelle dans GitHub Settings** (capture ou description) — avantages : rapide, sans risque ; inconvénients : preuve non machine-vérifiable.
+2. **Humain accorde un jeton avec permission Administration (lecture)** — avantages : vérification automatisable ; inconvénients : élévation de permission à valider.
+3. **Humain active la protection** (revue obligatoire, checks requis, pas de force-push) — avantages : corrige la cause ; inconvénients : peut bloquer les fusions en cours tant que la CI Android est rouge.
+
+Décision attendue : option 1, 2 ou 3.
+
+## B-003 — P1 — Job CI Android en échec sur toutes les branches (secrets Firebase incohérents)
+
+- Constaté le : 2026-12-12T23:50Z. Diagnostic corrigé le 2026-12-13T00:15Z.
+- Cause racine (vérifiée) : **incohérence entre deux secrets**, pas un défaut de code. Le `base64 -d` réussit ; c'est `python3 scripts/verify_firebase_config.py` qui sort en code 4 parce que le `project_id` du fichier injecté (`gen-lang-client-0330245181`) ne correspond pas à la valeur du secret `FIREBASE_EXPECTED_PROJECT_ID` (masquée dans les logs). Le garde-fou fait son travail ; la configuration est erronée.
+- Preuves :
+  - Run `49044006218` (PR #96, commit `c0aa955990`), job `150856873271`, étape « Inject google-services.json from secret » : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `##[error]Process completed with exit code 4`.
+  - Run `49044006164` (Monty CI — Tri-Platform), job `150856873437`, étape « Inject real google-services.json when available » : message et code de sortie identiques.
+  - Run `49042818764` (push sur `main`, `f623fbc492`) : message identique → **préexistant sur `main`**, indépendant de la branche et de la PR #96.
+  - Récidive vérifiée le 2026-12-14T00:11Z : runs `49183294396` (job `151301014165`, étape 8 « Inject real google-services.json when available ») et `49183294377` (job `151301013877`, étape 9 « Inject google-services.json from secret ») sur le commit `109a18c02852` de la branche `docs/all-hands-mon-agent-team-2026-12-13` — message et code 4 identiques ; les 4 autres jobs du run `49183294396` sont verts. Détail : `WORK_LOG.md` cycle 00-8.
+  - Récidive vérifiée le 2026-12-14T00:16Z : commit `26db311b` de la branche `docs/all-hands-mon-agent-team-2026-12-13` — job `151302702897` (Kotlin, étape 8) et job `151302702901` (Emulator, étape 9) des runs `49183826586` / `49183826624` : message et code 4 identiques ; les 6 autres checks sont verts (Backend 533 + 4 tests OK, Frontend, Firestore, Android Release guard, Vercel). Détail : `WORK_LOG.md` cycle 00-9.
+  - Reproduction locale (`scripts/verify_firebase_config.py` avec un `google-services.json` synthétique) : exit 0 quand `project_id` == valeur attendue, exit 4 avec le message exact ci-dessus quand la valeur diffère. Le script et le workflow ne sont donc pas en cause.
+  - `GET /repos/.../actions/secrets` et `/actions/variables` → HTTP 403 « Resource not accessible by integration » : la valeur réellement configurée ne peut pas être lue par l'agent.
+  - **Fait nouveau du 2026-12-15T00:11Z** : le message de `verify_firebase_config.py` publie désormais la longueur du secret attendu. Sur le commit `f843f3e4`, run `49426619674` (Android #143), job `152140535545`, étape 9 : `[FAIL] project_id='gen-lang-client-0330245181' ne correspond pas au secret FIREBASE_EXPECTED_PROJECT_ID (valeur masquée, 45 caractères).` Or un identifiant de projet GCP est limité à 30 caractères (`[a-z0-9-]`), et `_normalize_project_id()` retire guillemets, espaces et casse avant de comparer : une copie correcte mais entourée de guillemets produirait un `[WARN]`, pas un `[FAIL]`. **Conclusion : le secret ne contient pas un `project_id` exploitable.** L'option 1 ci-dessous suppose donc d'abord d'identifier ce que contient réellement le secret — information que l'agent ne peut pas lire (HTTP 403 sur `/actions/secrets`).
+  - Récidive vérifiée le 2026-12-16T00:10Z sur le **nouveau `main` `898090c497`** : run `49571066018` (Monty CI), job `152636437340`, étape 8 « Inject real google-services.json when available » → `failure` ; run `49571066014` (Android), job `152636435294`, étape 9 « Inject google-services.json from secret » → `failure`. Les autres jobs de ces runs sont verts (Backend `152636436788`, Frontend `152636437320`, Firestore `152636437543`, Release guard `152636437208`).
+  - Chronologie du § « Incident B-003 » de `docs/FIREBASE_SETUP.md` revérifiée par l'API le 2026-12-15T00:15Z : Android Instrumented #22 `success` le 2026-12-01T07:29:37Z avec l'étape 9 `skipped` (secret vide), #23 `failure` dès 2026-12-01T11:29:21Z, #105/#106/#107/#112 `failure` sur `main`, #141 (job `152137670001`, étape 9) et Monty CI #883 (job `152137670424`, étape 8) `failure` sur `cfad5ad7`. Chiffres exacts.
+  - Récidive vérifiée le 2026-12-19T01:08Z sur la PR #119 (branche `test/rls-isolation-inventory-2026-12-19`, tête `898c79a3`, base `main` `03c59332`) : run `50423122374` (Android Instrumented), job `155578032717`, étape « Inject google-services.json from secret » → `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` (01:08:42.875Z) puis `##[error]Process completed with exit code 4.` (01:08:42.878Z) ; run `50423122413` (Monty CI), job `155578033176`, étape « Inject real google-services.json when available » → message identique (01:08:52.236Z). Tous les autres checks du commit sont **verts**, y compris `Backend tests with PostgreSQL 16` (job `155577972914`, 3 min 59 s) et `Backend FastAPI & PostgreSQL Tests` (job `155578033145`, 3 min 20 s) : les 9 nouveaux tests RLS de la PR #119 passent sur une vraie base PostgreSQL 16. Le seul rouge est B-003. Détail : `WORK_LOG.md` cycle 00-42.
+  - Fréquence mesurée le 2026-12-19T01:10Z : le workflow `Android Instrumented Tests — Emulator` n'a **aucun succès depuis le 2026-12-01T07:29:37Z** (#22, étape sautée faute de secret) ; **25/25** derniers runs listés (2026-12-12T23:55Z → 2026-12-19T01:08Z) en `failure`, dont `main` `03c59332` (run `49939970449`, 2026-12-17T00:18:36Z).
+- Impact : deux workflows rouges (`Android Instrumented Tests — Emulator`, `Monty CI — Tri-Platform Verification`) sur toutes les branches. L'étape « Build, install, launch and run instrumented tests » est **sautée** : aucune couverture instrumentée n'est exécutée. La PR #96 porte 2 checks rouges de cette seule cause, sans lien avec son correctif Sentry.
+- Note de périmètre : Android est hors périmètre produit et la correction exige la modification d'un secret → **hors autonomie agent, décision humaine**. Aucune modification de code ou de workflow n'est justifiée : le contrôle est correct et le désactiver affaiblirait le garde-fou.
+
+Options :
+1. **Aligner `FIREBASE_EXPECTED_PROJECT_ID` sur `gen-lang-client-0330245181`** si c'est bien le projet Firebase de référence — avantages : rétablit la CI en une minute, aucun code à changer ; inconvénients : manipulation de secret, à confirmer par le propriétaire du projet.
+2. **Remplacer `GOOGLE_SERVICES_JSON_BASE64`** par le `google-services.json` du projet attendu, si le projet de référence est celui du secret — avantages : corrige la vraie source ; inconvénients : vérifier ensuite `FIREBASE_EXPECTED_SHA1` et l'empreinte du keystore, plus long.
+3. **Supprimer `FIREBASE_EXPECTED_PROJECT_ID`** — avantages : CI verte immédiatement ; inconvénients : supprime le contrôle d'identité du projet, non recommandé.
+4. **Ne rien faire** — avantages : nul ; inconvénients : CI rouge permanente, tests instrumentés jamais exécutés.
+
+Décision attendue : option 1 ou 2, en précisant quel projet Firebase (`gen-lang-client-0330245181` ou l'autre) est la référence de production. Recommandation : option 1.
+
+## B-004 — P2 — Dette de backlog
+
+- Constaté le : 2026-12-12T23:50Z. Re-vérifié le 2026-12-15T00:05Z.
+- Preuve : **44 PR ouvertes** (42 brouillons), **296 branches** dont 182 `docs/master-progress-*` (2026-12-16T00:10Z). Les 4 fusions du propriétaire le 2026-12-15 (PR #100, #101, #103, #105) ont réduit le nombre de PR de 50 à 44, mais les branches ont continué d'augmenter (+10 depuis le 2026-12-15T00:05Z) : la boucle B-007 n'est pas éteinte.
+- Impact : revue et audit coûteux, risque de fusions contradictoires.
+- Limite : la fermeture de PR ou la suppression de branches est une action non autorisée dans l'audit initial.
+
+Options :
+1. **Triage documentaire** (liste, regroupement, recommandation de fermeture) sans action destructive — autonomie agent. Recommandé.
+2. **Fermeture des PR obsolètes après validation humaine** — avantages : nettoie ; inconvénients : perte d'historique de discussion.
+3. **Statut quo** — avantages : nul ; inconvénients : dette croissante.
+
+Décision attendue : autorisation de l'option 1 seule, ou de 1 puis 2.
+
+## B-005 — P1 — Connecteur GitHub intégré : événements non livrés lors des tests
+
+- Constaté le : 2026-12-13T00:05Z par OpenHands.
+- Preuve : trois automatisations créées sur la source intégrée `github` (push, `pull_request.*`, `check_run/check_suite/workflow_run/status`) sont restées à 0 run après un push réel sur `smoke/mon-agent-trigger-2026-12-12` et après 60 s d'attente. Les automatisations ont ensuite disparu de la liste (soft-delete côté service).
+- Impact : les déclencheurs GitHub intégrés ne peuvent pas être considérés comme opérationnels.
+- Contournement vérifié : 3 sources webhook personnalisées (`mon-agent-push`, `mon-agent-pr`, `mon-agent-ci`) + 3 hooks de dépôt GitHub signés HMAC SHA-256. Les runs sont créés avec `trigger_source=event`.
+- Cause racine : non déterminée (intégration GitHub/App, routage des webhooks ou liaison du compte). Nécessite les logs de la plateforme ou une vérification de l'intégration GitHub dans l'UI OpenHands.
+
+Options :
+1. **Conserver le contournement par webhooks personnalisés** — avantages : vérifié, indépendant du connecteur intégré ; inconvénients : 3 hooks à maintenir, secret à rotationner. Recommandé à court terme.
+2. **Réinstaller l'application GitHub via l'UI OpenHands** — avantages : rétablit le connecteur natif ; inconvénients : action humaine, peut interrompre les hooks actuels.
+3. **Ouvrir un ticket support OpenHands** avec les preuves ci-dessus — avantages : correction de fond ; inconvénients : délai.
+
+Décision attendue : option 1 (court terme) puis 2 ou 3.
+
+## B-006 — P2 — Pas de runtime persistant 24/7
+
+- Constaté le : 2026-12-13T00:10Z.
+- Preuve : le service d'automatisation expose uniquement des déclencheurs `cron` et `event` ; la granularité minimale est de 60 s et le timeout maximal est de 1800 s. Aucune boucle persistante n'est proposée.
+- Impact : l'expression « 24/7 continu » est inexacte. La capacité réelle est une reprise horaire + des réactions aux événements GitHub.
+- Décision attendue : accepter cette limite ou augmenter la fréquence (coût/quotas à valider).
+
+## B-007 — P1 — Boucle de rétro-déclenchement : chaque commit documentaire relance l'automatisation
+
+- Constaté le : 2026-12-14T00:30Z par MON-AGENT 00 (cycle 00-10).
+- Cause (vérifiée) : l'automatisation `mon-agent-push` (`ffa98ff6-1077-4a67-983a-8fece5e4dfa6`, source `mon-agent-push`, hook GitHub `724344676`) se déclenche sur **tout** `push`, sans filtre de branche ni de nature. Or les cycles CTO poussent leurs rapports sur `docs/all-hands-mon-agent-team-2026-12-13`. Chaque rapport produit donc l'événement qui déclenche le cycle suivant.
+- Preuves :
+  - Commits documentaires en 5 minutes : `109a18c0` (00:11:03Z), `8b5bd3b7` (00:14:16Z), `3dbf6594` (00:15:09Z), `26db311b` (00:15:46Z).
+  - 5 runs de l'automatisation `ffa98ff6-…` en état `RUNNING` simultané entre 00:14:12Z et 00:19:48Z (`e2cd6f06`, `81cf0e31`, `881039b3`, `13cae949`, `0f283e0a`) — `GET /api/automation/v1/ffa98ff6-…/runs`.
+  - 4 runs du workflow `Monty CI — Tri-Platform` + 4 runs `Android Instrumented Tests` pour ces mêmes commits.
+  - Deux sessions ont modifié `STATUS.md`/`WORK_LOG.md` en parallèle (cycles 00-7 et 00-8), d'où des écritures concurrentes sur les mêmes fichiers.
+- Impact : consommation continue de tokens LLM et de minutes CI sans valeur produit, écritures concurrentes sur les mêmes documents, et contribution directe à la dette de branches (B-004). Risque de saturation des quotas de l'organisation.
+- Atténuation appliquée sans configuration : **D-2026-12-14-05** — les cycles suivants ne poussent plus de commit documentaire en réponse à un push documentaire (rapport en issue #87 uniquement). Cela réduit la boucle à une itération, sans la supprimer à la source.
+
+Options :
+1. **Restreindre le déclencheur à `main`** (`ref == 'refs/heads/main'`) sur `mon-agent-push` — avantages : supprime la boucle, réserve l'analyse des pushes au code réellement destiné à la production ; inconvénients : les pushes sur branches de correctif ne sont plus analysés automatiquement (le déclencheur `pull_request` couvre déjà ce cas). Recommandé.
+2. **Conserver le déclencheur mais exclure les pushes documentaires** (`!starts_with(ref, 'refs/heads/docs/')` ou filtre sur les fichiers) — avantages : garde la surveillance des branches de code ; inconvénients : la logique de filtre est plus fragile et le payload `push` ne permet pas de filtrer sur les fichiers avec les fonctions JMESPath disponibles.
+3. **Statut quo + discipline documentaire** (règle D-05 seule) — avantages : aucune configuration à changer ; inconvénients : la boucle reste possible dès qu'une session oublie la règle ; coût et écritures concurrentes persistent.
+4. **Désactiver `mon-agent-push`** — avantages : arrêt net ; inconvénients : perte de la réaction aux pushes, y compris sur `main`.
+
+Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configuration d'automatisation = hors autonomie agent sans accord explicite.
+
+## B-009 — P2 — Jeton expiré côté client : 401 sur les routes publiques au lieu d'un affichage anonyme
+
+- Constaté le : 2026-12-18T00:20Z par MON-AGENT 00 (cycle 00-37), en conséquence directe de D-2026-12-18-01.
+- Cause : `requestJson()` (`monty-saas/frontend/src/lib/api-client.ts:139`) ajoute `Authorization: Bearer <jeton>` sur ces routes publiques dès qu'une session est en mémoire ; le serveur répond désormais **401** si le jeton est expiré ou la session révoquée, au lieu de servir la version publique.
+- Atténuation existante : la page d'accueil revérifie la session au montage (`getMe()` → `persistSession(null)` si échec) et `getActiveModuleFlags` est appelé avec `.catch(() => {})`. La fenêtre résiduelle est un onglet laissé ouvert au-delà du TTL du jeton (1 h).
+- Impact : erreur visible sur un parcours public (RNIC, Price Index, module flags) pour un utilisateur dont la session a expiré en cours de navigation. Aucun impact de sécurité : le serveur ne sert aucune donnée métier.
+- Options :
+  1. **Reprise client sur 401** : dans `requestJson`, si `res.status === 401` et qu'un jeton était envoyé, purger la session et rejouer la requête une fois sans `Authorization`. Avantages : restaure l'UX publique sans affaiblir le serveur ; inconvénients : +1 requête par expiration, comportement à couvrir par des tests E2E. **Recommandé.**
+  2. **Ne pas envoyer de jeton sur les routes publiques** (`includeAuth = false` explicite). Avantages : simple ; inconvénients : perd la personnalisation liée au rôle (palier RNIC gratuit, agency des module flags).
+  3. **Statut quo documenté**. Avantages : aucun code ; inconvénients : erreur visible pour l'utilisateur.
+- Décision attendue : option 1 (recommandée), 2 ou 3. Tâche candidate pour l'agent 07 (Frontend/UX), branche dédiée et PR brouillon.
+
+## B-010 — P1 — `scripts/init_db_roles.sql` rouvrait les restrictions des migrations 0033 et 0036
+
+- Constaté le : 2026-12-19T01:15Z par MON-AGENT 00 (cycle 00-42), pendant l'audit d'isolation demandé dans l'issue #93.
+- Cause (vérifiée par lecture du script et des migrations) : l'en-tête du script dit qu'il « (re)applique les grants, y compris sur les tables créées après coup ». Il contient `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monty_app;` **et** `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO monty_app;`. Un rejeu **après** `alembic upgrade head` rouvre donc :
+  - `INSERT/UPDATE/DELETE` sur `users`, que la migration **0033** avait révoqués (table d'identité en lecture seule pour le runtime) ;
+  - `DELETE` sur les six tables globales (`agent_governance_state`, `country_jurisdiction_packs`, `dvf_mutations_cache`, `mobile_app_releases`, `monty_ai_engine_configs`, `whatsapp_consent_events`), que la migration **0036** avait révoqués. Ces six tables n'ont **aucune RLS** : aucun filet de sécurité ne rattrape un `DELETE` applicatif.
+- Impact : perte de défense en profondeur, pas une exploitation active constatée. Aucun `DELETE FROM` du code applicatif ne vise ces tables (6 occurrences, toutes sur des tables d'agence protégées par RLS). Pour `users`, la RLS (FORCE, sans policy d'écriture) bloque encore les écritures même si le grant est rouvert.
+- Correctif proposé et livré : **PR #119** (brouillon) — bloc `DO` idempotent qui réapplique les deux restrictions après les `GRANT`, avec `to_regclass()` pour rester exécutable à l'init d'un cluster vide (`docker-entrypoint-initdb.d`). Test statique de verrouillage dans `tests/test_deployment_runtime_roles.py`.
+- Preuve : job CI `Backend tests with PostgreSQL 16` du run `50423104757` (job `155577972914`) — les tests `test_runtime_role_cannot_delete_global_tables` et `test_runtime_role_cannot_write_identity_rows` passent sur PostgreSQL 16 réel.
+- État : **corrigé sur branche dédiée, non fusionné, non déployé**. Reste : revue indépendante 08/09 et fusion (autorisation humaine, `main` non protégée — B-002).
+
+## B-011 — P2 — Kill-switch global des agents IA actionnable par tout directeur d'agence
+
+- Constaté le : 2026-12-19T01:20Z par MON-AGENT 00 (cycle 00-42), audit d'isolation.
+- Fait : `agent_governance_state` est une table **globale** (aucune colonne `agency_id`, aucune RLS) dont la ligne `scope_key='global'` coupe les 11 agents IA pour **toute la plateforme**. `POST /api/v1/agents/kill-switch` (`app/api/v1/legal_agents_router.py:276`) n'exige que `get_current_tenant` et `PostgresV2OpsRepository.set_kill_switch_state` vérifie seulement `AGENCY_MANAGE` ou `NEWS_ADMIN`. Tout DIRECTOR/ADMIN d'une agence quelconque peut donc couper le service pour toutes les autres.
+- Impact : indisponibilité inter-agences (déni de service transverse), pas de fuite de données. Aucune trace d'exploitation.
+- Limite de l'audit : le contrôle est bien présent (pas d'accès anonyme) ; le défaut est la **portée** du privilège, pas son absence.
+- Options :
+  1. **Réserver le kill-switch global à `is_platform_admin(ctx, settings)`** (même garde que `admin_update_engine`), en laissant un kill-switch par agence dans une future table `agency_id`. Avantages : cohérent avec la configuration globale des moteurs IA ; inconvénients : les directeurs perdent un bouton qu'ils ont peut-être utilisé.
+  2. **Scoper la table par agence** (`scope_key = agency_id`) : avantages : isolation naturelle ; inconvénients : migration + écran d'administration à revoir.
+  3. **Statut quo documenté** : avantages : aucun code ; inconvénients : défaut connu.
+- Décision attendue : option 1 (recommandée), 2 ou 3. Tâche candidate pour l'agent 06 (backend) avec revue 08, branche dédiée.
