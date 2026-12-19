@@ -1,132 +1,87 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-19 09:15 CET  
+**Date du cycle :** 2026-12-19 22:15 CET  
 **SHA main de référence :** `03c59332228ea8acb2fbb745ef033c55f2dc95ad`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
-**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
+**Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (CONFLICTING), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
 
 ## 1. État réel du projet
 
 Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) tri-plateforme :
 
 - **Android** : Kotlin / Jetpack Compose + Room hors-ligne + Firebase (Firestore + Auth + App Check + AI Logic) + convergence SaaS via MontySaasApiClient.
-- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0039 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet. sentry-sdk==2.78.0.
-- **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
-- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING. PR #27 empilée dessus.
+- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à **0039** sur main) + Redis + Stripe + Monty AI Core + DPE ADEME + DVF + stockage objet. sentry-sdk==2.78.0.
+- **Frontend Web** : Next.js 15.5+ / React 19 + i18n + espace pro + portail public. Lint : `eslint . --max-warnings 0`.
+- **Flutter** : PR #4 ouverte, draft, non fusionnée, CONFLICTING. Branch `migration/flutter-multiplatform-2026-11`. Kotlin/Firebase/Room conservés.
 
-**Évolution depuis audit précédent (2026-12-11) :** Main avancée à SHA `03c5933`. Migrations intégrées jusqu'à 0039 (neutral public lead assignment). ~55 PRs ouvertes (majoritairement draft). PRs récentes notables : #119 et #120 (tests sécurité RLS exhaustifs et détection de policies permissives), multiples cycles docs all-hands. Issue #74 (certification CI PostgreSQL/RLS/ARQ/Firebase) toujours ouverte. PR #4 Flutter intacte avec conflits. Aucune fusion ni déploiement effectué.
+**Évolution depuis cycle 2026-12-19 09:15 :** CI Monty CI et Android Instrumented **confirmées en échec** sur main (runs 49939970671 et 49939970449, exit code 4). Cause : step "Inject real google-services.json when available" → `python3 scripts/verify_firebase_config.py` retourne 4 (mismatch `project_id` ou SHA-1 vs secrets `FIREBASE_EXPECTED_PROJECT_ID` / `FIREBASE_EXPECTED_SHA1`). 58 PRs ouvertes. Security fixes (Sentry B-008, session revalidation, role caps) intégrés. PR #4 intacte.
 
-**Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées » tant que les preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés ne sont pas démontrés de manière reproductible. Aucune déclaration de 100 %.
+**Statuts globaux :** Fonctionnalités majoritairement partiellement fonctionnelles ou non vérifiées. CI rouge empêche certification continue. Aucune déclaration de 100 %.
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
 | Domaine | Statut | Notes / Preuves |
 |---------|--------|-----------------|
-| Auth multi-agences / JWT / Firebase exchange | Partiellement fonctionnel | Code + tests unitaires ; isolation tenant sous audit. Non vérifié E2E multi-agences complet. |
-| CRM (contacts, acquéreurs, vendeurs, matching, critères, Kanban, relances, historique) | Partiellement fonctionnel | Critères persistés PostgreSQL, matching amélioré. Tests unitaires + API + Playwright OK sur branches. Persistance démontrée. Relances automatiques / Kanban E2E navigateur non complets. |
-| Portefeuille / Visites / Offres / Mandats | Partiellement fonctionnel | Code présent (portfolio_router). Non vérifié E2E navigateur complet ni charge. |
-| Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds autorisés + RLS. |
-| Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | billing_router.py présent. Signature webhook, idempotence, isolation multi-agences à confirmer par tests reproductibles. |
-| Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Architecture multi-moteurs présente. Mémoire contrôlée, protection données, gestion coûts, réponses vérifiables à durcir. |
-| DVF / Estimation / Price Index | Partiellement fonctionnel | Cache DVF + services. Fiabilité estimation à valider. |
+| Auth multi-agences / JWT / Firebase exchange | Partiellement fonctionnel | Isolation tenant renforcée. Non vérifié E2E multi-agences complet. |
+| CRM (contacts, acquéreurs, vendeurs, matching, critères, Kanban, relances, historique) | Partiellement fonctionnel | Persistance PostgreSQL démontrée. Relances / Kanban E2E incomplets. |
+| Portefeuille / Visites / Offres / Mandats | Partiellement fonctionnel | Code présent. Non vérifié E2E complet. |
+| Marketplace / Annonces / Feeds | Partiellement fonctionnel | Feeds + RLS. |
+| Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | Signature, idempotence, isolation à confirmer. |
+| Monty AI Core | Partiellement fonctionnel | Multi-fournisseurs. Garde-fous à durcir. |
+| DVF / Estimation / Price Index | Partiellement fonctionnel | Issue #46 ouverte. |
 | DPE / Diagnostics ADEME | Partiellement fonctionnel | Connecteur présent. |
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
-| Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation tenant en cours. |
-| Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Code Android + backend. Non vérifié bout-en-bout. |
-| Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées. Migrations RLS jusqu'à 0039. PRs sécurité ouvertes (#119, #120). |
-| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits avec main). Parité métier non démontrée. |
-| Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser. |
-| Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée sur branches récentes. |
-| Public leads / Neutral queue | Partiellement fonctionnel | Durci (opt-in agences, file neutre, rate limit, attribution admin) via migrations 0038/0039. |
+| Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Isolation en cours. |
+| Documents / Copropriété / Espaces | Partiellement fonctionnel | Non vérifié bout-en-bout. |
+| Multi-agences isolation (RLS + Firebase) | Partiellement fonctionnel / En renforcement | Migrations à 0039. Security fixes récents. |
+| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft CONFLICTING. |
+| Tests Android Release / Instrumented | Défectueux récurrents | CI exit 4 sur Firebase verification. |
+| Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée. |
+| Public leads / Neutral queue | Partiellement fonctionnel | Migrations 0038/0039. |
 
 ## 3. API et routes principales (FastAPI v1)
 
-- `/api/v1/auth/*`
-- `/api/v1/crm/*`
-- `/api/v1/billing/*`
-- `/api/v1/marketplace/*`
-- `/api/v1/portfolio/*`
-- `/api/v1/monty-ai/*`
-- `/api/v1/notaries-rnic/*`
-- `/api/v1/news/*`
-- `/api/v1/price-index/*`
-- `/api/v1/mobile-releases/*`
-- `/api/v1/interconnect/*`
-- `/api/v1/legal-agents/*`
-
-Statut : code présent, tests unitaires/API partiels, isolation multi-agences à confirmer.
+Routes `/api/v1/{auth,crm,billing,marketplace,portfolio,monty-ai,notaries-rnic,news,price-index,mobile-releases,interconnect,legal-agents}/*` présentes. Tests partiels. Isolation multi-agences à confirmer. CI backend non re-validée récemment (CI rouge).
 
 ## 4. Modèles de données & Migrations
 
-- PostgreSQL : migrations SQL jusqu'à 0039 sur main (0001 initial multi-tenant RLS → 0039 neutral public lead assignment, signed context, role hardening, etc.).
-- Firestore : règles complexes (agencies, members, properties, clients, seller_dossiers, etc.) + tests (firestore.test.js).
-- Room Android : entities locales (Acquereur, etc.).
-- Statut : migrations présentes, fail-fast renforcé. Non toutes validées sur base vierge + production-like. Issue #74 cible certification. Tests d'inventaire RLS exhaustifs en cours (PR #119/#120).
+Migrations jusqu'à 0039 (neutral public lead assignment). Firestore rules + tests. Room Android. Issue #74 (certification) ouverte.
 
 ## 5. Interfaces & Workflows
 
-- Android Compose UI (advisor, buyer, seller, auth, map, etc.).
-- Next.js frontend (pro + public : annonces, coproprietes, mon-compte, etc.).
-- Workflows GitHub : `monty-ci.yml` (backend tests, frontend typecheck/lint/build, Android unit, Firestore rules), `android-instrumented.yml`, `web-crm-validation.yml`.
-- Statut CI main : à confirmer sur derniers runs. Android instrumented souvent rouge. Vercel quota limité.
+Workflows : `monty-ci.yml`, `android-instrumented.yml`, `web-crm-validation.yml`.  
+**CI main : rouge** depuis 2026-12-15 au moins. Blocage principal : verification Firebase config (exit 4).
 
 ## 6. Dépendances
 
-- Backend : FastAPI 0.168.0, SQLAlchemy 2.0.36, Alembic 1.14.0, Redis 5.2.1, Stripe 11.4.1, OpenAI 1.59.6, sentry-sdk[fastapi]==2.78.0, etc. (requirements.txt).
-- Frontend : Next 15.5+, React 19, Tailwind, ESLint.
-- Android : Compose, Room, Firebase.
-- À auditer : vulnérabilités (pip-audit, npm audit, Dependabot). Aucune vulnérabilité inventée.
+Backend upgradé (FastAPI 0.168.0, sentry-sdk 2.78.0). Audits vulnérabilités à re-exécuter.
 
 ## 7. Branches et PRs
 
-- ~55 PRs ouvertes, majoritairement draft.
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main notés. Branch: migration/flutter-multiplatform-2026-11.
-- Actives notables récentes : #119 (inventaire exhaustif RLS/grants), #120 (détection réelle de policy RLS permissive), cycles docs all-hands (#110-à #118), etc.
-- Branches docs/master-progress-* multiples pour audits continus.
-- Aucune fusion ni suppression effectuée.
+58 PRs ouvertes (drafts). PR #4 Flutter : OPEN, DRAFT, CONFLICTING, non fusionnée.  
 
 ## 8. Tests et résultats
 
-- Backend : unittest + pytest sur CI (verts sur main et branches récentes, ex. 566 tests mentionnés sur branches sécurité).
-- Frontend : typecheck + lint + build verts.
-- Firestore rules : tests emulator verts.
-- Android unit : verts. Instrumented : à surveiller.
-- Playwright E2E : verts sur branches CRM.
-- Manquants / partiels : tests de charge, sécurité multi-agences complets (en cours via #119/#120), restauration backups, Flutter, non-régression exhaustive, Android release, ARQ restart réel complet.
+CI rouge sur Android unit + instrumented (exit 4). Backend/frontend verts historiquement. Manquants : charge, restauration, E2E multi-agences complets, Flutter.
 
 ## 9. Risques de sécurité prioritaires
 
-1. Isolation multi-agences (RLS PostgreSQL + Firebase rules + tenant context) — renforcement en cours (PRs #119/#120).
-2. Stripe webhooks (signature, idempotence, isolation).
-3. Secrets / configuration production / Supabase RLS provisioning.
-4. Échecs CI Android instrumented récurrents et sur branches d'intégration.
-5. Absence de preuves complètes de non-régression et restauration.
-6. Dépendances vulnérables potentielles.
-7. Protection données IA / mémoire / coûts.
-8. Grants excessifs potentiels dans workflows CI (issue #74).
-9. Conflits sur PR #4 Flutter (à résoudre sans fusion).
+1. Mismatch secrets Firebase bloquant CI (intervention humaine requise).
+2. Isolation multi-agences.
+3. Stripe webhooks.
+4. Absence preuves non-régression / restauration.
+5. Conflits PR #4.
 
-## 10. Prochaines priorités (ordre strict)
+## 10. Prochaines priorités
 
-1. Préserver l'existant (Kotlin, Firebase, Room, PR #4 intacte).
-2. Sécuriser isolation multi-agences et Stripe.
-3. Stabiliser CI (surtout Android instrumented et branches d'intégration).
-4. Corriger bugs ouverts avec tests reproductibles (priorité issue #74 pour certification).
-5. Compléter stratégie de tests (unitaires, intégration, API, sécurité, E2E, Android, Flutter, restauration).
-6. Améliorer CRM (Kanban, relances, historique) et immobilier (estimation, DVF, DPE, documents).
-7. Recherche open-source uniquement si bénéfice réel + licence OK + maintenance active.
-8. Maintenir ce registre à chaque cycle.
-9. Résoudre conflits PR #4 sans fusion.
+1. Préserver existant + PR #4 intacte.
+2. **Débloquer CI** : human intervention to align `FIREBASE_EXPECTED_PROJECT_ID` / SHA1 secrets with injected google-services.json, or make verification non-blocking in a controlled way with documentation.
+3. Sécuriser + stabiliser.
+4. Compléter tests.
+5. Améliorer produit.
 
 ## 11. Historique des notes
 
-- **2026-12-19 09:15 (ce cycle)** : Audit complet actualisé. SHA main `03c5933`. Migrations main à 0039. ~55 PRs open (drafts). PRs #119/#120 renforcent inventaire et détection RLS. sentry-sdk à 2.78.0. PR #4 vérifiée intacte (CONFLICTING). Issue #74 ouverte. Comparaison à cycle 2026-12-11 : progression sur main (migrations, dépendances), branches sécurité actives. Document mis à jour. Aucune modification métier destructive.
-- **2026-12-11 14:15** : Audit complet actualisé. SHA main `44a1286`. CI verte confirmée. 42 PRs open (drafts). PR #82 et #81 intègrent durcissement leads publics, tests Playwright et backend élevés. Migrations main à 0029 (branches à 0039). PR #4 vérifiée intacte (CONFLICTING). Issue #74 ouverte. Comparaison à cycle 2026-12-10 / 2026-12-06 : progression sur branches, main stable. Document mis à jour. Aucune modification métier destructive.
-- **2026-12-06 17:07** : Audit complet actualisé. Confirmation structure, règles Firestore, migrations (jusqu'à 0029 sur main, 45 versions). CI main verte. Issue #74 ouverte. Comparaison à audits précédents (notamment 15:10 CET). Document mis à jour. Aucune modification métier destructive. PR #4 vérifiée intacte (conflits notés). Open issues et PRs listées.
-- **2026-12-06 15:10** : Premier cycle Grok sur main — registre créé, inventaire initial, priorités sécurité/stabilisation.
-- **2026-12-04 20:05** : Cycles précédents ont mis à jour le registre (non encore fusionné sur main).
-- Comparaison : Progression continue sur branches et main (migrations intégrées). Flutter #4 préservée. Aucun progrès « 100 % » déclaré.
-
----
-
-*Document vivant. Chaque cycle compare à l'audit précédent. Preuves requises pour toute affirmation de fonctionnalité opérationnelle. Aucune fusion, déploiement production, suppression ou exposition de secrets.*
+- **2026-12-19 22:15 (ce cycle)** : Confirmation CI rouge (Monty CI + Android Instrumented exit 4 sur `verify_firebase_config.py`). Cause documentée : mismatch secrets Firebase. SHA `03c5933`. 58 PRs. PR #4 intacte. Priorité absolue : déblocage CI via secrets. Aucune modification destructive.
+- **2026-12-19 09:15** : Cycle précédent (migrations 0039, ~55 PRs).
+- **2026-12-11** : Cycle antérieur (SHA 44a1286, CI verte).
