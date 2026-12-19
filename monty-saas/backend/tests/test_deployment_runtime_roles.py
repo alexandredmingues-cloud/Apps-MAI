@@ -57,6 +57,23 @@ class RuntimeRoleConfigurationTests(unittest.TestCase):
         self.assertIn("length(:'service_password') >= 32", script)
         self.assertIn("\\quit 1", script)
 
+    def test_init_script_keeps_the_hardening_of_migrations_0033_and_0036(self) -> None:
+        script = INIT_SCRIPT.read_text(encoding="utf-8")
+        # Rejouer ce script après `alembic upgrade head` ne doit pas rouvrir les écritures
+        # que les migrations ont fermées.
+        self.assertIn("REVOKE INSERT, UPDATE, DELETE ON TABLE public.users FROM monty_app", script)
+        self.assertIn("REVOKE DELETE ON TABLE public.%I FROM monty_app", script)
+        self.assertIn("to_regclass", script)
+        for table in (
+            "agent_governance_state",
+            "country_jurisdiction_packs",
+            "dvf_mutations_cache",
+            "mobile_app_releases",
+            "monty_ai_engine_configs",
+            "whatsapp_consent_events",
+        ):
+            self.assertIn(f"'{table}'", script, table)
+
     def test_preflight_rejects_privileged_or_unconfigured_service_roles(self) -> None:
         preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("rolname = 'monty_service' AND rolcanlogin AND NOT rolsuper AND rolbypassrls AND rolpassword IS NOT NULL", preflight)

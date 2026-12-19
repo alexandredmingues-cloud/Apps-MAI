@@ -81,6 +81,33 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON TABLES TO monty_service, monty_auth;
 
+-- Ce script est documenté comme rejouable après `alembic upgrade head` (« y compris sur
+-- les tables créées après coup »). Les GRANT ci-dessus rouvriraient alors ce que les
+-- migrations 0033 (`users` en lecture seule) et 0036 (pas de DELETE sur les tables
+-- globales) ont fermé : on réapplique ces deux restrictions. Les tables peuvent ne pas
+-- exister encore (script lancé à l'init d'un cluster vide), d'où le test to_regclass.
+DO $$
+DECLARE
+  v_global_table text;
+BEGIN
+  IF to_regclass('public.users') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE ON TABLE public.users FROM monty_app;
+  END IF;
+
+  FOREACH v_global_table IN ARRAY ARRAY[
+    'agent_governance_state',
+    'country_jurisdiction_packs',
+    'dvf_mutations_cache',
+    'mobile_app_releases',
+    'monty_ai_engine_configs',
+    'whatsapp_consent_events'
+  ] LOOP
+    IF to_regclass('public.' || v_global_table) IS NOT NULL THEN
+      EXECUTE format('REVOKE DELETE ON TABLE public.%I FROM monty_app', v_global_table);
+    END IF;
+  END LOOP;
+END $$;
+
 -- Les RPC d'authentification et le schéma privé du contexte RLS (monty_private,
 -- migration 0023) appartiennent à monty_auth (BYPASSRLS) : le rôle de migration doit
 -- pouvoir changer leur propriétaire (superuser, ou GRANT monty_auth TO
