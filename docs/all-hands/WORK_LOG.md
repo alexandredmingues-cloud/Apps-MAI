@@ -780,3 +780,73 @@ Agent **08 (cybersécurité)** : revue indépendante de la PR #114, conversation
 - Aucune fusion, aucun déploiement, aucun push sur `main`, PR #4 Flutter non touchée.
 - Pas de correctif frontend : la purge de session au montage (`getMe()` → `persistSession(null)`) limite la fenêtre ; le risque résiduel est consigné en **B-009** et proposé à l'agent 07.
 - Documentation poussée **sur la branche de la PR #86** (pas de 8e PR documentaire), conformément à D-2026-12-17-02.
+
+## Cycle 00-41 — 2026-12-19T01:08–01:14Z — triage de l'échec CI reçu (`mon-agent-ci`) : B-003 confirmé, aucun correctif de code
+
+Numérotation : dernier numéro publié = **00-40** (issue #87, 2026-12-18T00:25:43Z). Ce cycle prend **00-41**.
+
+### 1. Événement reçu
+
+| Champ | Valeur |
+|---|---|
+| Workflow | `Android Instrumented Tests — Emulator` (`.github/workflows/android-instrumented.yml`), run `50423122374` |
+| Conclusion | `failure` (2026-12-19T01:08:17Z → 01:08:46Z) |
+| Branche / commit | `test/rls-isolation-inventory-2026-12-19` / `898c79a3494eb47650ff24733ebe20a0c0f36d05` |
+| PR | #119 (brouillon, base `main` `03c59332`) — « test(security): inventaire exhaustif RLS/grants et script de rôles aligné sur 0033/0036 » |
+| Job en échec | `155578032717`, étape **« Inject google-services.json from secret (never committed) »** |
+
+### 2. Cause racine — B-003, inchangée
+
+Log de l'étape (2026-12-19T01:08:42.8751618Z) :
+
+```
+[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.
+##[error]Process completed with exit code 4.
+```
+
+Le second workflow Android du même commit échoue à l'identique : run `50423122413` (Monty CI — Tri-Platform), job `155578033176`, étape « Inject real google-services.json when available », `[FAIL] … ` puis exit 4 à 01:08:52.2364637Z.
+
+Le `base64 -d` réussit : le fichier injecté est un vrai `google-services.json` du projet `gen-lang-client-0330245181`. C'est `scripts/verify_firebase_config.py` qui refuse, parce que le secret `FIREBASE_EXPECTED_PROJECT_ID` contient une autre valeur. **Garde-fou correct, configuration erronée** — diagnostic de B-003 inchangé depuis le 2026-12-13.
+
+### 3. Préexistence sur `main` — vérifiée
+
+- Le workflow n'a **aucun succès depuis le 2026-12-01T07:29:37Z** (#22, étape `skipped` faute de secret) : les **25/25** derniers runs listés par l'API (2026-12-12T23:55Z → 2026-12-19T01:08Z) sont en `failure`.
+- Sur `main` `03c59332` : run `49939970449` (2026-12-17T00:18Z), même étape, `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'` à 00:18:36Z, exit 4.
+- Conclusion : l'échec **ne dépend ni de la branche ni de la PR #119**.
+
+### 4. Reproduction locale
+
+`scripts/verify_firebase_config.py` exécuté sur un `google-services.json` synthétique (`project_id=gen-lang-client-0330245181`, package `com.aistudio.montyimmo.kxmpzq`, OAuth Web + Android, clé `AIza…`) :
+
+| `FIREBASE_EXPECTED_PROJECT_ID` | Sortie | Code |
+|---|---|---|
+| `gen-lang-client-0330245181` | `[OK] google-services.json valide` | **0** |
+| `monty-production` | `[FAIL] project_id='gen-lang-client-0330245181' != attendu 'monty-production'.` | **4** |
+
+Le script et le workflow ne sont donc pas en cause ; seule la valeur du secret l'est.
+
+### 5. Ce que la PR #119 n'a pas cassé
+
+Tous les autres checks du commit `898c79a3` sont verts, dont les deux jobs backend PostgreSQL :
+
+| Check | Résultat | Job |
+|---|---|---|
+| `Backend tests with PostgreSQL 16` | **success** (3 min 59 s) | `155577972914` |
+| `Backend FastAPI & PostgreSQL Tests` | **success** (3 min 20 s) | `155578033145` |
+| `Frontend Next.js Typecheck & Build` / `Frontend lint, typecheck and production build` | success | `155578033138` / `155577972490` |
+| `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` | success | `155578033065`, `155578032858` |
+| `Supabase Preview` | skipped | — |
+| `Playwright E2E (CRM acquéreur/vendeur)` | `pending` au 01:13Z | `155579584155` |
+
+Les 9 nouveaux tests PostgreSQL de la PR #119 s'exécutent donc sur une vraie base 16 et passent. Le seul rouge du commit est B-003.
+
+### 6. Décision de ce cycle
+
+- **Aucun correctif de code ni de workflow** : la cause est une valeur de secret ; la correction relève du propriétaire du projet Firebase (B-003, options 1 ou 2). Désactiver le contrôle pour verdir la CI affaiblirait le garde-fou — refusé.
+- Aucune fusion, aucun push sur `main`, PR #4 Flutter non touchée, aucune PR de correction créée (rien n'est cassé dans le code).
+- Documentation mise à jour **sur la branche de la PR #86**, conformément à D-2026-12-17-02.
+
+### 7. Limites
+
+- `GET /repos/.../actions/secrets` reste **HTTP 403** pour l'agent : la valeur de `FIREBASE_EXPECTED_PROJECT_ID` ne peut pas être lue, seulement constatée différente.
+- Android est hors périmètre produit ; cet échec ne bloque aucune fonctionnalité web, mais il masque une couverture instrumentée jamais exécutée.
