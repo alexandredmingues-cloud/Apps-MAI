@@ -933,15 +933,18 @@ class RlsReadIsolationTests(RlsHarness):
 
     def test_no_policy_uses_a_spoofable_guc(self) -> None:
         rows = self._fetchall(
-            "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
+            "SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '') "
             "FROM pg_policies WHERE tablename = ANY(%(t)s)",
             {"t": list(RLS_TABLES)},
         )
-        for table, policy, expression in rows:
-            self.assertNotIn("monty_is_super_admin", expression, f"{table}/{policy}")
-            self.assertNotIn("monty_current_role()", expression, f"{table}/{policy}")
-            self.assertNotIn("app.current_", expression, f"{table}/{policy}")
-            self.assertNotIn("USING (true)", expression, f"{table}/{policy}")
+        for table, policy, qual, with_check in rows:
+            for expression in (qual, with_check):
+                self.assertNotIn("monty_is_super_admin", expression, f"{table}/{policy}")
+                self.assertNotIn("monty_current_role()", expression, f"{table}/{policy}")
+                self.assertNotIn("app.current_", expression, f"{table}/{policy}")
+                # `pg_policies` restitue `USING (true)` sous la forme `true` : seule
+                # une comparaison exacte détecte une policy qui autorise tout.
+                self.assertNotEqual(expression.strip(), "true", f"{table}/{policy} autorise tout")
 
     def test_tenant_a_does_not_see_tenant_b_rows(self) -> None:
         for table in ("agency_memberships", "agency_invites", "seller_pack_orders", "stripe_webhook_events"):
@@ -2912,13 +2915,16 @@ class RlsExhaustiveInventoryTests(PostgresIntegrationBase):
 
     def test_no_policy_anywhere_reads_a_spoofable_guc(self) -> None:
         rows = self._fetchall(
-            "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
+            "SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '') "
             "FROM pg_policies WHERE schemaname = 'public'"
         )
         self.assertTrue(rows, "aucune policy trouvée : le schéma n'est pas migré")
-        for table, policy, expression in rows:
-            self.assertNotIn("app.current_", expression, f"{table}/{policy} lit un GUC falsifiable")
-            self.assertNotIn("USING (true)", expression, f"{table}/{policy} est permissive")
+        for table, policy, qual, with_check in rows:
+            for expression in (qual, with_check):
+                self.assertNotIn("app.current_", expression, f"{table}/{policy} lit un GUC falsifiable")
+                # `pg_policies` restitue `USING (true)` sous la forme `true` : seule
+                # une comparaison exacte détecte une policy qui autorise tout.
+                self.assertNotEqual(expression.strip(), "true", f"{table}/{policy} autorise tout")
 
     def test_runtime_role_cannot_bypass_rls_nor_inherit_service_roles(self) -> None:
         rows = self._fetchall(
