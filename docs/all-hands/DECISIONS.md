@@ -242,3 +242,19 @@ Limites assumées : la sonde est un jeu de valeurs, pas un solveur ; une policy 
 Preuves : PostgreSQL 17.12 local (8 tests OK, module 162 tests OK, suite `Ran 574 tests`, OK skipped=19), mutation locale non commitée dans `0036` produisant 6 constats puis révertée ; CI `Backend tests with PostgreSQL 16` **success** sur `34229a9` (job `156003636341`, 8 tests `ok`, `Ran 574 tests`, `OK`).
 
 Décision de fusion : **non fusionné**. PR brouillon, `main` non protégée (B-002), une fusion vers `main` déclenche les déploiements Render de production (D-2026-12-12-02), et la revue indépendante 08 n'a pas encore rendu son verdict.
+
+## Décision du cycle 00-50 — 2026-12-20
+
+### D-2026-12-20-01 — Une sonde RLS doit s'exécuter avec un rang réel ; le correctif d'une PR tierce reste sur une branche dédiée
+
+Décideur : MON-AGENT 00, sur événement `pull_request.opened` de la PR #123 (tête `34229a9`).
+
+Constat vérifié (PostgreSQL 16.4 local, base jetable) : `monty_current_role_rank()` vaut `LEAST(rang de l'adhésion, rang signé)`. `RlsPermissivePolicyDetectorTests` ne sème ni agence, ni utilisateur, ni adhésion ; le rang du contexte « directeur agence A » vaut donc 0. Mesure : `USING (agency_id = monty_current_agency_id() OR monty_role_rank_for_policy() >= 30)` — qui ouvrirait toutes les agences à tout DIRECTORS en production — rend `[False, True, None]` et n'est **pas signalée** ; avec `_seed_two_agencies()`, elle rend `[True, True, True]` et est **signalée**.
+
+Décisions :
+1. **Toute sonde d'évaluation RLS doit s'exécuter avec un contexte d'autorisation réaliste** (adhésion semée), pas seulement avec un jeton signé. Un jeton sans adhésion teste un rang 0, qui n'est celui d'aucun utilisateur en production.
+2. **Le correctif est livré sur une branche dédiée** (PR #124, empilée sur #123) et non par un push sur la branche d'un autre agent ; la revue est publiée en commentaire sur #123. Aucune branche tierce modifiée.
+3. **Le schéma actuel est déclaré sans fuite conditionnée au rang** : l'inventaire complet re-exécuté avec adhésions semées reste vert (68 expressions évaluées). C'est une mesure, pas une garantie générale : la sonde reste un jeu de valeurs (A-15).
+4. **Correction documentaire** : le cycle 00-49 annonçait « 51 expressions évaluées » ; la mesure exacte est **68** (47 `qual` + 21 `with_check`) pour 51 policies. La marge du seuil `> 45` est de 23 expressions.
+
+Périmètre : `tests/test_postgres_migrations_integration.py` (+15/−0) sur branche dédiée, documentation sur la branche de la PR #86. Aucun code applicatif, aucune migration, aucune policy de production, aucun secret, aucune fusion.

@@ -1122,13 +1122,13 @@ Le détecteur n'est donc **pas un test vide** : il échoue sur une policy permis
 |---|---|
 | Tables portant `agency_id` | **37** → **50 policies** |
 | Table racine `agencies` | **1 policy** |
-| Expressions réellement évaluées | **51** |
+| Expressions réellement évaluées | **68** (47 `qual` + 21 `with_check`) — mesuré au cycle 00-50 ; le chiffre « 51 » de la première rédaction de ce cycle confondait policies et expressions |
 | Policies `public` au total | **62** |
 | **Policies hors sonde** | **11**, sur 6 tables : `rnic_access_passes` (4), `news_sources` (2), `news_articles` (2), `user_news_preferences` (1), `user_news_bookmarks` (1), `users` (1) |
 
 Le rapport 00-48 et la docstring de la classe ne citaient que `news_sources`/`news_articles` comme hors périmètre. En réalité **`users` et `rnic_access_passes` en sortent aussi** : leurs policies restent couvertes par la comparaison littérale à `true` de #119/#120 (`test_no_policy_anywhere_reads_a_spoofable_guc` itère sur les 62 policies), mais **pas** par l'évaluation. Une tautologie non littérale sur ces deux tables passerait donc encore. Aucune policy du schéma ne référence une table par nom qualifié (`public.<table>`), donc l'alias `VALUES` porte bien toutes les références de colonnes.
 
-Seuil `assertGreater(evaluated, 45)` : 51 expressions existent, donc **5 policies pourraient disparaître du périmètre sans que le test échoue**. Constat de forme, non bloquant.
+Seuil `assertGreater(evaluated, 45)` : **68 expressions** existent (mesuré au cycle 00-50), donc 23 expressions de marge. Le chiffre « 51 expressions » de la première rédaction confondait policies et expressions. Constat de forme, non bloquant.
 
 ### 5. Corrections apportées à la documentation
 
@@ -1142,3 +1142,66 @@ Seuil `assertGreater(evaluated, 45)` : 51 expressions existent, donc **5 policie
 - Documentation mise à jour **sur la branche de la PR #86** (D-2026-12-17-02), sans nouvelle PR documentaire — le nombre de PR ouvertes est déjà de 60.
 - Constat P3 : l'empilement à trois niveaux (#119 → #120 → #123) fait dépendre une preuve de sécurité de deux PR non fusionnées et sans revue. Une revue 08/09 unique pourrait couvrir les trois d'un coup ; décision humaine.
 
+
+## Cycle 00-50 — 2026-12-20T00:19–00:45Z — angle mort du rang dans la sonde RLS (PR #123, correctif PR #124)
+
+**Événement** : `pull_request.opened` sur **#123** (`test/rls-tautology-detector-2026-12-20`, tête `34229a9`, base branche de #120, brouillon). Le cycle 00-49 avait vérifié ce même commit sur un `push` : ce cycle reprend la vérification pour l'événement PR et **trouve un défaut que 00-49 n'avait pas mesuré**.
+
+### 1. Confirmé à nouveau (indépendamment, PostgreSQL 16.4 local)
+
+| Vérification | Résultat |
+|---|---|
+| Classe seule | `Ran 8 tests in 9.0s`, OK |
+| CI du SHA | run `50558581624` job `156003636341` **success** : 8 × `ok`, `Ran 574 tests in 139.665s` |
+| Mutation `0036` (révertée) : `USING (true)`, `USING (1=1)`, `WITH CHECK (1=1)` | **6 détections**, 2 contextes |
+| Contexte signé réel | `SET ROLE monty_app` + `app.rls_context_token` → `monty_current_agency_id()` = `aaaaaaaa-…`, `monty_current_role()` = `DIRECTOR` ; sans jeton `NULL` / `ANONYMOUS` |
+| Fail-closed | expression `1/0` → `DivisionByZero` propagée |
+| Périmètre | 51 policies, 37 tables `agency_id`, **68 expressions** (47 `qual` + 21 `with_check`) |
+
+### 2. Défaut trouvé — P2, test seulement
+
+`monty_current_role_rank()` (`0024_role_rank_cap.sql`) vaut `LEAST(rang de l'adhésion, rang signé)`. La classe **ne sème ni agence, ni utilisateur, ni adhésion** : dans le contexte « directeur agence A », le rang vaut **0**.
+
+Conséquence mesurée : une policy permissive conditionnée au rang est refusée pour toutes les lignes sondées et passe pour restrictive.
+
+```sql
+CREATE POLICY fuite ON public.agency_invites
+  FOR SELECT USING (agency_id = monty_current_agency_id()
+                    OR monty_role_rank_for_policy() >= 30);
+```
+
+Cette policy ouvrirait, en production, les lignes de **toutes** les agences à tout DIRECTORS — exactement la classe de fuite que la sonde prétend couvrir.
+
+| État du harnais | directeur agence A | anonyme | Signalée |
+|---|---|---|---|
+| `34229a9` (sans adhésion) | `[False, True, None]` | `[None, None, None]` | **non** |
+| avec `_seed_two_agencies()` | `[True, True, True]` | `[None, None, None]` | **oui** |
+
+Corollaire : `test_tenant_restrictive_policy_is_not_flagged` passe en partie parce que le rang est 0, non parce que le filtre d'agence refuse la ligne étrangère. Il reste valide comme non-faux-positif, mais sa garantie est plus faible que la docstring ne le suggère.
+
+### 3. Correctif livré — PR #124 (brouillon, empilée sur #123)
+
+`monty-saas/backend/tests/test_postgres_migrations_integration.py`, **+15/−0** : `setUp` appelle `_seed_two_agencies()` et un test de régression (`test_rank_gated_cross_agency_policy_is_detected`) verrouille la sensibilité.
+
+| Preuve | Résultat |
+|---|---|
+| Classe avec semis | **9 tests OK** (10,0 s) |
+| Classe avec semis retiré (mutation locale) | **1 échec** — `policy permissive non détectée par la sonde {'directeur agence A': [False, True, None], …}` |
+| Suite complète locale | **Ran 575 tests, OK (skipped=19)** (183 s) = 574 + 1 |
+| CI #124 | run `50559547826` job `156006742639` **success** : `Ran 575 tests in 137.388s` |
+| Inventaire complet avec semis | **vert** : aucune fuite conditionnée au rang dans le schéma actuel |
+
+### 4. Décision du cycle
+
+- **Aucune fusion.** #123 : brouillon, **0 revue**, base empilée sur #120 → #119. #124 : brouillon, 0 revue, 4 dépendances. `main` non protégée (`protected: false`, B-002).
+- **Aucune modification de la branche d'un autre agent.** La revue est publiée en commentaire sur #123 ; le correctif vit sur sa propre branche (#124).
+- PR #4, #119, #120, #121, #122 non touchées. Aucun déploiement, aucune migration, aucun secret, aucune donnée.
+- Documentation mise à jour sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+- Corrections apportées à la section 4 du cycle 00-49 : « 51 expressions » → **68 expressions** (47 `qual` + 21 `with_check`) ; marge du seuil `> 45` = 23 expressions, et non « 5 policies ».
+- Nouvelle tâche **A-16 (P2)** : semer les adhésions dans la sonde (PR #124).
+
+### 5. Limites
+
+- PostgreSQL 17 non reproduit ce cycle (seul 16.4 monté) ; comportement de `pg_policies` identique, CI 16 à l'appui.
+- Les 11 policies de 6 tables hors sonde (A-15) restent hors périmètre ; trois sont indexées par `user_id`, la sonde devrait y injecter `USER_A`.
+- La sonde reste un jeu de valeurs : une policy qui ne refuse que des valeurs hors sonde n'est pas signalée.
