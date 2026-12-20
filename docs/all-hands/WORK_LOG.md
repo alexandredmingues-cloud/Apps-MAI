@@ -1205,3 +1205,79 @@ Corollaire : `test_tenant_restrictive_policy_is_not_flagged` passe en partie par
 - PostgreSQL 17 non reproduit ce cycle (seul 16.4 monté) ; comportement de `pg_policies` identique, CI 16 à l'appui.
 - Les 11 policies de 6 tables hors sonde (A-15) restent hors périmètre ; trois sont indexées par `user_id`, la sonde devrait y injecter `USER_A`.
 - La sonde reste un jeu de valeurs : une policy qui ne refuse que des valeurs hors sonde n'est pas signalée.
+
+
+## Cycle 00-51 — 2026-12-20T00:30–00:50Z — vérification indépendante du push `23b0fc6` (PR #124, semis d'adhésions dans la sonde RLS)
+
+**Événement** : `push` sur `fix/rls-detector-seed-membership-2026-12-20`, tête **`23b0fc6`** (2026-12-20T00:29:28Z, auteur `openhands-agent`), parent `34229a9` (tête de #123). Un seul fichier : `monty-saas/backend/tests/test_postgres_migrations_integration.py`, **+15/−0**. PR **#124**, brouillon, base = branche de #123 (`test/rls-tautology-detector-2026-12-20`), **0 revue**, 1 commentaire (bot Vercel). Ce cycle **vérifie** le correctif ; il ne le rédige pas (cycle 00-50).
+
+### 1. Vérification indépendante (PostgreSQL **17.12** local, base `monty_test` jetable, worktree détaché sur `23b0fc6`)
+
+| Commande | Résultat |
+|---|---|
+| `python -m unittest tests.test_postgres_migrations_integration.RlsPermissivePolicyDetectorTests -v` | **9 tests OK** (9,7 s) |
+| même classe, `self._seed_two_agencies()` retiré de `setUp` (mutation locale, révertée) | **1 échec** : `policy permissive non détectée par la sonde {'directeur agence A': [False, True, None], 'anonyme': [None, None, None]}` |
+| `python -m unittest discover -s tests` | **`Ran 575 tests in 162.082s`, OK (skipped=19)** |
+| `python -m compileall -q app tests` | OK |
+
+Le test de régression **n'est donc pas vide** : il échoue dès que le semis disparaît, avec exactement les valeurs annoncées par la PR (`[False, True, None]`). Le correctif est bien la cause du passage.
+
+### 2. Mesures de schéma (indépendantes, SQL direct)
+
+| Mesure | Valeur |
+|---|---|
+| Policies `public` | **62** |
+| Tables portant `agency_id` | **37** |
+| Policies sur ces tables + `agencies` | **51** |
+| Expressions réellement évaluées | **68** (47 `qual` + 21 `with_check`) |
+| Tables avec RLS mais sans `agency_id` | **7** (6 globales + `agencies`) |
+
+Le chiffre **68 expressions** du cycle 00-50 est **confirmé** ; celui de 51 (cycle 00-49) était bien une confusion policies/expressions.
+
+### 3. Contexte signé mesuré directement (pas seulement déduit du test)
+
+| Contexte (`SET ROLE monty_app`) | `monty_current_agency_id()` | `monty_current_role()` | `monty_current_role_rank()` |
+|---|---|---|---|
+| jeton `USER_A` / `AGENCY_A` / `DIRECTOR`, adhésion DIRECTOR/ACTIVE semée | `aaaaaaaa-…` | `DIRECTOR` | **40** |
+| sans jeton | `NULL` | `ANONYMOUS` | **0** |
+
+Correction de forme : le message de commit et le corps de #124 parlent d'une policy qui n'accorde tout « qu'aux DIRECTORS » avec `>= 30` ; or `monty_role_rank` vaut **DIRECTOR 40, ADMIN 30** (`0021`). La clause `>= 30` couvre donc **ADMIN et DIRECTOR**. Le test reste valide — il verrouille la sensibilité au rang — mais la formulation est imprécise.
+
+### 4. Sondes complémentaires (aucun faux positif introduit par le semis)
+
+| Policy créée puis supprimée sur `agency_invites` | directeur agence A | anonyme | Verdict |
+|---|---|---|---|
+| `agency_id = monty_current_agency_id() AND monty_role_rank_for_policy() >= 30` (légitime, staff + tenant) | `[False, True, None]` | `[False, False, False]` | **non signalée** |
+| `monty_role_rank_for_policy() >= 30` (fuite inter-agences par rang) | `[True, True, True]` | `[False, False, False]` | **signalée** |
+| `monty_role_rank_for_policy() >= 40` | `[True, True, True]` | `[False, False, False]` | **signalée** |
+
+### 5. CI du SHA `23b0fc6` (run `50559547826`, déclenché par le `push`)
+
+| Job | Résultat |
+|---|---|
+| `Backend tests with PostgreSQL 16` (`156006742639`) | **success** à 00:32:55Z — les 9 tests de la sonde `ok` entre 00:31:34 et 00:31:40Z, puis `Ran 575 tests in 137.388s`, `OK` |
+| `Frontend lint, typecheck and production build` (`156006742877`) | **success** à 00:30:40Z |
+| `Playwright E2E (CRM acquéreur/vendeur)` (`156007803563`) | **success** à 00:35:23Z |
+| `Vercel Preview Comments` | **success** |
+| `Supabase Preview` | **skipped** |
+
+Aucun run Android sur ce SHA : `monty-ci.yml` ne cible que `main`/`develop` et les PR vers ces branches, `android-instrumented.yml` non déclenché ici. Le chiffre CI (**575 tests**) est identique à la mesure locale.
+
+### 6. Défauts constatés — tous P3, aucun bloquant
+
+1. **Formulation du rang** : « qu'aux DIRECTORS » pour `>= 30`, alors que 30 = ADMIN (section 3).
+2. **Docstring de classe incomplète** : le paragraphe « Périmètre » ne cite toujours que `news_sources`/`news_articles` comme hors sonde ; la mesure (cycles 00-49/00-50) donne **11 policies sur 6 tables**. Le commit ajoute un paragraphe sur l'adhésion mais laisse celui-ci périmé. **Non corrigé ici** : cela modifierait le diff de #124, qui n'a aucune revue.
+3. **Empilement à quatre niveaux** : #119 → #120 → #123 → #124. Une preuve de sécurité dépend désormais de **trois PR non fusionnées et sans revue** ; 61 PR ouvertes (59 brouillons), 353 branches.
+
+### 7. Décision du cycle
+
+- **Aucune modification de code** : le correctif est exact, non vide et sans faux positif mesuré. Rien à corriger dans le diff.
+- **Aucune fusion, aucun push sur `main`**, PR #4 intouchable ; #119/#120/#123/#124 non modifiées.
+- Documentation mise à jour sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+- Rapport publié en **issue #87**.
+
+### 8. Limites
+
+- PostgreSQL 17.12 local et PostgreSQL 16 en CI : deux versions, même résultat ; le comportement de `pg_policies` n'est pas testé sur d'autres versions.
+- Les 11 policies de 6 tables hors sonde (A-15) restent hors périmètre.
+- La sonde reste un jeu de valeurs : une policy qui ne refuse que des valeurs hors sonde n'est pas signalée.
