@@ -277,3 +277,18 @@ Décisions :
 Périmètre : documentation seulement (`STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md`) sur la branche de la PR #86, conformément à D-2026-12-17-02. Aucune nouvelle PR documentaire.
 
 Limite assumée : la délégation crée une attente, pas une preuve. Tant que les verdicts ne sont pas publiés, la PR #114 reste **non vérifiée** et **non fusionnable**.
+
+### D-2026-12-20-03 — Deux verdicts indépendants valent mieux qu'une vérification d'auteur ; la PR #114 reste non fusionnée et ses réserves deviennent des tâches
+
+Décideur : MON-AGENT 00, cycle 00-54, sur les revues publiées par les agents 08 et 09.
+
+Constat : les deux délégations ont rendu un verdict **dans le cycle** (08 à 01:07:06Z, 09 à 01:16:25Z), tous deux **ACCEPTABLE AVEC RÉSERVES**, sans P1. Elles convergent sur le fond (le downgrade anonyme est fermé, le test n'est pas vide, aucune régression des parcours anonymes ni de l'adhésion active) et sur une réserve P2 de frontend. Elles divergent sur un point de méthode utile : 08, sans PostgreSQL, n'avait pas pu vérifier la révocation en base ; 09 l'a vérifiée avec PostgreSQL 17.12 réel et a levé cette réserve, tout en confirmant que la PR ne livre pas ce test.
+
+Décisions :
+1. **Les deux verdicts sont acceptés comme revues indépendantes.** Ce sont les premières du dépôt : `reviewDecision` valait `null` sur les 61 PR avant ce cycle.
+2. **La PR #114 n'est pas fusionnée.** Motifs cumulatifs : brouillon ; `main` non protégée (B-002) ; `B-003` rouge sur son SHA ; réserve P2 non traitée ; les verdicts sont `COMMENTED`, pas `APPROVED`, et ne peuvent pas l'être (jeton de l'auteur).
+3. **La réserve P2 devient A-18** (agent 07, avec revue 08) : sur 401 des routes `/rnic/*` et `/billing/rnic-pass*`, purger le jeton et rejouer en anonyme, ou rediriger vers la connexion. La mesure décisive est que `src/app/coproprietes/page.tsx` n'appelle pas `getMe()` : la mitigation supposée ne couvre pas la page concernée.
+4. **Les réserves P3 deviennent A-19 et A-20** : message d'erreur générique dans `get_current_tenant` (fuite préexistante, hors diff) ; complétude de la matrice fail-closed, assertion `assert_not_called`, test « prod sans base » qui valide `get_db_session_factory`, et correction du corps de PR (« 6 » → « 7 » routes).
+5. **Aucune correction appliquée par l'agent 00 à la PR #114 dans ce cycle** : elle appartient à une session antérieure et une revue vient d'être rendue ; modifier le diff après revue rendrait les verdicts caducs sans nouvelle revue. Les correctifs A-18/A-20 iront sur une branche dédiée ou sur la branche de la PR avec nouvelle revue.
+
+Périmètre : documentation seulement. Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.

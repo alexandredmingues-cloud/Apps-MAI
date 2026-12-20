@@ -1334,3 +1334,26 @@ Statuts à la clôture du cycle : délégations **créées et en cours d'exécut
 - Le décompte des PR « prêtes » (21 avec CI verte) ne vaut pas autorisation de fusion : 19 sont des brouillons documentaires empilés.
 
 **Correction d'identifiants (même cycle, 2026-12-20T01:05Z)** : l'API `POST /api/v1/app-conversations` renvoie un identifiant de **tâche**, pas l'identifiant de **conversation**. Les deux conversations réellement créées, retrouvées par `GET /api/v1/app-conversations/search`, sont `c6f78b7acd7e45df833b1531d800a52b` (2026-12-20T01:04:08Z) et `73506b052c55465799070137b6083140` (2026-12-20T01:04:10Z), toutes deux sur la branche `fix/auth-optional-tenant-no-anonymous-downgrade-2026-12-18`. L'attribution 08/09 suit l'ordre des deux appels POST (08 d'abord, 09 ensuite) : elle est **déduite**, pas mesurée — aucune API accessible ici ne restitue le message initial d'une conversation. Les identifiants de tâche renvoyés par les POST (`8e91aff0…`, `1e057bdf…`) sont conservés dans l'historique de la session mais ne sont pas des identifiants de conversation.
+
+### 6. Verdicts indépendants rendus dans le cycle (PR #114)
+
+Les deux délégations ont rendu leur verdict **dans le même cycle**, par des revues **formelles** sur la PR #114 (`POST /pulls/114/reviews`, `event=COMMENT`).
+
+| Rôle | Revue publiée | Verdict | Environnement de mesure |
+|---|---|---|---|
+| 08 Cybersécurité | 2026-12-20T01:07:06Z (7 735 caractères) | **ACCEPTABLE AVEC RÉSERVES** — aucune P1 | Python 3.13.15, fastapi 0.168.0, `TestClient` réel ; **PostgreSQL absent** |
+| 09 QA | 2026-12-20T01:16:25Z | **ACCEPTABLE AVEC RÉSERVES** — aucune P1 | Python 3.13.15, **PostgreSQL 17.12 réel**, base `monty_test`, rôles `monty_app`/`monty_service`/`monty_auth` |
+
+**Ce que les deux revues établissent, avec preuve :**
+- Le downgrade anonyme est réellement fermé : 08 mesure par **appels HTTP réels** que `Basic …`, `Bearer not-a-jwt`, jeton expiré, session révoquée et exception de revalidation ne retombent plus en anonyme (401 ou 503), et que l'absence d'en-tête reste 200 PUBLIC.
+- Le test de non-régression **n'est pas vide** : 08 le vérifie sur un worktree de la base `03c5933` (**21 échecs / 12 succès** sur les deux fichiers), 09 le reproduit par copie du module (**21 échecs sur 23 tests**, dont **14** sur le seul nouveau fichier — le chiffre annoncé par la PR).
+- Pas de régression fonctionnelle : 09 mesure **14/14 réponses 200** identiques à la base (anonyme et DIRECTOR actif) sur les 7 routes, à l'exception de l'`order_id` aléatoire du Pack Vendeur ; puis, **avec PostgreSQL réel et sans mock de la couche DB**, adhésion `SUSPENDED` → 401 et compte `is_active=false` → 401. Le P3-3 de 08 (« révocation non vérifiée en base réelle ») est donc **levé par la mesure**, tout en restant vrai pour les tests livrés dans la PR.
+- Aucune fuite de jeton ni de détail d'exception dans les corps 401/503.
+
+**Réserve P2 commune (nouvelle, actionnable)** — régression d'usage frontend, pas une faille : sur 401, `requestJson` (`api-client.ts:138-149`) lève `Error("API 401: …")` sans intercepteur ; `handleSearchRnic` (`NotariesAndRnicPanel.tsx:354-377`) affiche `err.message`, et `src/app/coproprietes/page.tsx:44` **n'appelle pas** `getMe()` — la mitigation supposée (« la page revérifie la session au montage ») ne couvre donc pas la page concernée. Un jeton expiré en `sessionStorage` casse la recherche RNIC publique. Consigné en **A-18** (agent 07).
+
+**Réserves P3 consignées** : en-tête `Authorization` blanc (`""`, `"   "`, `"\t"`) traité en anonyme au lieu de 401 ; test `test_production_without_database_is_503_even_with_valid_token` qui valide en réalité `get_db_session_factory` (branche `sf is None` **morte** : la supprimer ne fait échouer aucun test) ; matrice fail-closed partielle (2 routes POST hors matrice, 6 cas sur 8 testés uniquement sur `/rnic/access-status`, `assert_not_called` absent sur le chemin « jeton invalide ») → **A-20** ; corps de PR disant « 6 routes » pour **7** ; fuite préexistante de détail d'exception dans `get_current_tenant` → **A-19**.
+
+**Décision : la PR #114 reste non fusionnée.** Motifs : brouillon ; `main` non protégée (B-002) ; **B-003 rouge sur son SHA** (secret Firebase, sans lien avec le diff) ; réserve P2 A-18 non traitée ; et les deux verdicts sont `COMMENTED` — ils ne valent pas approbation formelle, le jeton appartenant à l'auteur de la PR.
+
+**Note de méthode** : ces deux revues sont la première vérification de ce dépôt qui soit à la fois indépendante du code examiné, publiée comme revue formelle et appuyée sur une mutation réelle. Les cycles 00-37 et 00-45 avaient produit des vérifications de la même PR par son propre auteur ; elles sont requalifiées en mesures techniques par D-2026-12-20-02.
