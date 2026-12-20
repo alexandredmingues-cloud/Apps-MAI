@@ -3004,6 +3004,247 @@ class RlsExhaustiveInventoryTests(PostgresIntegrationBase):
             self.assertFalse(public_execute, f"{name}: EXECUTE accordé à PUBLIC")
 
 
+TENANT_ROOT_TABLES = ("agencies",)
+
+# Valeurs injectées dans les lignes synthétiques : une ligne « étrangère » (agence B),
+# une ligne « propre » (agence A, celle du contexte signé) et une ligne entièrement NULL.
+_PROBE_LITERALS: dict[str, tuple[str, str]] = {
+    "uuid": (f"'{AGENCY_B}'", f"'{AGENCY_A}'"),
+    "text": ("'probe_foreign'", "'probe_own'"),
+    "varchar": ("'probe_foreign'", "'probe_own'"),
+    "bpchar": ("'probe_foreign'", "'probe_own'"),
+    "citext": ("'probe_foreign'", "'probe_own'"),
+    "name": ("'probe_foreign'", "'probe_own'"),
+    "bool": ("false", "true"),
+    "int2": ("7", "1"),
+    "int4": ("7", "1"),
+    "int8": ("7", "1"),
+    "numeric": ("7", "1"),
+    "float4": ("7", "1"),
+    "float8": ("7", "1"),
+    "timestamptz": ("'2001-02-03T04:05:06Z'", "'2000-01-01T00:00:00Z'"),
+    "timestamp": ("'2001-02-03T04:05:06'", "'2000-01-01T00:00:00'"),
+    "date": ("'2001-02-03'", "'2000-01-01'"),
+    "time": ("'04:05:06'", "'00:00:00'"),
+    "json": ("'{\"probe\": \"foreign\"}'", "'{\"probe\": \"own\"}'"),
+    "jsonb": ("'{\"probe\": \"foreign\"}'", "'{\"probe\": \"own\"}'"),
+    "inet": ("'10.0.0.1'", "'10.0.0.2'"),
+    "interval": ("'1 day'", "'2 days'"),
+    "bytea": ("'\\x00'", "'\\x01'"),
+}
+
+
+def _probe_literal(udt_name: str, family: str) -> str:
+    if family == "null":
+        return f"NULL::{udt_name}"
+    if udt_name.startswith("_"):
+        return f"NULL::{udt_name[1:]}[]"
+    pair = _PROBE_LITERALS.get(udt_name)
+    if pair is None:
+        # Type inconnu (énumération, domaine) : NULL typé, pour que la comparaison reste valide.
+        return f"NULL::{udt_name}"
+    return f"{pair[0] if family == 'foreign' else pair[1]}::{udt_name}"
+
+
+class RlsPermissivePolicyDetectorTests(PostgresIntegrationBase):
+    """Détecte une policy RLS permissive en demandant à PostgreSQL de l'évaluer.
+
+    Les cycles 00-45 et 00-46 ont montré la limite d'une comparaison de texte à `true` :
+    `USING (1=1)` ou `USING (id > 0 OR true)` la franchissaient. Ici, l'expression
+    restituée par `pg_policies` est évaluée sur trois lignes synthétiques (agence B,
+    agence A, tout NULL) sous deux contextes signés (directeur de l'agence A, anonyme).
+    Une policy qui accorde **toutes** les lignes non NULL sondées est déclarée permissive.
+
+    Périmètre : tables portant `agency_id` et table racine `agencies` (isolation par `id`).
+    Les tables éditoriales globales (`news_sources`, `news_articles`) sont hors périmètre :
+    sans dimension agence, leurs policies d'écriture plateforme sont volontairement larges
+    et l'inventaire d'allowlist existant les couvre déjà.
+
+    Limites assumées : la sonde est un jeu de valeurs, pas un solveur. Une policy qui ne
+    refuse que des valeurs hors sonde (`id > 1000`) n'est pas signalée ; une expression
+    que PostgreSQL ne peut pas évaluer fait échouer le test (fail-closed) au lieu d'être
+    ignorée.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._column_cache: dict[str, list[tuple[str, str]]] = {}
+
+    # --- sonde -------------------------------------------------------------
+    def _columns(self, table: str) -> list[tuple[str, str]]:
+        if table not in self._column_cache:
+            self._column_cache[table] = self._fetchall(
+                """
+                SELECT column_name, udt_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = %(t)s
+                ORDER BY ordinal_position
+                """,
+                {"t": table},
+            )
+        return self._column_cache[table]
+
+    def _tenant_scoped_tables(self) -> set[str]:
+        rows = self._fetchall(
+            """
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND column_name = 'agency_id'
+            """
+        )
+        return {row[0] for row in rows} | set(TENANT_ROOT_TABLES)
+
+    def _probe_rows(self, table: str) -> str:
+        columns = self._columns(table)
+        self.assertTrue(columns, f"{table}: colonnes introuvables")
+        names = ", ".join(f'"{name}"' for name, _ in columns)
+        rows = ", ".join(
+            "(" + ", ".join(_probe_literal(udt, family) for _, udt in columns) + ")"
+            for family in ("foreign", "own", "null")
+        )
+        return f"(VALUES {rows}) AS {table}({names})"
+
+    def _contexts(self) -> list[tuple[str, list[tuple[str, tuple | None]]]]:
+        token = create_access_token(
+            subject_user_id=USER_A,
+            agency_id=AGENCY_A,
+            role="DIRECTOR",
+            secret=TEST_RLS_SECRET,
+            ttl_seconds=300,
+        )
+        return [
+            (
+                "directeur agence A",
+                [
+                    ("SET ROLE monty_app", None),
+                    ("SELECT set_config('app.rls_context_token', %s, true)", (token,)),
+                ],
+            ),
+            ("anonyme", [("SET ROLE monty_app", None)]),
+        ]
+
+    def _evaluate(self, table: str, expression: str, prelude: list[tuple[str, tuple | None]]):
+        sql = f"SELECT ({expression}) FROM {self._probe_rows(table)}"
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            with conn.cursor() as cur:
+                for statement, params in prelude:
+                    cur.execute(statement, params)
+                cur.execute(sql)
+                values = [row[0] for row in cur.fetchall()]
+            conn.rollback()
+        return values
+
+    def _permissiveness(self, table: str, expression: str) -> dict[str, list[bool | None]]:
+        return {
+            label: self._evaluate(table, expression, prelude) for label, prelude in self._contexts()
+        }
+
+    @staticmethod
+    def _grants_every_probed_row(values: list[bool | None]) -> bool:
+        """Vrai si la policy n'a refusé aucune ligne non NULL sondée."""
+        decided = [value for value in values if value is not None]
+        return bool(decided) and all(value is True for value in decided)
+
+    # --- détection ---------------------------------------------------------
+    def _assert_policy_detected(self, table: str, clause: str) -> None:
+        name = f"mutation_{uuid.uuid4().hex[:10]}"
+        self._execute(f"CREATE POLICY {name} ON public.{table} {clause}")
+        try:
+            rows = self._fetchall(
+                """
+                SELECT COALESCE(qual, ''), COALESCE(with_check, '')
+                FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = %(t)s AND policyname = %(p)s
+                """,
+                {"t": table, "p": name},
+            )
+            self.assertEqual(len(rows), 1, f"{name}: policy non restituée par pg_policies")
+            expression = rows[0][0] or rows[0][1]
+            self.assertTrue(expression, f"{name}: expression vide")
+            details = self._permissiveness(table, expression)
+            detected = {
+                label: values
+                for label, values in details.items()
+                if self._grants_every_probed_row(values)
+            }
+            self.assertTrue(
+                detected,
+                f"{table} {clause}: policy permissive non détectée par la sonde {details}",
+            )
+        finally:
+            self._execute(f"DROP POLICY IF EXISTS {name} ON public.{table}")
+
+    def test_no_tenant_policy_grants_every_probed_row(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '')
+            FROM pg_policies
+            WHERE schemaname = 'public'
+            ORDER BY tablename, policyname
+            """
+        )
+        self.assertTrue(rows, "aucune policy trouvée : le schéma n'est pas migré")
+        scoped = self._tenant_scoped_tables()
+        self.assertGreater(len(scoped), 20, "inventaire incohérent : tables d'agence introuvables")
+        permissive: list[str] = []
+        evaluated = 0
+        for table, policy, qual, with_check in rows:
+            if table not in scoped:
+                continue
+            for expression in (qual, with_check):
+                if not expression:
+                    continue
+                evaluated += 1
+                for label, values in self._permissiveness(table, expression).items():
+                    if self._grants_every_probed_row(values):
+                        permissive.append(f"{table}/{policy} [{label}] : {expression}")
+        self.assertGreater(evaluated, 45, "inventaire incomplet : des policies d'agence ont été ignorées")
+        self.assertEqual(permissive, [], "policies qui accordent toute ligne sondée :\n" + "\n".join(permissive))
+
+    def test_literal_true_using_policy_is_detected(self) -> None:
+        self._assert_policy_detected("agency_invites", "FOR SELECT USING (true)")
+
+    def test_literal_true_with_check_policy_is_detected(self) -> None:
+        self._assert_policy_detected("agency_invites", "FOR INSERT WITH CHECK (true)")
+
+    def test_constant_equality_using_policy_is_detected(self) -> None:
+        self._assert_policy_detected("agency_invites", "FOR SELECT USING (1 = 1)")
+
+    def test_constant_equality_with_check_policy_is_detected(self) -> None:
+        self._assert_policy_detected("agency_invites", "FOR INSERT WITH CHECK (1 = 1)")
+
+    def test_composed_tautology_policy_is_detected(self) -> None:
+        # `seat_limit` est un entier : `id > 0` serait une comparaison invalide sur uuid.
+        self._assert_policy_detected("agencies", "FOR SELECT USING (seat_limit > 0 OR true)")
+
+    def test_self_comparison_policy_is_detected(self) -> None:
+        self._assert_policy_detected("agency_invites", "FOR SELECT USING (agency_id = agency_id)")
+
+    def test_tenant_restrictive_policy_is_not_flagged(self) -> None:
+        name = f"legit_{uuid.uuid4().hex[:10]}"
+        self._execute(
+            f"CREATE POLICY {name} ON public.agency_invites "
+            "FOR SELECT USING (agency_id = public.monty_current_agency_id())"
+        )
+        try:
+            rows = self._fetchall(
+                """
+                SELECT COALESCE(qual, ''), COALESCE(with_check, '')
+                FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = 'agency_invites' AND policyname = %(p)s
+                """,
+                {"p": name},
+            )
+            expression = rows[0][0] or rows[0][1]
+            for label, values in self._permissiveness("agency_invites", expression).items():
+                self.assertFalse(
+                    self._grants_every_probed_row(values),
+                    f"faux positif sur une policy restrictive légitime [{label}] : {values}",
+                )
+        finally:
+            self._execute(f"DROP POLICY IF EXISTS {name} ON public.agency_invites")
+
+
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.post(
