@@ -84,6 +84,58 @@ bash scripts/verify_apk_firebase_resources.sh app/build/outputs/apk/release/app-
 5. Pour le test d'authentification réelle automatisé : activer le fournisseur
    **Email/Password** et créer un compte de test dédié.
 
+## Diagnostic — `[FAIL] project_id=... != attendu '***'` (exit 4)
+
+Symptôme observé en CI (`android-instrumented.yml` et `monty-ci.yml`, étape d'injection) :
+
+```
+[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.
+##[error]Process completed with exit code 4.
+```
+
+Lecture correcte :
+
+- **exit 4** est le code du contrôle de cohérence de `scripts/verify_firebase_config.py`
+  (`return 4` en cas de mismatch), pas un échec de `base64 -d` : le décodage a réussi, le
+  fichier est un JSON valide et il a été analysé.
+- La valeur attendue s'affiche `***` parce que GitHub masque les valeurs de secrets dans les
+  logs. Elle n'est pas lisible depuis la CI ni depuis l'API GitHub.
+- Cause : le secret `FIREBASE_EXPECTED_PROJECT_ID` ne contient pas le `project_id` du
+  `google-services.json` injecté depuis `GOOGLE_SERVICES_JSON_BASE64`.
+
+Preuves (run `49043979693`, 2026-12-13, branche `docs/all-hands-mon-agent-team-2026-12-13`) :
+
+- une seule ligne `[FAIL]` : le package, la clé API, le client OAuth Web et le SHA-1
+  correspondent déjà ; seul `project_id` diverge. Le fichier injecté est donc cohérent avec
+  l'application, c'est le secret « projet attendu » qui est décalé ;
+- même échec sur `main` (runs `112`, `107`, `106`, `105`) : le défaut est préexistant et non
+  lié au contenu de la branche ;
+- premier échec : run `23` (2026-12-01T11:29Z), première exécution où le secret était
+  renseigné. Le run `22` (07:29Z, vert) avait des secrets vides et l'étape avait été ignorée
+  par `if: env.GOOGLE_SERVICES_JSON_BASE64 != ''`.
+
+Reproduction locale (aucun secret requis) :
+
+```bash
+FIREBASE_EXPECTED_PROJECT_ID="projet-different" \
+  python3 scripts/verify_firebase_config.py --file /tmp/google-services.json
+# [FAIL] project_id='gen-lang-client-0330245181' != attendu 'projet-different'.  → exit 4
+FIREBASE_EXPECTED_PROJECT_ID="gen-lang-client-0330245181" \
+  python3 scripts/verify_firebase_config.py --file /tmp/google-services.json
+# [OK] google-services.json valide                                               → exit 0
+```
+
+Correction (action humaine, secret) :
+
+1. lire le `project_id` réellement contenu dans le `google-services.json` qui alimente
+   `GOOGLE_SERVICES_JSON_BASE64` ;
+2. aligner `FIREBASE_EXPECTED_PROJECT_ID` sur cette valeur, **ou** fournir le
+   `google-services.json` du projet attendu si c'est l'inverse ;
+3. relancer le job.
+
+Ne pas supprimer ni affaiblir le contrôle : c'est la seule preuve automatique que la
+configuration injectée appartient bien au projet Firebase visé.
+
 ## Ce qui n'est pas automatisable sans secret
 
 Sans `GOOGLE_SERVICES_JSON_BASE64` et sans compte de test, les tests d'authentification réelle
