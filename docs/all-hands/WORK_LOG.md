@@ -1282,7 +1282,7 @@ Aucun run Android sur ce SHA : `monty-ci.yml` ne cible que `main`/`develop` et l
 - Les 11 policies de 6 tables hors sonde (A-15) restent hors périmètre.
 - La sonde reste un jeu de valeurs : une policy qui ne refuse que des valeurs hors sonde n'est pas signalée.
 
-## 2026-12-20T01:00–01:10Z — Cycle 00-54 : audit de reprise et délégation des revues indépendantes manquantes sur la PR #114 (P0)
+## 2026-12-20T01:00–01:04Z — Cycle 00-54 : audit de reprise et délégation des revues indépendantes manquantes sur la PR #114 (P0)
 
 Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86). Aucune fusion, aucune fermeture, aucun push sur `main`.
 
