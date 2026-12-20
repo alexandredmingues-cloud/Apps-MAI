@@ -3064,11 +3064,17 @@ class RlsPermissivePolicyDetectorTests(PostgresIntegrationBase):
     refuse que des valeurs hors sonde (`id > 1000`) n'est pas signalée ; une expression
     que PostgreSQL ne peut pas évaluer fait échouer le test (fail-closed) au lieu d'être
     ignorée.
+
+    Le contexte signé doit porter une adhésion réelle : `monty_current_role_rank()` vaut
+    `LEAST(rang de l'adhésion, rang signé)`. Sans adhésion, le rang vaut 0 et une policy
+    qui n'accorde tout qu'aux DIRECTORS — donc à toute agence en production — est refusée
+    pour toutes les lignes sondées et passe inaperçue.
     """
 
     def setUp(self) -> None:
         super().setUp()
         self._alembic("upgrade", "head")
+        self._seed_two_agencies()
         self._column_cache: dict[str, list[tuple[str, str]]] = {}
 
     # --- sonde -------------------------------------------------------------
@@ -3219,6 +3225,15 @@ class RlsPermissivePolicyDetectorTests(PostgresIntegrationBase):
 
     def test_self_comparison_policy_is_detected(self) -> None:
         self._assert_policy_detected("agency_invites", "FOR SELECT USING (agency_id = agency_id)")
+
+    def test_rank_gated_cross_agency_policy_is_detected(self) -> None:
+        # Sans adhésion semée, `monty_role_rank_for_policy()` vaut 0 : la ligne étrangère
+        # est refusée et la policy passerait pour restrictive alors qu'elle ouvre toutes
+        # les agences à tout DIRECTORS.
+        self._assert_policy_detected(
+            "agency_invites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id() OR monty_role_rank_for_policy() >= 30)",
+        )
 
     def test_tenant_restrictive_policy_is_not_flagged(self) -> None:
         name = f"legit_{uuid.uuid4().hex[:10]}"
