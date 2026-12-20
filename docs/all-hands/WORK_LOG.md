@@ -988,3 +988,88 @@ Le cycle 00-42 affirmait « Policies permissives (`true`) : 0 » en citant `pg_p
 - PostgreSQL 16 de la CI non reproduit localement : la vérification locale utilise **17.12** ; le comportement de `pg_policies` est identique, la CI 16 le confirme.
 - La détection reste une **égalité stricte avec `true`** : `USING (1=1)`, `USING (x OR true)` ou une policy permissive par effet de bord (fonction qui renvoie toujours vrai) ne sont pas détectées. Amélioration possible mais hors du défaut annoncé.
 - Aucune revue indépendante 08/09 rendue sur la PR #120 au moment de ce rapport.
+
+## Cycle 00-48 — 2026-12-20T00:04–00:35Z — détection sémantique des policies RLS permissives (PR #123)
+
+**Événement** : ordre de travail humain du 2026-12-19T18:57:36Z (issue #93) : « fermer le contournement des policies RLS tautologiques ». Dernier numéro publié avant ce cycle : **00-47** (2026-12-19T01:41:49Z). Ce cycle prend **00-48**, conformément à l'ordre.
+
+### 1. Identification
+
+| Champ | Valeur |
+|---|---|
+| Branche | `test/rls-tautology-detector-2026-12-20`, créée depuis `origin/fix/rls-policy-permissive-assertion-2026-12-19` (`20172a2`, branche de la PR #120) |
+| Commit | `34229a9` — `test(security): détecter une policy RLS permissive par évaluation PostgreSQL` |
+| Fichier | `monty-saas/backend/tests/test_postgres_migrations_integration.py`, **+241/−0** — aucun code applicatif, aucune migration, aucun workflow, aucun secret |
+| PR | **#123**, brouillon, base = branche de #120 (empilement nécessaire : même fichier, l'assertion `!= 'true'` de #120 est conservée), `MERGEABLE`, **0 revue** |
+| Revue indépendante | déléguée à l'agent 08 (sécurité), conversation `e3e4dad78485463582346bcfff106f9f` |
+
+### 2. Le défaut traité
+
+La PR #120 compare `pg_policies.qual` et `with_check` à la chaîne exacte `true`. PostgreSQL restitue `USING (1=1)` sous la forme `(1 = 1)` et `USING (x > 0 OR true)` sous `((x > 0) OR true)` : ces policies permissives **passaient** l'assertion. Le cycle 00-45 l'avait consigné en limite résiduelle (A-13).
+
+### 3. Le détecteur livré
+
+Classe `RlsPermissivePolicyDetectorTests`. L'expression restituée par `pg_policies` n'est plus lue comme du texte : elle est **évaluée par PostgreSQL** sur trois lignes synthétiques construites dans un `VALUES` dont l'alias porte le nom de la table réelle (pour que les références qualifiées comme `offers.buyer_dossier_id` se résolvent) :
+
+| Sonde | Contenu |
+|---|---|
+| étrangère | tous les uuid = agence B, textes = `probe_foreign`, entiers = 7, booléens = false |
+| propre | tous les uuid = agence A, textes = `probe_own`, entiers = 1, booléens = true |
+| NULL | `NULL::<type>` sur toutes les colonnes |
+
+Deux contextes d'exécution : **directeur signé de l'agence A** (`create_access_token`, `SET ROLE monty_app`, GUC `app.rls_context_token`) et **anonyme** (`SET ROLE monty_app` seul). Une policy est déclarée permissive si elle n'a refusé **aucune** ligne non NULL sondée.
+
+Périmètre : tables portant `agency_id` + table racine `agencies` = **51 policies** évaluées (62 au total dans `public`). `news_sources` et `news_articles` restent hors périmètre : tables éditoriales globales, sans dimension agence, couvertes par l'allowlist de #119. Le test d'inventaire échoue si moins de 45 expressions sont évaluées, pour qu'une régression de périmètre ne rende pas le test vert à vide.
+
+### 4. Matrice de mutation (PostgreSQL 17.12 local, base jetable `monty_test`)
+
+Chaque mutation crée une **vraie policy**, la relit depuis `pg_policies`, l'évalue, puis la supprime dans un `finally` (`DROP POLICY IF EXISTS`).
+
+| Mutation | Restitution | Résultat |
+|---|---|---|
+| `FOR SELECT USING (true)` | `true` | **détectée** (2 contextes) |
+| `FOR INSERT WITH CHECK (true)` | `true` | **détectée** (2 contextes) |
+| `FOR SELECT USING (1 = 1)` | `(1 = 1)` | **détectée** (2 contextes) |
+| `FOR INSERT WITH CHECK (1 = 1)` | `(1 = 1)` | **détectée** (2 contextes) |
+| `FOR SELECT USING (seat_limit > 0 OR true)` | `((seat_limit > 0) OR true)` | **détectée** (2 contextes) |
+| `FOR SELECT USING (agency_id = agency_id)` | `(agency_id = agency_id)` | **détectée** (2 contextes) |
+| `FOR SELECT USING (agency_id = public.monty_current_agency_id())` | — | **non signalée** (cas négatif légitime) |
+
+`seat_limit` (entier) est utilisé pour la forme composée : `id > 0` serait une comparaison invalide sur `agency_invites.id` (uuid).
+
+**Preuve que l'inventaire peut échouer** : trois policies permissives ajoutées localement à `0036_global_tables_no_runtime_delete.sql` (**jamais commitées**, fichier restauré depuis une copie de sauvegarde, `git status` ne montre que le fichier de tests) →
+
+```
+AssertionError: Lists differ: ['agencies/mutation_true_agencies [directeur agence A] : true',
+ 'agencies/mutation_true_agencies [anonyme] : true',
+ 'agency_invites/mutation_tautology_invites [directeur agence A] : (1 = 1)',
+ 'agency_invites/mutation_tautology_invites [anonyme] : (1 = 1)',
+ 'seller_pack_orders/mutation_composed_orders [directeur agence A] : (1 = 1)',
+ 'seller_pack_orders/mutation_composed_orders [anonyme] : (1 = 1)'] != []
+```
+
+Après restauration : les 8 tests repassent (`Ran 8 tests … OK`).
+
+### 5. Preuves
+
+| Commande / événement | Résultat |
+|---|---|
+| `python -m unittest tests.test_postgres_migrations_integration.RlsPermissivePolicyDetectorTests -v` (PG 17.12 local) | **8 tests OK** |
+| `python -m unittest tests.test_postgres_migrations_integration` (PG 17.12 local) | **Ran 162 tests, OK** |
+| `python -m unittest discover -s tests` (PG 17.12 local) | **Ran 574 tests, OK (skipped=19)** — 566 sur #120 + 8 |
+| CI `MON-AGENT Web CRM Validation`, run `50558581624`, job `156003636341` (tête `34229a9`) | **success** : les 8 tests `ok` (00:21:00–00:21:06Z), `Ran 574 tests` (00:22:15Z), `OK` |
+| CI frontend du même SHA | **success** ; `Vercel Preview Comments` success, `Supabase Preview` skipped ; `Playwright E2E` en cours au 00:27Z ; aucun run Android déclenché |
+
+### 6. Décision du cycle
+
+- **Aucune fusion**, aucun push sur `main`, PR #4, #119, #120, #121 et #122 **non modifiées**.
+- La PR #123 reste **brouillon** tant que la revue indépendante 08 n'est pas consignée (critère de sortie de l'ordre de travail).
+- Documentation mise à jour sur la branche de la PR #86 (D-2026-12-17-02).
+- Constat annexe consigné (A-14) : les PR #121 et #122 sont deux registres documentaires concurrents vers `main` sur le même fichier, contraires à D-2026-12-17-02 ; décision humaine.
+
+### 7. Limites honnêtes
+
+- La sonde est un **jeu de valeurs**, pas un solveur : une policy qui ne refuse que des valeurs hors sonde (`id > 1000`) n'est pas signalée. Documenté dans la docstring de la classe.
+- Une expression que PostgreSQL ne peut pas évaluer fait **échouer** le test (fail-closed) au lieu d'être ignorée.
+- La vérification locale utilise PostgreSQL **17.12** ; la CI confirme le comportement sur **16**.
+- Aucune revue indépendante rendue au moment de ce rapport.

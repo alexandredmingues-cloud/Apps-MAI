@@ -220,3 +220,25 @@ Décisions :
 4. **Angle mort résiduel consigné (A-13, P3)** : la détection reste une égalité littérale avec `true` ; `USING (1=1)`, `USING (x OR true)` ou une fonction toujours vraie ne sont pas détectés.
 
 Périmètre : documentation seulement dans ce cycle (`STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`). Aucune fusion, aucun push sur `main`, PR #4 et PR #120 non modifiées.
+
+## Décisions du cycle 00-48 — 2026-12-20
+
+### D-2026-12-20-01 — Une policy RLS permissive est détectée par évaluation, pas par comparaison de texte
+
+Décideur : MON-AGENT 00, sur ordre de travail humain du 2026-12-19T18:57Z (issue #93).
+
+Constat : la PR #120 compare `pg_policies.qual` et `with_check` à la chaîne `true`. PostgreSQL restitue `USING (1=1)` sous la forme `(1 = 1)` et `USING (x > 0 OR true)` sous `((x > 0) OR true)` : ces policies permissives franchissent l'assertion. Le cycle 00-45 l'avait consigné (A-13) comme angle mort résiduel.
+
+Décisions :
+1. **Le détecteur évalue au lieu de comparer.** L'expression restituée par `pg_policies` est exécutée par PostgreSQL sur trois lignes synthétiques (agence B, agence A, tout NULL) construites dans un `VALUES` aliasé du nom réel de la table, sous deux contextes (directeur signé de l'agence A, anonyme). Une policy qui ne refuse aucune ligne non NULL sondée est déclarée permissive. Aucune expression SQL n'est analysée par une expression régulière.
+2. **Le périmètre est celui de l'isolation agence** : tables portant `agency_id` et table racine `agencies` (51 policies). Les tables éditoriales globales (`news_sources`, `news_articles`) restent hors périmètre — leurs policies d'écriture plateforme sont volontairement larges et l'allowlist de #119 les couvre. Étendre la sonde à ces tables exigerait de décider du modèle éditorial, pas de la sécurité tenant.
+3. **Les tests de mutation créent de vraies policies** sur la base jetable de CI, les relisent depuis `pg_policies`, puis les suppriment dans un `finally`. Ils ne se contentent pas d'évaluer des chaînes écrites à la main.
+4. **Le test échoue à vide s'il ne couvre plus rien** : `assertGreater(evaluated, 45)` interdit qu'une régression de périmètre rende l'inventaire vert sans évaluer les policies d'agence.
+5. **Fail-closed sur l'inevaluable** : une expression que PostgreSQL refuse fait échouer le test ; elle n'est ni ignorée ni sautée.
+6. **La PR #123 est empilée sur #120** (base = branche `fix/rls-policy-permissive-assertion-2026-12-19`). Motif : même fichier, et l'assertion de #120 est conservée. Conséquence assumée : deux dépendances de fusion ; si #120 est fermée, #123 emporte ses deux commits.
+
+Limites assumées : la sonde est un jeu de valeurs, pas un solveur ; une policy qui ne refuse que des valeurs hors sonde (`id > 1000`) n'est pas signalée. La détection d'une policy permissive par effet de bord d'une fonction qui renvoie toujours vrai reste hors de portée d'une sonde de valeurs.
+
+Preuves : PostgreSQL 17.12 local (8 tests OK, module 162 tests OK, suite `Ran 574 tests`, OK skipped=19), mutation locale non commitée dans `0036` produisant 6 constats puis révertée ; CI `Backend tests with PostgreSQL 16` **success** sur `34229a9` (job `156003636341`, 8 tests `ok`, `Ran 574 tests`, `OK`).
+
+Décision de fusion : **non fusionné**. PR brouillon, `main` non protégée (B-002), une fusion vers `main` déclenche les déploiements Render de production (D-2026-12-12-02), et la revue indépendante 08 n'a pas encore rendu son verdict.
