@@ -1019,7 +1019,7 @@ Classe `RlsPermissivePolicyDetectorTests`. L'expression restituée par `pg_polic
 
 Deux contextes d'exécution : **directeur signé de l'agence A** (`create_access_token`, `SET ROLE monty_app`, GUC `app.rls_context_token`) et **anonyme** (`SET ROLE monty_app` seul). Une policy est déclarée permissive si elle n'a refusé **aucune** ligne non NULL sondée.
 
-Périmètre : tables portant `agency_id` + table racine `agencies` = **51 policies** évaluées (62 au total dans `public`). `news_sources` et `news_articles` restent hors périmètre : tables éditoriales globales, sans dimension agence, couvertes par l'allowlist de #119. Le test d'inventaire échoue si moins de 45 expressions sont évaluées, pour qu'une régression de périmètre ne rende pas le test vert à vide.
+Périmètre : tables portant `agency_id` (37 tables, 50 policies) + table racine `agencies` (1 policy) = **51 expressions évaluées sur 62 policies** `public` (mesure indépendante du cycle 00-49). **11 policies de 6 tables restent hors sonde** : `rnic_access_passes` (4), `news_sources` (2), `news_articles` (2), `user_news_preferences` (1), `user_news_bookmarks` (1), `users` (1) — aucune n'a de colonne `agency_id`. Elles ne sont couvertes que par la comparaison littérale à `true` de #119/#120, pas par l'évaluation. Le test d'inventaire échoue si moins de 45 expressions sont évaluées, pour qu'une régression de périmètre ne rende pas le test vert à vide (seuil minoré : 51 expressions réelles, donc jusqu'à 5 policies pourraient disparaître du périmètre sans échec).
 
 ### 4. Matrice de mutation (PostgreSQL 17.12 local, base jetable `monty_test`)
 
@@ -1058,7 +1058,7 @@ Après restauration : les 8 tests repassent (`Ran 8 tests … OK`).
 | `python -m unittest tests.test_postgres_migrations_integration` (PG 17.12 local) | **Ran 162 tests, OK** |
 | `python -m unittest discover -s tests` (PG 17.12 local) | **Ran 574 tests, OK (skipped=19)** — 566 sur #120 + 8 |
 | CI `MON-AGENT Web CRM Validation`, run `50558581624`, job `156003636341` (tête `34229a9`) | **success** : les 8 tests `ok` (00:21:00–00:21:06Z), `Ran 574 tests` (00:22:15Z), `OK` |
-| CI frontend du même SHA | **success** ; `Vercel Preview Comments` success, `Supabase Preview` skipped ; `Playwright E2E` en cours au 00:27Z ; aucun run Android déclenché |
+| CI frontend du même SHA | **success** ; `Vercel Preview Comments` success, `Supabase Preview` skipped ; `Playwright E2E` **success** (job `156004616131`, terminé 00:24:21Z — le rapport 00-48 le disait « en cours au 00:27Z », corrigé au cycle 00-49) ; aucun run Android déclenché |
 
 ### 6. Décision du cycle
 
@@ -1073,3 +1073,72 @@ Après restauration : les 8 tests repassent (`Ran 8 tests … OK`).
 - Une expression que PostgreSQL ne peut pas évaluer fait **échouer** le test (fail-closed) au lieu d'être ignorée.
 - La vérification locale utilise PostgreSQL **17.12** ; la CI confirme le comportement sur **16**.
 - Aucune revue indépendante rendue au moment de ce rapport.
+
+## Cycle 00-49 — 2026-12-20T00:19–00:55Z — vérification indépendante du push `34229a9` et du rapport 00-48 (PR #123)
+
+**Événement** : `push` du commit `34229a94ae14a518892c95ca4945c21a19b043e2` sur `test/rls-tautology-detector-2026-12-20` (`before` = `000…0`, création de branche, `forced: false`, pousseur `alexandredmingues-cloud`, auteur `openhands-agent`, 2026-12-20T00:18:57Z). **Pas `main`, pas de force-push.** Le rapport 00-48 était déjà publié sur la branche de la PR #86 au moment de cette reprise : ce cycle **vérifie** ses affirmations, il ne les réécrit pas.
+
+### 1. Identification (re-mesurée)
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Commit | `34229a9`, parent `20172a2` (tête de la PR #120), lui-même enfant de `898c79a` (#119) et petit-enfant de `main` `03c5933` |
+| Fichier | `monty-saas/backend/tests/test_postgres_migrations_integration.py`, **+241/−0**, un seul fichier, aucun code applicatif ni migration |
+| PR | **#123**, brouillon, base = branche de #120, `MERGEABLE`, **0 revue, 0 commentaire de revue** (API `pulls/123/reviews` et `pulls/123/comments`) |
+| Empilement | **trois niveaux** : #119 → #120 → #123, tous brouillons, aucune revue |
+
+### 2. CI du SHA `34229a9` — vérifiée sur les deux runs
+
+| Run | Déclencheur | Jobs |
+|---|---|---|
+| `50558581624` | `push` | `Backend tests with PostgreSQL 16` **success** (job `156003636341`, 00:22:21Z), `Frontend` **success** (job `156003636524`, 00:20:03Z), `Playwright E2E` **success** (job `156004616131`, 00:24:21Z) |
+| `50558597932` | `pull_request` (ouverture de #123) | `Backend` **success**, `Frontend` **success**, `Playwright E2E` en cours à 00:52Z |
+
+Log du job `156003636341` : les 8 tests `RlsPermissivePolicyDetectorTests` sortent `ok` entre 00:21:00 et 00:21:06Z, puis `Ran 574 tests in 139.665s` et `OK` — **sans ligne `skipped`**, donc aucun test ignoré dans le job PostgreSQL, ce qui satisfait ce critère de sortie de l'ordre 00-48. `Vercel Preview Comments` success, `Supabase Preview` skipped, **aucun run Android** sur ce SHA.
+
+### 3. Vérification indépendante (PostgreSQL 17.12 local, environnement neuf)
+
+PostgreSQL 17.12 installé dans le bac à sable, base jetable `monty_test`, venv Python 3.13 avec `requirements.txt`, worktree détaché sur `34229a9` — donc **aucun code réutilisé du cycle 00-48**.
+
+| Commande | Résultat |
+|---|---|
+| `python -m unittest tests.test_postgres_migrations_integration.RlsPermissivePolicyDetectorTests -v` | **8 tests OK** (8,5 s) |
+| `python -m unittest discover -s tests` | **Ran 574 tests, OK (skipped=19)** (163,7 s) — chiffre identique au rapport 00-48 et à la CI |
+
+**Mutation 1** — policy `FOR SELECT USING (1 = 1)` ajoutée localement à `0036_global_tables_no_runtime_delete.sql` (jamais commitée) :
+
+```
+AssertionError: ... ['agency_invites/mutation_inventory_probe [directeur agence A] : (1 = 1)',
+                     'agency_invites/mutation_inventory_probe [anonyme] : (1 = 1)'] != []
+```
+
+**Mutation 2** — `USING (agency_id = agency_id)` **signalée** (2 contextes) et `USING (agency_id = public.monty_current_agency_id())` **non signalée** dans la même exécution : pas de faux positif. Fichier restauré, `git status` propre dans le worktree.
+
+Le détecteur n'est donc **pas un test vide** : il échoue sur une policy permissive réelle introduite dans le schéma, y compris pour une forme que la comparaison de texte de #120 laissait passer. C'est la mesure qui manquait aux cycles 00-45 et 00-46 pour leurs propres assertions.
+
+### 4. Périmètre mesuré (correction du rapport 00-48)
+
+| Mesure | Valeur |
+|---|---|
+| Tables portant `agency_id` | **37** → **50 policies** |
+| Table racine `agencies` | **1 policy** |
+| Expressions réellement évaluées | **51** |
+| Policies `public` au total | **62** |
+| **Policies hors sonde** | **11**, sur 6 tables : `rnic_access_passes` (4), `news_sources` (2), `news_articles` (2), `user_news_preferences` (1), `user_news_bookmarks` (1), `users` (1) |
+
+Le rapport 00-48 et la docstring de la classe ne citaient que `news_sources`/`news_articles` comme hors périmètre. En réalité **`users` et `rnic_access_passes` en sortent aussi** : leurs policies restent couvertes par la comparaison littérale à `true` de #119/#120 (`test_no_policy_anywhere_reads_a_spoofable_guc` itère sur les 62 policies), mais **pas** par l'évaluation. Une tautologie non littérale sur ces deux tables passerait donc encore. Aucune policy du schéma ne référence une table par nom qualifié (`public.<table>`), donc l'alias `VALUES` porte bien toutes les références de colonnes.
+
+Seuil `assertGreater(evaluated, 45)` : 51 expressions existent, donc **5 policies pourraient disparaître du périmètre sans que le test échoue**. Constat de forme, non bloquant.
+
+### 5. Corrections apportées à la documentation
+
+1. Section 3 du cycle 00-48 : périmètre remplacé par la mesure ci-dessus (11 policies / 6 tables, dont `users` et `rnic_access_passes`).
+2. Section 5 du cycle 00-48 : `Playwright E2E` **success à 00:24:21Z** (job `156004616131`) et non « en cours au 00:27Z ».
+
+### 6. Décision du cycle
+
+- **Aucune modification de code** : le test livré est exact, non vide, et sans faux positif sur le cas négatif fourni. Rien à corriger dans le diff.
+- **Aucune fusion, aucun push sur `main`, PR #4 intouchable**, PR #119/#120/#121/#122 non modifiées. PR #123 laissée en brouillon : le critère « revue indépendante sécurité/QA consignée » de l'ordre 00-48 n'est pas satisfait (0 revue).
+- Documentation mise à jour **sur la branche de la PR #86** (D-2026-12-17-02), sans nouvelle PR documentaire — le nombre de PR ouvertes est déjà de 60.
+- Constat P3 : l'empilement à trois niveaux (#119 → #120 → #123) fait dépendre une preuve de sécurité de deux PR non fusionnées et sans revue. Une revue 08/09 unique pourrait couvrir les trois d'un coup ; décision humaine.
+
