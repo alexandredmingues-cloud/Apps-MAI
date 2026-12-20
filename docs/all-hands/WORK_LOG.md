@@ -1281,3 +1281,54 @@ Aucun run Android sur ce SHA : `monty-ci.yml` ne cible que `main`/`develop` et l
 - PostgreSQL 17.12 local et PostgreSQL 16 en CI : deux versions, même résultat ; le comportement de `pg_policies` n'est pas testé sur d'autres versions.
 - Les 11 policies de 6 tables hors sonde (A-15) restent hors périmètre.
 - La sonde reste un jeu de valeurs : une policy qui ne refuse que des valeurs hors sonde n'est pas signalée.
+
+## 2026-12-20T01:00–01:10Z — Cycle 00-54 : audit de reprise et délégation des revues indépendantes manquantes sur la PR #114 (P0)
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86). Aucune fusion, aucune fermeture, aucun push sur `main`.
+
+### 1. Audit en lecture seule — état mesuré
+
+`gh` n'est pas authentifié dans cet environnement (`gh auth status` → non connecté) : tout l'audit est fait par l'API REST et GraphQL avec `$GITHUB_TOKEN`, en lecture seule.
+
+| Élément | Mesure | Preuve |
+|---|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, committer 2026-12-17T00:17:58Z — **inchangé depuis 2 j 23 h** | `GET /branches/main` |
+| CI de `main` | 5 verts : `Backend FastAPI & PostgreSQL Tests`, `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Supabase Preview` (skipped) — **2 rouges** : `Android Kotlin Unit Tests & Firebase Config Check`, `Emulator install, launch, auth & backend calls` | `GET /commits/03c5933/check-runs` |
+| PR ouvertes | **61**, dont **59 brouillons** ; 2 non-brouillons seulement : #30 (CI `FAILURE`) et #1 | GraphQL `pullRequests(states: OPEN)` |
+| Revues formelles | `reviewDecision = null` sur **les 61** ; **2 PR** seulement portent une revue, toutes deux `COMMENTED` : #114 (2026-12-18T00:16:08Z) et #107 (2026-12-16T00:29:29Z). **Aucune revue APPROVED dans tout le dépôt.** | GraphQL + `GET /pulls/{n}/reviews` |
+| PR prêtes au sens de GitHub | 21 PR ont un `statusCheckRollup = SUCCESS` — mais 19 d'entre elles sont des brouillons documentaires empilés sur la branche #86 | GraphQL |
+| Branches | **353** | `GET /branches` paginé |
+| Issues ouvertes | **24** (dont #87 avec **124** commentaires) | `GET /issues` + `/issues/87/comments` |
+| Pile RLS | #119 (`898c79a3`) → #120 (`20172a2e`) → #123 (`34229a94`) → #124 (`23b0fc64`), toutes brouillons, `MERGEABLE`, **0 revue formelle** | `GET /pulls/{n}` |
+| PR #4 (Flutter) | non examinée, non touchée | — |
+
+### 2. Fait central : la PR #114 est le seul correctif P0 non empilé prêt à être examiné, et il n'a aucune revue indépendante
+
+- PR **#114** « fix(auth): un Bearer invalide ne retombe plus en accès anonyme (P0) », base `main`, tête `76731798`, 3 fichiers, **+259/−38** : `app/api/v1/deps.py` (+36/−8), `tests/test_optional_tenant_fail_closed.py` (+202/−0), `tests/test_rnic_tenant_revalidation.py` (+21/−30).
+- CI de la tête : `Backend FastAPI & PostgreSQL Tests`, `Backend tests with PostgreSQL 16`, `Frontend`, `Firestore`, `Playwright E2E`, `Vercel`, `Release guard` **verts** ; **2 rouges = B-003** (secret Firebase), préexistant sur `main` et sans lien avec le diff. `MERGEABLE`.
+- **Défaut de gouvernance** : la seule vérification publiée sur #114 est un commentaire `COMMENTED` du **2026-12-18T00:16:08Z**, écrit par l'agent 00 — l'auteur du correctif. La fiche de rôle interdit de valider seul une fonctionnalité critique que l'on a développée. Aucun verdict 08 (sécurité) ni 09 (QA) n'a été rendu.
+- Conséquence : un correctif **P0** d'authentification est bloqué non par la technique mais par l'absence de la revue que le protocole exige.
+
+### 3. Action bornée du cycle — deux délégations en lecture seule (maximum autorisé)
+
+| Rôle | Profil | Conversation | Mission |
+|---|---|---|---|
+| 08 Cybersécurité | `mon-agent-08-cybersecurite` | `8e91aff0712746cea3a492cba186a7b6` | Fail-closed sur les routes publiques vérifié par appels HTTP réels ; chemins résiduels de retombée en anonyme (en-tête vide ou d'espaces, schéma en minuscules, double espace, jeton vide, utilisateur supprimé, adhésion désactivée, autre tenant, exception de `_revalidate_session`, `sf=None` en et hors production) ; absence de fuite dans les erreurs ; impact du 401 sur le frontend ; valeur réelle des mocks `AsyncMock` |
+| 09 QA | `mon-agent-09-qa` | `1e057bdf02fa4dc4a9aad24120d92087` | Comptage et exécution des tests ; **mutation réelle** pour prouver que le test de non-régression n'est pas vide ; contrôle des deux tests inversés ; couverture réelle des routes publiques ; non-régression des parcours anonymes et authentifiés |
+
+Contraintes imposées aux deux délégations : lecture seule, aucun push, aucun commit sur la branche, aucune fusion, aucune fermeture, aucun secret lu ni publié, aucune action Render ; revue **formelle** publiée par `POST /pulls/114/reviews` avec `event=COMMENT` (le jeton appartient à l'auteur de la PR, GitHub interdit d'approuver sa propre PR) ; verdict explicite et preuves reproductibles ; « non vérifié » obligatoire pour toute affirmation non reproduite.
+
+Statuts à la clôture du cycle : délégations **créées et en cours d'exécution** ; **verdicts non rendus** — donc **non vérifié**, ni fusionné, ni déployé.
+
+### 4. Ce qui n'a pas été fait, et pourquoi
+
+- **Aucune modification de code** : la PR #114 n'est pas la mienne à modifier (branche d'une session antérieure) et son contenu n'a pas été jugé défectueux ; la corriger avant revue reviendrait à contourner la revue.
+- **Aucune cinquième PR RLS** : l'angle mort mesuré au cycle 00-53 (sonde à un seul rang DIRECTOR) reste consigné (A-16) ; empiler une cinquième PR sur une pile de quatre non revues aggraverait B-004/B-007.
+- **Aucune fusion, aucune fermeture, aucune action Render, PR #4 intouchée** : `main` n'est pas protégée (B-002) et une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02).
+- **B-011 (kill-switch global des agents IA) non corrigé** : changement de contrat produit, décision humaine attendue (options dans `BLOCKERS.md`).
+
+### 5. Limites
+
+- Les verdicts 08 et 09 ne sont pas rendus à la clôture : aucun élément de ce cycle ne permet de dire que la PR #114 est sûre ou non.
+- L'audit ne couvre pas les logs Render (B-001), les secrets Actions (B-003) ni la protection réelle de `main` (B-002) : ces trois points restent hors de portée de l'agent.
+- Le décompte des PR « prêtes » (21 avec CI verte) ne vaut pas autorisation de fusion : 19 sont des brouillons documentaires empilés.

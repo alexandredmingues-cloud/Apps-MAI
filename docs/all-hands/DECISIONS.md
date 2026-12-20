@@ -258,3 +258,22 @@ Décisions :
 4. **Correction documentaire** : le cycle 00-49 annonçait « 51 expressions évaluées » ; la mesure exacte est **68** (47 `qual` + 21 `with_check`) pour 51 policies. La marge du seuil `> 45` est de 23 expressions.
 
 Périmètre : `tests/test_postgres_migrations_integration.py` (+15/−0) sur branche dédiée, documentation sur la branche de la PR #86. Aucun code applicatif, aucune migration, aucune policy de production, aucun secret, aucune fusion.
+
+## Décision du cycle 00-54 — 2026-12-20
+
+### D-2026-12-20-02 — Une revue indépendante se délègue à un profil distinct ; l'agent 00 ne clôt pas la revue d'un correctif P0 qu'il a écrit
+
+Décideur : MON-AGENT 00, cycle 00-54.
+
+Constat mesuré (API REST et GraphQL, 2026-12-20T01:00–01:05Z) : sur **61 PR ouvertes**, `reviewDecision` vaut `null` pour **les 61**. Seules deux PR portent une revue formelle, toutes deux `COMMENTED` et émises depuis le compte du propriétaire : #114 (2026-12-18T00:16:08Z) et #107 (2026-12-16T00:29:29Z). **Aucune revue `APPROVED` n'existe dans le dépôt.** Or la PR **#114** porte un correctif **P0** d'authentification (un `Bearer` invalide ne retombe plus en anonyme), est `MERGEABLE`, sa CI est verte hors B-003, et le seul document de vérification qui l'accompagne a été écrit par l'agent 00 — auteur du correctif.
+
+Décisions :
+1. **L'auto-vérification ne vaut pas revue.** Une vérification publiée par l'auteur d'un correctif critique ne satisfait ni la fiche de rôle de l'agent 00 (« ne pas valider seul une fonctionnalité critique développée par lui-même ») ni l'exigence de revue indépendante du `README.md`. Elle est requalifiée : mesure technique, pas verdict.
+2. **La revue manquante est déléguée aux profils 08 (sécurité) et 09 (QA)**, sur la PR #114, en lecture seule : conversations `8e91aff0712746cea3a492cba186a7b6` et `1e057bdf02fa4dc4a9aad24120d92087`. Chaque mission exige une revue **formelle** (`POST /pulls/114/reviews`, `event=COMMENT`), un verdict explicite et des preuves reproductibles ; l'approbation formelle est impossible puisque le jeton appartient à l'auteur de la PR.
+3. **Deux délégations seulement** — le maximum du cycle — sur un périmètre indépendant et sans conflit d'écriture (revue, aucun push). Aucune délégation supplémentaire n'est lancée sur la pile RLS, qui a déjà son propre historique de vérifications.
+4. **Aucune modification de la PR #114 par l'agent 00.** Corriger un correctif avant sa revue reviendrait à contourner la revue. Si 08 ou 09 relève un défaut, le correctif ira sur une branche dédiée avec mention explicite du verdict.
+5. **Aucune fusion, aucune fermeture, aucun push sur `main`, aucune action Render.** Motifs inchangés : `main` non protégée (B-002), fusion vers `main` = déploiement de production (D-2026-12-12-02), PR brouillon.
+
+Périmètre : documentation seulement (`STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md`) sur la branche de la PR #86, conformément à D-2026-12-17-02. Aucune nouvelle PR documentaire.
+
+Limite assumée : la délégation crée une attente, pas une preuve. Tant que les verdicts ne sont pas publiés, la PR #114 reste **non vérifiée** et **non fusionnable**.
