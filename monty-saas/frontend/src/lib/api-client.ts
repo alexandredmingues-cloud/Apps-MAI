@@ -135,13 +135,29 @@ export function hasInMemoryAccessToken(): boolean {
   return Boolean(inMemoryToken);
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}, includeAuth = true): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
-  if (includeAuth && inMemoryToken) {
-    headers.set("Authorization", `Bearer ${inMemoryToken}`);
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  includeAuth = true,
+  retryPublicOn401 = false
+): Promise<T> {
+  const send = (withAuth: boolean): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    if (withAuth && inMemoryToken) {
+      headers.set("Authorization", `Bearer ${inMemoryToken}`);
+    }
+    return fetch(`${API_BASE}${path}`, { ...init, headers });
+  };
+  const tokenWasSent = includeAuth && Boolean(inMemoryToken);
+  let res = await send(includeAuth);
+  // Un jeton expiré ou révoqué ne doit pas bloquer un endpoint réellement public :
+  // on purge la session puis on rejoue une seule fois en anonyme. Les endpoints
+  // protégés ne passent jamais par cette branche (retryPublicOn401=false).
+  if (res.status === 401 && tokenWasSent && retryPublicOn401) {
+    persistSession(null);
+    res = await send(false);
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     const detail = await res.text().catch(() => res.statusText);
     throw new Error(`API ${res.status}: ${detail}`);
@@ -991,7 +1007,7 @@ export const montyApi = {
   // Base Nationale des Copropriétés (RNIC ANAH — Gratuit Agences/Vendeurs, Payant Particuliers)
   getRnicAccessStatus: (rnicPassToken?: string) => {
     const q = rnicPassToken ? `?rnic_pass_token=${encodeURIComponent(rnicPassToken)}` : "";
-    return requestJson<RnicAccessStatus>(`/api/v1/rnic/access-status${q}`);
+    return requestJson<RnicAccessStatus>(`/api/v1/rnic/access-status${q}`, {}, true, true);
   },
 
   searchRnicCoproprietes: (params: {
@@ -1009,7 +1025,7 @@ export const montyApi = {
     if (params.address_query) q.set("address_query", params.address_query);
     if (params.page_size) q.set("page_size", String(params.page_size));
     if (params.rnic_pass_token) q.set("rnic_pass_token", params.rnic_pass_token);
-    return requestJson<RnicSearchResponse>(`/api/v1/rnic/search?${q.toString()}`);
+    return requestJson<RnicSearchResponse>(`/api/v1/rnic/search?${q.toString()}`, {}, true, true);
   },
 
   createRnicCheckoutPass: (payload: { buyer_email: string; success_url: string; cancel_url: string }) =>
@@ -1028,7 +1044,10 @@ export const montyApi = {
     if (params.pass_token) q.set("pass_token", params.pass_token);
     if (params.session_id) q.set("session_id", params.session_id);
     return requestJson<{ active: boolean; pass_token: string; expires_at?: string }>(
-      `/api/v1/billing/rnic-pass/verify?${q.toString()}`
+      `/api/v1/billing/rnic-pass/verify?${q.toString()}`,
+      {},
+      true,
+      true
     );
   },
 
