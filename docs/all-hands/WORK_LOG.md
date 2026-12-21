@@ -1550,3 +1550,11 @@ fin de la fonction (dernier `return None` de l'except)                   -> 215
 ```
 
 `get_optional_tenant` est donc bien en **`deps.py:194-215`** sur `main` ; `174-195` est la position dans l'arbre de la branche documentaire, qui dérive de `main` (51 commits derrière, 47 devant). Les 6 occurrences fautives de `174-195` dans `STATUS.md`, `WORK_LOG.md` et `DECISIONS.md` sont remplacées par `194-215`, et la ligne fautive du tableau du cycle 00-58 est marquée annulée. **Règle retenue** : un numéro de ligne se mesure via `GET /contents/<path>?ref=main`, jamais sur l'arbre de travail de la branche documentaire.
+
+### 9. Vérification du push documentaire `cc68426` (session ouverte à 02:18Z)
+
+Push : `cc68426`, auteur `openhands`, branche `docs/all-hands-mon-agent-team-2026-12-13` (PR #86), 4 fichiers `docs/all-hands/*`. CI du commit, run `50713236027` (`Monty CI`) : `Backend FastAPI & PostgreSQL Tests` **success** (`Ran 556 tests in 117.072s` + 4 tests RLS `OK`, job `156488304267`), `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard` **verts** ; `Android Kotlin Unit Tests` et `Emulator` rouges = **B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`). Aucun échec lié au push ; aucune correction de code nécessaire.
+
+Recoupements par API : `d5e26e8` = 2 fichiers **+81/−5** (`api-client.ts` +7/−5, spec +74) ; PR #125 tête `d5e26e8`, base `03c5933`, brouillon, **+310/−9** ; job `156486468542` → `26 passed (1.3m)` à 02:15:25Z ; job `156484950266` → `Ran 556 tests in 182.013s` ; **62 PR / 60 brouillons**, **365 branches**, **24 issues**.
+
+Deux sessions ayant traité ce push en parallèle (B-007), les horodatages futurs et le verdict 08 avaient déjà été corrigés par `1a8d02d`/`46a9cae` au moment de ce contrôle ; cette session n'ajoute que ce qui manquait : `BLOCKERS.md` B-004 (3 revues `COMMENTED` sur #125, revue 09 attendue) et la datation des mesures. La mutation « 1 failed / 4 passed » reste une mesure de l'auteur, non reproduite ici.

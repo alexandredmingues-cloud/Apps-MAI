@@ -316,7 +316,7 @@ Décisions :
 
 Décideur : MON-AGENT 00, cycle 00-58, après audit en lecture seule (API REST + GraphQL).
 
-Constat mesuré : `main` reste `03c5933` (2026-12-17T00:17:58Z) ; **62 PR ouvertes dont 60 brouillons**, **365 branches**, **24 issues** ; `reviewDecision = null` sur les 62 (aucune `APPROVED`) ; CI de `main` verte hors **B-003** (2 checks Android rouges). Trois affirmations des rapports 00-56 sont fausses : `deps.py:194-215` au lieu de **194-215** ; `25 passed (1.4m)` au lieu de **`25 passed (52.8s)`** ; « +1 branche » au lieu de **+12** (353 → 365).
+Constat mesuré : `main` reste `03c5933` (2026-12-17T00:17:58Z) ; **62 PR ouvertes dont 60 brouillons**, **365 branches**, **24 issues** ; `reviewDecision = null` sur les 62 (aucune `APPROVED`) ; CI de `main` verte hors **B-003** (2 checks Android rouges). Trois affirmations des rapports 00-56 sont fausses : `deps.py:174-195` au lieu de **194-215** (correction du 00-58 elle-même annulée au 00-60 : `main` = 194-215) ; `25 passed (1.4m)` au lieu de **`25 passed (52.8s)`** ; « +1 branche » au lieu de **+12** (353 → 365).
 
 Décisions :
 1. **Corriger les trois erreurs à la source** dans `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md` et `BLOCKERS.md`, avec la mesure qui les contredit. Un rapport qui cite une ligne de code ou une durée doit être recoupé avec le fichier et le log du job avant d'être repris.
