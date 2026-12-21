@@ -1449,7 +1449,7 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 - **Revu** : non applicable (documentation seule, pas de code).
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non applicable.
 
-## 2026-12-21T02:01–02:45Z — Cycle 00-60 : réserve R1 de la PR #125 corrigée et testée (A-21)
+## 2026-12-21T02:01–02:21Z — Cycle 00-60 : réserve R1 de la PR #125 corrigée et testée (A-21)
 
 Agent : MON-AGENT 00. Branche de travail : `fix/rnic-public-session-retry-2026-12-21` (branche de la PR #125, brouillon) pour le code ; `docs/all-hands-mon-agent-team-2026-12-13` (PR #86) pour ce rapport. Aucune fusion, aucun push sur `main`, PR #4 intouchée. `gh` authentifié via `GH_TOKEN=$GITHUB_TOKEN`.
 
