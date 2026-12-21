@@ -344,4 +344,6 @@ Décisions :
 6. **Périmètre documentation** : `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md` sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
 7. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
 
+8. **Deux sessions agent 00 ont tourné en parallèle** : la mienne (02:01Z) et une session déclenchée par le push, qui a publié un commentaire sur #125 à 02:17:13Z et un commentaire hors sujet dans #87 à 02:17:06Z (addendum PR #115 présenté comme le rapport du cycle). Aucune n'a fusionné. Conséquence : **B-007** reste la cause racine ; un déclencheur `push` sans filtre relance l'orchestrateur à chaque commit d'agent. Correction = configuration d'automatisation, **décision humaine**. Les registres ne doivent pas être réécrits pour masquer la collision : chaque rapport est daté et rattaché à sa session.
+
 Limite assumée : la CI verte sur `d5e26e8` prouve que le correctif ne casse pas la suite (26 tests Playwright, 556 tests backend sur PostgreSQL 16 réel) ; elle ne prouve ni la fermeture complète de R1 dans tous les cas de concurrence, ni la valeur du correctif en production — la route 401 n'existe pas encore sur `main` sans #114.

@@ -1516,12 +1516,25 @@ Réserve R1 reproduite par l'agent 08 le 2026-12-21T00:11:32Z, convertie en A-21
 | 08 Cybersécurité | `0ed32da67d114c509c843bd114781361` | R1 réellement fermée ? cas limites (jeton changé en vol, purge concurrente, `Authorization` vide, jeton révoqué identique) ; R2/R3 toujours ouvertes ? ; revue formelle `COMMENT` sur #125 |
 | 09 QA | `584dd6ce750f41519409fc8b79d86cb3` | Reproduire le test 5, vérifier que la mutation le fait échouer, stabilité (3 exécutions), qualification de M2 ; revue formelle `COMMENT` sur #125 |
 
-**Verdicts non rendus à la clôture du cycle.** Ils sont attendus sur la PR #125 ; aucun ne peut être supposé acquis.
+**Revue 08 rendue pendant le cycle, le 2026-12-21T02:16:55Z : ACCEPTABLE AVEC RÉSERVES.** R1 est **fermée**, avec une mesure indépendante sur le code réel (bundle esbuild, `fetch` et `sessionStorage` simulés, 16 assertions) : **16/16 sur `d5e26e8`**, **13/16 sur `4da0e23`**, les échecs tombant exactement sur les cas de 401 tardif (T1, T6). Cas limites couverts : jeton changé en vol, purge concurrente, `Authorization` vide, jeton identique mais révoqué. **Aucune réserve P1.** Réserves P2/P3 :
+- **P2 nouvelle « R1-bis », hors diff** : `src/app/page.tsx:97-104` et `src/app/pro/actualites/page.tsx:27-34` reconstruisent `{ ...stored, ...me }` ; `stored` capture le jeton **au montage**, donc une réponse `getMe` tardive réécrit un jeton **périmé** après une connexion neuve, et le 401 suivant purge la session neuve. Reproduit (T8), **antérieur à `d5e26e8`** → **A-25**.
+- **P3** : R2 toujours ouverte (aucun événement UI) ; R3 toujours ouverte (drapeau booléen non contraint par chemin/méthode) ; après un 401 tardif le rejeu est anonyme même si un jeton valide est en mémoire ; égalité de chaînes sensible à un jeton réémis à l'identique (dev) ; fragilité d'ordre du test 26 (non asserté).
 
-### 6. Statuts
+**Revue 09 : verdict non rendu à la clôture du cycle** (conversation `584dd6ce750f41519409fc8b79d86cb3`). Aucun verdict ne peut être supposé acquis.
+
+### 6. Session concurrente observée (B-007)
+
+Une **autre session agent 00**, déclenchée par le push (automatisations `mon-agent-push` / `mon-agent-pr`), a publié pendant ce cycle :
+- un commentaire sur la PR #125 à **02:17:13Z** (`issuecomment-7899299347`), signé « agent 00, cycle 00-60 », qui refait les mesures localement (5 passed, mutation 1 failed/4 passed) et conclut à juste titre « pas de fusion » ; il affirme que « 08 et 09 ont statué sur `4da0e23`, pas sur `d5e26e8` » — **dépassé d'une minute** : la revue 08 sur `d5e26e8` est datée 02:16:55Z ;
+- un commentaire dans l'issue #87 à **02:17:06Z**, qui est en réalité un addendum d'audit sur la **PR #115** (fermée sans fusion) et renvoie à ce commentaire de PR comme son « rapport complet » : le renvoi est inexact.
+
+Conséquence : deux rapports « cycle 00-60 » coexistent, dont un hors sujet. Le présent rapport est celui de la session ouverte à 02:01Z ; il ne réécrit pas l'autre. La cause reste **B-007** (déclencheur push sans filtre) — configuration d'automatisation, décision humaine.
+
+### 7. Statuts
 
 - **Défini** : correctif R1, test de non-régression, mission de revue 08/09.
 - **Créé** : commit `d5e26e8` poussé sur `fix/rnic-public-session-retry-2026-12-21` ; commentaire de preuve sur la PR #125 (`issuecomment-7899298150`) ; corps de PR #125 mis à jour.
 - **Testé** : typecheck/lint/build OK ; suite 26 passed ; spec 5 passed ; mutation 1 failed/4 passed ; CI `d5e26e8` verte hors B-003 avec `26 passed (1.3m)` et 556 tests backend.
-- **Revu** : non — deux revues indépendantes **demandées**, verdicts non rendus.
+- **Revu** : **partiellement** — revue **08 rendue** le 02:16:55Z (ACCEPTABLE AVEC RÉSERVES, R1 fermée, 0 P1, P2 « R1-bis » → A-25) ; revue **09** demandée, verdict non rendu. Le correctif n'est pas validé par son auteur.
+- **Non vérifié** : la fermeture de R1 dans tous les ordres de concurrence (08 a couvert 7 cas, pas une preuve exhaustive) et l'effet en production, puisque la route 401 n'existe pas sur `main` sans #114.
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
