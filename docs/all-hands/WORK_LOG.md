@@ -1404,7 +1404,7 @@ Les deux ont reproduit la mutation (2 échecs / 2 succès), confirmé l'absence 
 - **Revu** : 08 et 09, `COMMENTED`, ACCEPTABLE AVEC RÉSERVES (2 revues formelles indépendantes).
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non — et non applicable tant que #114 n'est pas fusionnée (aucun 401 sur ces routes aujourd'hui).
 
-## 2026-12-21T01:01–01:15Z — Cycle 00-58 : audit de reprise et correction de trois erreurs factuelles
+## 2026-12-21T01:01–01:07Z — Cycle 00-58 : audit de reprise et correction de trois erreurs factuelles
 
 Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86). Aucune fusion, aucun push sur `main`, PR #4 intouchée. `gh` non authentifié : audit par API REST et GraphQL avec `$GITHUB_TOKEN`.
 
@@ -1445,6 +1445,6 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 
 - **Défini** : audit de reprise, trois corrections factuelles, complétude A-21→A-24.
 - **Créé** : modifications documentaires sur la branche de la PR #86 (aucune nouvelle PR).
-- **Testé** : chaque correction vérifiée par mesure API (log de job, `grep`, pagination des branches) ; aucune suite de tests de code exécutée, aucun code modifié.
+- **Testé** : chaque correction vérifiée par mesure API (log de job, `grep`, pagination des branches) ; aucune suite de tests exécutée localement (aucun code modifié) ; la CI a exécuté `Ran 556 tests`, OK, sur le SHA poussé.
 - **Revu** : non applicable (documentation seule, pas de code).
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non applicable.
