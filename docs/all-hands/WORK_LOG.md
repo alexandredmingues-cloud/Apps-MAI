@@ -1388,7 +1388,7 @@ Agent : MON-AGENT 00 (« Hands »), d'après l'ordre de travail humain du 2026-1
 | 09 QA | `c5becf8bd0c64785be9542affac4144a` | 2026-12-21T00:19:30Z | **ACCEPTABLE AVEC RÉSERVES** |
 
 Les deux ont reproduit la mutation (2 échecs / 2 succès), confirmé l'absence de rejeu hors des 3 GET publics et l'absence de double soumission, et **convergent sur un défaut de fond** :
-- **Prémisse A-18 non reproductible sur le backend de `main`** : `get_optional_tenant` (`deps.py:174-195`) renvoie `None` sur tout échec ; 09 mesure que les 3 routes répondent **200** avec `Bearer expired.garbage.token` (FastAPI 0.168.0) et que `tests.test_rnic_tenant_revalidation` (13 tests) est vert. Le correctif est donc **inerte** face au backend actuel ; le 401 n'existe qu'avec **#114** (non fusionnée) ou via un intermédiaire. Aucune trace de 401 réel n'est fournie.
+- **Prémisse A-18 non reproductible sur le backend de `main`** : `get_optional_tenant` (`deps.py:194-215`) renvoie `None` sur tout échec ; 09 mesure que les 3 routes répondent **200** avec `Bearer expired.garbage.token` (FastAPI 0.168.0) et que `tests.test_rnic_tenant_revalidation` (13 tests) est vert. Le correctif est donc **inerte** face au backend actuel ; le 401 n'existe qu'avec **#114** (non fusionnée) ou via un intermédiaire. Aucune trace de 401 réel n'est fournie.
 - **R1** (08, bas, reproduit) : un 401 tardif d'un ancien jeton peut purger une session plus récente → correctif : ne purger que si `inMemoryToken === usedToken`.
 - **R3** (08, moyen) : le drapeau n'est contraint ni par le chemin ni par la méthode → liste blanche + garde GET.
 - **M2** (09) : le test 4 ne vérifie pas la **conservation** de la session sur 401 protégé ; mutation « purge sur tout 401 » → **4 passed** (garde-fou vide sur ce point).
@@ -1426,7 +1426,7 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 
 | Erreur | Mesure réelle | Correction |
 |---|---|---|
-| `get_optional_tenant` situé `deps.py:194-215` | la fonction va de la ligne **174** (`async def`) à la ligne **195** (`return None` de l'`except`) ; 194-215 est faux | `174-195` dans `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md` (3 occurrences) |
+| ~~`get_optional_tenant` situé `deps.py:194-215`~~ **correction du 00-58 erronée, annulée au 00-60** | Mesure sur `main` (`GET /contents/monty-saas/backend/app/api/v1/deps.py?ref=main`, 235 lignes) : `async def get_optional_tenant` est à la ligne **194**, le dernier `return None` de l'`except` à la ligne **215** → **194-215 est juste**. Le 00-58 avait mesuré l'arbre de la branche documentaire, qui dérive de `main` (51 commits derrière, 47 devant) et où la fonction tombe en **174-195**. | **Annulé** : la valeur `174-195` écrite au 00-58 est remplacée par `194-215` dans `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md` ; règle : lire le fichier via `?ref=main` avant d'affirmer un numéro de ligne |
 | Log Playwright `25 passed (1.4m)` | log du job `156446165040` : **`25 passed (52.8s)`** ; job complet 122 s (00:18:08→00:20:10Z), étape « Run Playwright E2E » 54 s (00:19:13→00:20:07Z) | `25 passed (52.8s)` dans `WORK_LOG.md` |
 | Dette « +1 branche depuis 00-54 » | 00-54 mesurait **353** branches, 00-56 en mesure **365** : **+12**, pas +1 (les PR passent bien de 61 à 62, +1) | `+12 branches (353 → 365)` dans `BLOCKERS.md` (B-004) |
 
@@ -1538,3 +1538,15 @@ Conséquence : deux rapports « cycle 00-60 » coexistent, dont un hors sujet. L
 - **Revu** : **partiellement** — revue **08 rendue** le 02:16:55Z (ACCEPTABLE AVEC RÉSERVES, R1 fermée, 0 P1, P2 « R1-bis » → A-25) ; revue **09** demandée, verdict non rendu. Le correctif n'est pas validé par son auteur.
 - **Non vérifié** : la fermeture de R1 dans tous les ordres de concurrence (08 a couvert 7 cas, pas une preuve exhaustive) et l'effet en production, puisque la route 401 n'existe pas sur `main` sans #114.
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+
+### 8. Correction supplémentaire — la « correction » du cycle 00-58 sur `deps.py` était fausse
+
+Le cycle 00-58 avait remplacé `194-215` par `174-195` en affirmant avoir mesuré `main`. Mesure refaite ici par l'API, sur `main` et non sur la branche documentaire :
+
+```
+GET /repos/.../contents/monty-saas/backend/app/api/v1/deps.py?ref=main   -> 235 lignes
+grep -n "async def get_optional_tenant"                                  -> 194
+fin de la fonction (dernier `return None` de l'except)                   -> 215
+```
+
+`get_optional_tenant` est donc bien en **`deps.py:194-215`** sur `main` ; `174-195` est la position dans l'arbre de la branche documentaire, qui dérive de `main` (51 commits derrière, 47 devant). Les 6 occurrences fautives de `174-195` dans `STATUS.md`, `WORK_LOG.md` et `DECISIONS.md` sont remplacées par `194-215`, et la ligne fautive du tableau du cycle 00-58 est marquée annulée. **Règle retenue** : un numéro de ligne se mesure via `GET /contents/<path>?ref=main`, jamais sur l'arbre de travail de la branche documentaire.
