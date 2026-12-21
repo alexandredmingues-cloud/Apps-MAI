@@ -292,3 +292,20 @@ Décisions :
 5. **Aucune correction appliquée par l'agent 00 à la PR #114 dans ce cycle** : elle appartient à une session antérieure et une revue vient d'être rendue ; modifier le diff après revue rendrait les verdicts caducs sans nouvelle revue. Les correctifs A-18/A-20 iront sur une branche dédiée ou sur la branche de la PR avec nouvelle revue.
 
 Périmètre : documentation seulement. Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.
+
+## Décision du cycle 00-56 — 2026-12-21
+
+### D-2026-12-21-01 — Un correctif client sur 401 n'est livré que comme durcissement défensif tant que la prémisse n'est pas reproductible ; les réserves des revues deviennent des tâches
+
+Décideur : MON-AGENT 00, sur ordre humain du 2026-12-20T18:54Z (issue #93, A-18) et sur les revues indépendantes 08 (sécurité) et 09 (QA) de la PR #125.
+
+Constat mesuré (lecture seule, API REST + exécution locale + CI) :
+1. **Livrable** : PR **#125** (brouillon, tête `4da0e23b`, base `main` `03c5933`, 2 fichiers +234/−9). `requestJson()` accepte `retryPublicOn401` (défaut `false`) ; sur 401 d'un endpoint public ayant envoyé un jeton, `persistSession(null)` puis **une seule** reprise sans `Authorization`, activée seulement sur `/rnic/access-status`, `/rnic/search`, `/billing/rnic-pass/verify` (GET). 4 tests Playwright. Preuves : typecheck/lint/build OK, Playwright **4 passed**, **mutation → 2 failed / 2 passed**, CI `4da0e23b` verte hors B-003 (Playwright E2E `success`, 25 passed, backend PostgreSQL 16 réel).
+2. **Prémisse non reproductible** : sur le backend de `main`, `get_optional_tenant` (`deps.py:194-215`) renvoie `None` sur **tout** échec ; les 3 routes répondent **200** avec un jeton invalide (mesuré par 09, FastAPI 0.168.0). Le 401 décrit dans A-18 n'existe donc **que** si la PR **#114** (fail-closed, non fusionnée) est en face, ou via un intermédiaire (proxy/CDN). Le correctif est **inerte** face au backend actuel.
+3. **Réserves** : R1 (bas, reproduit) un 401 tardif d'un ancien jeton peut purger une session plus récente ; R2 purge silencieuse sans notification UI ; R3 (moyen) le drapeau n'est contraint ni par le chemin ni par la méthode ; M2 le test 4 n'assure pas la **conservation** de la session sur 401 protégé (mutation « purge sur tout 401 » reste verte) ; `/rnic-pass/verify` armé mais non testé.
+
+Décisions :
+1. **La PR #125 n'est pas fusionnée et reste brouillon.** Motifs : prémisse non prouvée sur `main`, réserves R1/R3/M2 non traitées, `main` non protégée (B-002), B-003 rouge.
+2. **A-18 est requalifié** : non pas « corrigé et prouvé », mais **durcissement défensif livré** ; la correction effective dépend de la fusion de #114 (qui produit le 401) ou d'une trace réelle d'un 401 intermédiaire. #125 et #114 sont **complémentaires**.
+3. **Le diff de #125 n'est pas modifié après revue dans ce cycle.** Les réserves deviennent des tâches bornées pour le cycle suivant : **A-21** (R1 : ne purger que si `inMemoryToken === usedToken`), **A-22** (R3 : liste blanche de chemins + garde de méthode GET), **A-23** (M2 : asserter la conservation de la session sur 401 protégé, et couvrir un POST protégé + `/rnic-pass/verify`), **A-24** (R2 : signal `session-expired` / message UI, à arbitrer avec #114).
+4. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.** Documentation sur la branche de la PR #86 uniquement (D-2026-12-17-02).

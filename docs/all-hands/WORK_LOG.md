@@ -1357,3 +1357,49 @@ Les deux délégations ont rendu leur verdict **dans le même cycle**, par des r
 **Décision : la PR #114 reste non fusionnée.** Motifs : brouillon ; `main` non protégée (B-002) ; **B-003 rouge sur son SHA** (secret Firebase, sans lien avec le diff) ; réserve P2 A-18 non traitée ; et les deux verdicts sont `COMMENTED` — ils ne valent pas approbation formelle, le jeton appartenant à l'auteur de la PR.
 
 **Note de méthode** : ces deux revues sont la première vérification de ce dépôt qui soit à la fois indépendante du code examiné, publiée comme revue formelle et appuyée sur une mutation réelle. Les cycles 00-37 et 00-45 avaient produit des vérifications de la même PR par son propre auteur ; elles sont requalifiées en mesures techniques par D-2026-12-20-02.
+
+## 2026-12-21T00:01–00:20Z — Cycle 00-56 : A-18 — reprise anonyme unique des endpoints publics RNIC (PR #125, brouillon)
+
+Agent : MON-AGENT 00 (« Hands »), d'après l'ordre de travail humain du 2026-12-20T18:54Z (issue #93, cycle 00-55) qui désigne « Hands / agent 07 Frontend + agent 09 QA ». Branche dédiée : `fix/rnic-public-session-retry-2026-12-21`, créée depuis `main` `03c59332228ea8acb2fbb745ef033c55f2dc95ad`. Aucune fusion, aucun push sur `main`, PR #4 intouchée.
+
+### État réel mesuré (API REST)
+- `main` `03c5933` (2026-12-17T00:17:58Z), **inchangé depuis 4 j 0 h** ; CI de `main` : 5 checks verts + 2 Android rouges = **B-003** (runs `49939970671`, `49939970449`).
+- **62 PR ouvertes dont 60 brouillons**, **365 branches**, **24 issues ouvertes** ; issue #87 à 129 commentaires au relevé.
+- A-18 reconfirmé sur `03c5933` : `requestJson()` (`api-client.ts:137-150`) lève sur 401 sans reprise ; `NotariesAndRnicPanel.handleSearchRnic` affiche `err.message` ; `coproprietes/page.tsx` n'appelle pas `getMe()`.
+
+### Livrable — PR #125 (brouillon, tête `4da0e23b`, 2 fichiers +234/−9)
+- `monty-saas/frontend/src/lib/api-client.ts` : `requestJson(path, init, includeAuth, retryPublicOn401=false)`. Sur **401** d'un endpoint public ayant réellement envoyé un jeton : `persistSession(null)` puis **une seule** reprise sans `Authorization`. Activé uniquement sur `/api/v1/rnic/access-status`, `/api/v1/rnic/search`, `/api/v1/billing/rnic-pass/verify` (tous GET). Aucun endpoint protégé/CRM rejoué ; aucun POST ⇒ pas de double soumission ; pas de boucle (le 2e appel n'envoie pas de jeton).
+- `monty-saas/frontend/e2e/rnic-public-session-retry.spec.ts` : 4 tests Playwright (matrice retry/non-retry).
+
+### Preuves locales (poste : Node 24.22.3, npm 12.2.2, Playwright 1.65.2, Chromium 159)
+- `npm ci` OK ; `npm run typecheck` OK ; `npm run lint` (`--max-warnings 0`) OK ; `npm run build` (production, 14 routes) OK.
+- `npx playwright test rnic-public-session-retry.spec.ts` → **4 passed** (14.8 s). Backend/PostgreSQL indisponibles localement : faux backend sur `127.0.0.1:8100` pour `webServer`, routes RNIC/auth **interceptées** par `page.route` (le vrai code client est exercé).
+- **Mutation** : `git checkout -- api-client.ts` (ancien `requestJson`) puis relance → **2 failed / 2 passed**. Échec mesuré : `Expected length: 2 / Received length: 1 / ["Bearer stale-expired-token"]` (aucune reprise sans correctif). Tests 3 (aucun jeton) et 4 (endpoint protégé non rejoué) restent verts. Correctif restauré.
+
+### CI sur le SHA exact `4da0e23b`
+- Run push `50698738926` **success** : `Backend tests with PostgreSQL 16` job `156442478433` (00:07:55→00:11:11Z), `Frontend lint, typecheck and production build` job `156442478700`, **`Playwright E2E` job `156443737359` (00:11:19→00:13:56Z)**.
+- Run PR `50698762931` **success** : `Backend tests with PostgreSQL 16` job `156444703817`, `Frontend` job `156444704511`, **`Playwright E2E` job `156446165040` (00:20:10Z)**, log `25 passed (1.4m)` — dont les 4 tests de la spec — **backend PostgreSQL 16 réel**.
+- Rouges : `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` = **B-003**, identiques sur `main`, hors périmètre web.
+
+### Revues indépendantes (déléguées, lecture seule) — publiées sur #125
+| Rôle | Conversation | Revue publiée | Verdict |
+|---|---|---|---|
+| 08 Cybersécurité | `1307ec7ce4de4003bc3959ad97651a90` | 2026-12-21T00:11:32Z | **ACCEPTABLE AVEC RÉSERVES** |
+| 09 QA | `c5becf8bd0c64785be9542affac4144a` | 2026-12-21T00:19:30Z | **ACCEPTABLE AVEC RÉSERVES** |
+
+Les deux ont reproduit la mutation (2 échecs / 2 succès), confirmé l'absence de rejeu hors des 3 GET publics et l'absence de double soumission, et **convergent sur un défaut de fond** :
+- **Prémisse A-18 non reproductible sur le backend de `main`** : `get_optional_tenant` (`deps.py:194-215`) renvoie `None` sur tout échec ; 09 mesure que les 3 routes répondent **200** avec `Bearer expired.garbage.token` (FastAPI 0.168.0) et que `tests.test_rnic_tenant_revalidation` (13 tests) est vert. Le correctif est donc **inerte** face au backend actuel ; le 401 n'existe qu'avec **#114** (non fusionnée) ou via un intermédiaire. Aucune trace de 401 réel n'est fournie.
+- **R1** (08, bas, reproduit) : un 401 tardif d'un ancien jeton peut purger une session plus récente → correctif : ne purger que si `inMemoryToken === usedToken`.
+- **R3** (08, moyen) : le drapeau n'est contraint ni par le chemin ni par la méthode → liste blanche + garde GET.
+- **M2** (09) : le test 4 ne vérifie pas la **conservation** de la session sur 401 protégé ; mutation « purge sur tout 401 » → **4 passed** (garde-fou vide sur ce point).
+- **R2** (08, bas) : purge silencieuse, sans signal UI. `/rnic-pass/verify` armé mais non testé.
+
+### Décision
+**PR #125 non fusionnée, maintenue en brouillon.** A-18 requalifié en **durcissement défensif livré** (pas « corrigé prouvé ») : #125 et #114 sont complémentaires. Le diff n'est pas modifié après revue dans ce cycle ; les réserves deviennent **A-21** (R1), **A-22** (R3), **A-23** (M2 + couverture verify/POST), **A-24** (R2) pour le cycle suivant (D-2026-12-21-01). Aucune fusion, aucun push sur `main`, aucune PR fermée.
+
+### Statuts
+- **Défini** : correctif A-18, matrice de tests, requalification en durcissement défensif.
+- **Créé** : branche `fix/rnic-public-session-retry-2026-12-21`, commit `4da0e23`, PR #125 (brouillon), 2 conversations de revue.
+- **Testé** : typecheck/lint/build OK ; Playwright 4 passed local + mutation 2 failed/2 passed ; CI `4da0e23b` verte hors B-003 (Playwright 25 passed, backend PG16 réel).
+- **Revu** : 08 et 09, `COMMENTED`, ACCEPTABLE AVEC RÉSERVES (2 revues formelles indépendantes).
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non — et non applicable tant que #114 n'est pas fusionnée (aucun 401 sur ces routes aujourd'hui).
