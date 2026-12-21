@@ -1412,7 +1412,7 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 
 | Élément | Mesure | Preuve |
 |---|---|---|
-| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, committer 2026-12-17T00:17:58Z — **inchangé depuis 4 j 0 h 43 min** | `GET /branches/main` |
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, committer 2026-12-17T00:17:58Z — **inchangé depuis 4 j 0 h 49 min** | `GET /branches/main` |
 | CI de `main` | 5 verts : `Backend FastAPI & PostgreSQL Tests`, `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Supabase Preview` (skipped) — **2 rouges** : `Android Kotlin Unit Tests & Firebase Config Check`, `Emulator install, launch, auth & backend calls` = **B-003** | `GET /commits/03c5933/check-runs` |
 | PR ouvertes | **62**, dont **60 brouillons** ; 2 non-brouillons : #30 (CI `FAILURE`) et #1 | GraphQL `pullRequests(states: OPEN)` |
 | Revues formelles | `reviewDecision = null` sur **les 62** ; **aucune revue `APPROVED`**. Revues existantes : #125 (2 `COMMENTED`, 08 le 2026-12-21T00:11:32Z, 09 le 00:19:30Z), #114 et #107 (compte du propriétaire) | GraphQL + `GET /pulls/{n}/reviews` |
