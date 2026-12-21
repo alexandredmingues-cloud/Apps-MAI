@@ -326,3 +326,22 @@ Décisions :
 5. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
 
 Limite assumée : la correction documentaire ne prouve pas la qualité du code ; elle rend seulement les registres conformes aux mesures. Les dettes B-001 à B-011 restent ouvertes.
+
+## Décision du cycle 00-60 — 2026-12-21
+
+### D-2026-12-21-03 — R1 de la PR #125 est corrigée sur la branche existante, sans nouvelle PR ni modification de la revue acquise
+
+Décideur : MON-AGENT 00, cycle 00-60, après audit en lecture seule et exécution locale des tests.
+
+Constat mesuré : `main` reste `03c5933` (2026-12-17T00:17:58Z), inchangé depuis **4 j 1 h 43 min** ; **62 PR ouvertes dont 60 brouillons**, **365 branches**, **24 issues** ; issue #87 à 135 commentaires ; CI de `main` verte hors **B-003**. La réserve **R1** de la revue 08 sur #125 (un 401 tardif d'un ancien jeton purge une session plus récente) était la seule réserve de cette PR à la fois **bornée**, **sans dépendance** et **reproductible** localement.
+
+Décisions :
+1. **Traiter R1 (A-21) par un commit sur la branche existante** de la PR #125 (`d5e26e8`), pas par une nouvelle PR : la dette de backlog (B-004, 62 PR) interdit d'empiler un nouveau point d'entrée pour un correctif d'une fonction. Le correctif compare le jeton réellement envoyé à celui présent en mémoire avant toute purge ; la reprise anonyme unique est inchangée.
+2. **Exiger un test qui puisse échouer** : le 5e cas retient le 401 du jeton périmé, établit une session neuve par une vraie connexion, puis relâche le 401. Preuve par mutation : comparaison retirée → **1 failed / 4 passed**. Aucun test n'est déclaré garde-fou sans mutation reproduite.
+3. **R2, R3 et M2 ne sont pas traités dans ce cycle** : ils restent A-22, A-23 (partiellement couverte par le test 5) et A-24. Ne pas élargir le diff au-delà de la réserve traitée.
+4. **Demander deux revues indépendantes** (08 sécurité, 09 QA) sur le SHA exact `d5e26e8`, y compris la reproduction de la mutation. Un correctif d'agent 00 ne peut pas être validé par l'agent 00 (fiche de rôle).
+5. **La PR #125 reste brouillon et non fusionnée** : `main` non protégée (B-002), B-003 rouge, prémisse de A-18 toujours non reproductible sur le backend de `main` tant que **#114** n'est pas fusionnée, et verdicts de revue non rendus.
+6. **Périmètre documentation** : `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md` sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+7. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
+
+Limite assumée : la CI verte sur `d5e26e8` prouve que le correctif ne casse pas la suite (26 tests Playwright, 556 tests backend sur PostgreSQL 16 réel) ; elle ne prouve ni la fermeture complète de R1 dans tous les cas de concurrence, ni la valeur du correctif en production — la route 401 n'existe pas encore sur `main` sans #114.

@@ -1448,3 +1448,80 @@ Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-1
 - **Testé** : chaque correction vérifiée par mesure API (log de job, `grep`, pagination des branches) ; aucune suite de tests exécutée localement (aucun code modifié) ; la CI a exécuté `Ran 556 tests`, OK, sur le SHA poussé.
 - **Revu** : non applicable (documentation seule, pas de code).
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non applicable.
+
+## 2026-12-21T02:01–02:45Z — Cycle 00-60 : réserve R1 de la PR #125 corrigée et testée (A-21)
+
+Agent : MON-AGENT 00. Branche de travail : `fix/rnic-public-session-retry-2026-12-21` (branche de la PR #125, brouillon) pour le code ; `docs/all-hands-mon-agent-team-2026-12-13` (PR #86) pour ce rapport. Aucune fusion, aucun push sur `main`, PR #4 intouchée. `gh` authentifié via `GH_TOKEN=$GITHUB_TOKEN`.
+
+### 1. Audit en lecture seule — état mesuré
+
+| Élément | Mesure | Preuve |
+|---|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, committer 2026-12-17T00:17:58Z — **inchangé depuis 4 j 1 h 43 min** | `GET /commits/main` |
+| PR ouvertes | **62**, dont **60 brouillons** | `GET /pulls?state=open` paginé |
+| Branches | **365** | `GET /branches` paginé |
+| Issues ouvertes | **24** | `GET /issues?state=open` |
+| Issue #87 | **135** commentaires, dernier 2026-12-21T01:13:27Z | `GET /issues/87/comments` paginé |
+| CI de `main` | verte hors **B-003** (2 checks Android rouges) | inchangé depuis 00-58 |
+| PR #125 | tête `4da0e23b`, base `main` `03c5933`, brouillon, `MERGEABLE`, 2 fichiers (+234/−9), 2 revues `COMMENTED` (08 et 09) | `GET /pulls/125` |
+
+### 2. Tâche bornée retenue : A-21 (P2) — R1 « un 401 tardif purge une session plus récente »
+
+Réserve R1 reproduite par l'agent 08 le 2026-12-21T00:11:32Z, convertie en A-21 au cycle 00-58. Choisie parce qu'elle est **réversible**, **bornée à une fonction**, **sans dépendance** (pas besoin de #114) et qu'elle ferme un défaut fonctionnel réel d'une PR déjà revue — sans créer une 63e PR (dette B-004).
+
+**Correctif** — `monty-saas/frontend/src/lib/api-client.ts`, `requestJson()` :
+
+```diff
+-  const tokenWasSent = includeAuth && Boolean(inMemoryToken);
++  const tokenUsed = includeAuth && inMemoryToken ? inMemoryToken : null;
+   let res = await send(includeAuth);
+-  if (res.status === 401 && tokenWasSent && retryPublicOn401) {
+-    persistSession(null);
++  if (res.status === 401 && tokenUsed && retryPublicOn401) {
++    if (inMemoryToken === tokenUsed) persistSession(null);
+     res = await send(false);
+   }
+```
+
+**Test de non-régression** — 5e cas de `monty-saas/frontend/e2e/rnic-public-session-retry.spec.ts` : session périmée semée ; `GET /auth/me` → 200 (le jeton périmé reste en mémoire) ; `GET /rnic/search` avec `Authorization` **retenu** côté route ; une **connexion réelle** (`POST /api/v1/auth/login` intercepté → `fresh-valid-token`) établit une session neuve ; le 401 est relâché → la reprise anonyme a lieu et la session neuve doit **survivre**.
+
+### 3. Preuves exécutées (poste local : Node 24.22.3, npm 12.2.2, backend FastAPI réel `uvicorn` en repli mémoire, `ENABLE_DEV_AUTH=true`, sans PostgreSQL)
+
+| Contrôle | Résultat |
+|---|---|
+| `npm run typecheck` | OK |
+| `npm run lint` (`--max-warnings 0`) | OK |
+| `npm run build` | OK |
+| `npx playwright test` (suite complète) | **26 passed (1.1m)** |
+| `npx playwright test e2e/rnic-public-session-retry.spec.ts` | **5 passed (17.0s)** |
+| **Mutation R1** : comparaison `inMemoryToken === tokenUsed` retirée, test 5 conservé | **1 failed / 4 passed** — échec sur `expect(stored).toContain("fresh-valid-token")` : la session neuve est purgée, donc le garde-fou n'est pas vide |
+| Mutation A-18 (mesurée au cycle 00-56, rappel) | 2 failed / 2 passed |
+
+### 4. CI sur `d5e26e8`
+
+| Check | Résultat |
+|---|---|
+| `Playwright E2E (CRM acquéreur/vendeur)` | **success — `26 passed (1.3m)`** (job `156486468542`, 02:15:25Z) |
+| `Backend tests with PostgreSQL 16` | **success** — `Ran 556 tests in 182.013s` (job `156484950266`) |
+| `Backend FastAPI & PostgreSQL Tests` | success |
+| `Frontend Next.js Typecheck & Build`, `Frontend lint, typecheck and production build` | success |
+| `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` | success |
+| `Supabase Preview` | skipped |
+| `Android Kotlin Unit Tests & Firebase Config Check`, `Emulator install, launch, auth & backend calls` | **failure = B-003** (secret Firebase, préexistant, hors périmètre web) |
+
+### 5. Revues indépendantes déléguées (2, plafond du cycle)
+
+| Agent | Conversation | Mission |
+|---|---|---|
+| 08 Cybersécurité | `0ed32da67d114c509c843bd114781361` | R1 réellement fermée ? cas limites (jeton changé en vol, purge concurrente, `Authorization` vide, jeton révoqué identique) ; R2/R3 toujours ouvertes ? ; revue formelle `COMMENT` sur #125 |
+| 09 QA | `584dd6ce750f41519409fc8b79d86cb3` | Reproduire le test 5, vérifier que la mutation le fait échouer, stabilité (3 exécutions), qualification de M2 ; revue formelle `COMMENT` sur #125 |
+
+**Verdicts non rendus à la clôture du cycle.** Ils sont attendus sur la PR #125 ; aucun ne peut être supposé acquis.
+
+### 6. Statuts
+
+- **Défini** : correctif R1, test de non-régression, mission de revue 08/09.
+- **Créé** : commit `d5e26e8` poussé sur `fix/rnic-public-session-retry-2026-12-21` ; commentaire de preuve sur la PR #125 (`issuecomment-7899298150`) ; corps de PR #125 mis à jour.
+- **Testé** : typecheck/lint/build OK ; suite 26 passed ; spec 5 passed ; mutation 1 failed/4 passed ; CI `d5e26e8` verte hors B-003 avec `26 passed (1.3m)` et 556 tests backend.
+- **Revu** : non — deux revues indépendantes **demandées**, verdicts non rendus.
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
