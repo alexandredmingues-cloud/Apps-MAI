@@ -204,3 +204,77 @@ test("endpoint protégé : un 401 n'est jamais rejoué en anonyme", async ({ pag
   expect(meAuth).toHaveLength(1);
   expect(meAuth[0]).not.toBeNull();
 });
+
+const FRESH_SESSION = {
+  access_token: "fresh-valid-token",
+  user_id: "usr-fresh",
+  agency_id: "agency-fresh",
+  role: "AGENT",
+  permissions: ["crm.read"],
+};
+
+test("401 tardif d'un ancien jeton : la session plus récente n'est pas purgée", async ({ page }) => {
+  const searchAuth: Array<string | null> = [];
+  let releaseStale401: () => void = () => {};
+  const stale401Held = new Promise<void>((resolve) => {
+    releaseStale401 = resolve;
+  });
+  let staleRequestSent: () => void = () => {};
+  const staleRequestSeen = new Promise<void>((resolve) => {
+    staleRequestSent = resolve;
+  });
+
+  await seedStaleSession(page);
+
+  await page.route("**/api/v1/auth/me", (route) => {
+    if (preflight(route)) return;
+    return fulfillJson(route, 200, {
+      user_id: "usr-stale",
+      agency_id: "agency-stale",
+      role: "BUYER",
+      permissions: [],
+    });
+  });
+  await page.route("**/api/v1/auth/login", (route) => {
+    if (preflight(route)) return;
+    return fulfillJson(route, 200, FRESH_SESSION);
+  });
+  await page.route("**/api/v1/rnic/access-status*", (route) => {
+    if (preflight(route)) return;
+    return fulfillJson(route, 200, ACCESS_STATUS_ANON);
+  });
+  await page.route("**/api/v1/rnic/search*", async (route) => {
+    if (preflight(route)) return;
+    const auth = route.request().headers()["authorization"] ?? null;
+    searchAuth.push(auth);
+    if (auth) {
+      // Retient le 401 du jeton périmé jusqu'à ce qu'une session plus récente existe.
+      staleRequestSent();
+      await stale401Held;
+      return fulfillJson(route, 401, { detail: "Invalid or expired token" });
+    }
+    return fulfillJson(route, 200, SEARCH_OK);
+  });
+
+  await gotoCoproprietesWithInMemoryToken(page);
+  await searchRnic(page);
+  await staleRequestSeen;
+
+  // Session plus récente établie pendant que le 401 du jeton périmé est en vol.
+  await page.locator('a[href="/"]').first().click();
+  await page.getByPlaceholder("E-mail professionnel").fill("agent@agence.fr");
+  await page.getByPlaceholder("Mot de passe (≥ 8 caractères)").fill("motdepasse123");
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect
+    .poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), SESSION_KEY))
+    .toContain("fresh-valid-token");
+
+  releaseStale401();
+  await page.waitForTimeout(750);
+
+  // Le 401 tardif rejoue en anonyme mais ne détruit pas la session récente.
+  expect(searchAuth).toHaveLength(2);
+  expect(searchAuth[1]).toBeNull();
+  const stored = await page.evaluate((key) => window.sessionStorage.getItem(key), SESSION_KEY);
+  expect(stored).toContain("fresh-valid-token");
+});

@@ -149,13 +149,15 @@ async function requestJson<T>(
     }
     return fetch(`${API_BASE}${path}`, { ...init, headers });
   };
-  const tokenWasSent = includeAuth && Boolean(inMemoryToken);
+  const tokenUsed = includeAuth && inMemoryToken ? inMemoryToken : null;
   let res = await send(includeAuth);
   // Un jeton expiré ou révoqué ne doit pas bloquer un endpoint réellement public :
-  // on purge la session puis on rejoue une seule fois en anonyme. Les endpoints
-  // protégés ne passent jamais par cette branche (retryPublicOn401=false).
-  if (res.status === 401 && tokenWasSent && retryPublicOn401) {
-    persistSession(null);
+  // on rejoue une seule fois en anonyme. Les endpoints protégés ne passent jamais
+  // par cette branche (retryPublicOn401=false). La purge n'a lieu que si le jeton
+  // refusé est encore celui en mémoire : un 401 tardif d'un ancien jeton ne doit
+  // pas détruire une session plus récente établie entre-temps.
+  if (res.status === 401 && tokenUsed && retryPublicOn401) {
+    if (inMemoryToken === tokenUsed) persistSession(null);
     res = await send(false);
   }
   if (!res.ok) {
