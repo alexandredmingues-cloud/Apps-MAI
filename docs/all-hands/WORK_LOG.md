@@ -1378,7 +1378,7 @@ Agent : MON-AGENT 00 (« Hands »), d'après l'ordre de travail humain du 2026-1
 
 ### CI sur le SHA exact `4da0e23b`
 - Run push `50698738926` **success** : `Backend tests with PostgreSQL 16` job `156442478433` (00:07:55→00:11:11Z), `Frontend lint, typecheck and production build` job `156442478700`, **`Playwright E2E` job `156443737359` (00:11:19→00:13:56Z)**.
-- Run PR `50698762931` **success** : `Backend tests with PostgreSQL 16` job `156444703817`, `Frontend` job `156444704511`, **`Playwright E2E` job `156446165040` (00:20:10Z)**, log `25 passed (1.4m)` — dont les 4 tests de la spec — **backend PostgreSQL 16 réel**.
+- Run PR `50698762931` **success** : `Backend tests with PostgreSQL 16` job `156444703817`, `Frontend` job `156444704511`, **`Playwright E2E` job `156446165040` (00:20:10Z)**, log `25 passed (52.8s)` — dont les 4 tests de la spec — **backend PostgreSQL 16 réel**.
 - Rouges : `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` = **B-003**, identiques sur `main`, hors périmètre web.
 
 ### Revues indépendantes (déléguées, lecture seule) — publiées sur #125
@@ -1388,7 +1388,7 @@ Agent : MON-AGENT 00 (« Hands »), d'après l'ordre de travail humain du 2026-1
 | 09 QA | `c5becf8bd0c64785be9542affac4144a` | 2026-12-21T00:19:30Z | **ACCEPTABLE AVEC RÉSERVES** |
 
 Les deux ont reproduit la mutation (2 échecs / 2 succès), confirmé l'absence de rejeu hors des 3 GET publics et l'absence de double soumission, et **convergent sur un défaut de fond** :
-- **Prémisse A-18 non reproductible sur le backend de `main`** : `get_optional_tenant` (`deps.py:194-215`) renvoie `None` sur tout échec ; 09 mesure que les 3 routes répondent **200** avec `Bearer expired.garbage.token` (FastAPI 0.168.0) et que `tests.test_rnic_tenant_revalidation` (13 tests) est vert. Le correctif est donc **inerte** face au backend actuel ; le 401 n'existe qu'avec **#114** (non fusionnée) ou via un intermédiaire. Aucune trace de 401 réel n'est fournie.
+- **Prémisse A-18 non reproductible sur le backend de `main`** : `get_optional_tenant` (`deps.py:174-195`) renvoie `None` sur tout échec ; 09 mesure que les 3 routes répondent **200** avec `Bearer expired.garbage.token` (FastAPI 0.168.0) et que `tests.test_rnic_tenant_revalidation` (13 tests) est vert. Le correctif est donc **inerte** face au backend actuel ; le 401 n'existe qu'avec **#114** (non fusionnée) ou via un intermédiaire. Aucune trace de 401 réel n'est fournie.
 - **R1** (08, bas, reproduit) : un 401 tardif d'un ancien jeton peut purger une session plus récente → correctif : ne purger que si `inMemoryToken === usedToken`.
 - **R3** (08, moyen) : le drapeau n'est contraint ni par le chemin ni par la méthode → liste blanche + garde GET.
 - **M2** (09) : le test 4 ne vérifie pas la **conservation** de la session sur 401 protégé ; mutation « purge sur tout 401 » → **4 passed** (garde-fou vide sur ce point).
@@ -1403,3 +1403,48 @@ Les deux ont reproduit la mutation (2 échecs / 2 succès), confirmé l'absence 
 - **Testé** : typecheck/lint/build OK ; Playwright 4 passed local + mutation 2 failed/2 passed ; CI `4da0e23b` verte hors B-003 (Playwright 25 passed, backend PG16 réel).
 - **Revu** : 08 et 09, `COMMENTED`, ACCEPTABLE AVEC RÉSERVES (2 revues formelles indépendantes).
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non — et non applicable tant que #114 n'est pas fusionnée (aucun 401 sur ces routes aujourd'hui).
+
+## 2026-12-21T01:01–01:15Z — Cycle 00-58 : audit de reprise et correction de trois erreurs factuelles
+
+Agent : MON-AGENT 00. Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86). Aucune fusion, aucun push sur `main`, PR #4 intouchée. `gh` non authentifié : audit par API REST et GraphQL avec `$GITHUB_TOKEN`.
+
+### 1. Audit en lecture seule — état mesuré
+
+| Élément | Mesure | Preuve |
+|---|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, committer 2026-12-17T00:17:58Z — **inchangé depuis 4 j 0 h 43 min** | `GET /branches/main` |
+| CI de `main` | 5 verts : `Backend FastAPI & PostgreSQL Tests`, `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Supabase Preview` (skipped) — **2 rouges** : `Android Kotlin Unit Tests & Firebase Config Check`, `Emulator install, launch, auth & backend calls` = **B-003** | `GET /commits/03c5933/check-runs` |
+| PR ouvertes | **62**, dont **60 brouillons** ; 2 non-brouillons : #30 (CI `FAILURE`) et #1 | GraphQL `pullRequests(states: OPEN)` |
+| Revues formelles | `reviewDecision = null` sur **les 62** ; **aucune revue `APPROVED`**. Revues existantes : #125 (2 `COMMENTED`, 08 le 2026-12-21T00:11:32Z, 09 le 00:19:30Z), #114 et #107 (compte du propriétaire) | GraphQL + `GET /pulls/{n}/reviews` |
+| Branches | **365** | `GET /branches` paginé (dernière page = 365) |
+| Issues ouvertes | **24** (dont #87 à **131** commentaires à 00:25:59Z) | `GET /issues` + `/issues/87` |
+| PR #125 | tête `4da0e23b`, base `main` `03c5933`, **brouillon**, `MERGEABLE`, 2 fichiers (+234/−9) | `GET /pulls/125` + `/files` |
+| PR #86 | ouverte, **brouillon**, tête `docs/all-hands-mon-agent-team-2026-12-13`, base `main`, 10 commentaires | `GET /pulls/86` |
+| PR #4 (Flutter) | non examinée, non touchée | — |
+
+### 2. Trois erreurs factuelles des rapports 00-56, vérifiées puis corrigées
+
+| Erreur | Mesure réelle | Correction |
+|---|---|---|
+| `get_optional_tenant` situé `deps.py:194-215` | la fonction va de la ligne **174** (`async def`) à la ligne **195** (`return None` de l'`except`) ; 194-215 est faux | `174-195` dans `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md` (3 occurrences) |
+| Log Playwright `25 passed (1.4m)` | log du job `156446165040` : **`25 passed (52.8s)`** ; job complet 122 s (00:18:08→00:20:10Z), étape « Run Playwright E2E » 54 s (00:19:13→00:20:07Z) | `25 passed (52.8s)` dans `WORK_LOG.md` |
+| Dette « +1 branche depuis 00-54 » | 00-54 mesurait **353** branches, 00-56 en mesure **365** : **+12**, pas +1 (les PR passent bien de 61 à 62, +1) | `+12 branches (353 → 365)` dans `BLOCKERS.md` (B-004) |
+
+**Complément** : les réserves R1/R3/M2/R2 de #125 étaient annoncées « converties en A-21 à A-24 » dans le résumé du cycle 00-56 mais **absentes du tableau des priorités**. Les quatre lignes ont été ajoutées à `STATUS.md`.
+
+### 3. Aucune tâche P0/P1 sûre et bornée n'était évidente
+
+- **A-01 / A-02 (P0)** : bloqués sur un accès humain (logs Render, droits GitHub).
+- **A-03 (P0)** : séparer fusion et déploiement = modification de configuration de déploiement, décision humaine.
+- **A-04 (P1)** : bloqué sur le secret Firebase (B-003), hors autonomie.
+- **A-06 / A-07 / A-08 (P1)** : portent sur des PR historiques (#89/#96) déjà revues avec réserves ; les rouvrir sans décision humaine ajouterait de la dette.
+- **A-09 à A-12 (P0/P1)** : indiqués « brouillon » dans un tableau périmé, mais #100/#101/#103/#105 ont été **fusionnées** par le propriétaire le 2026-12-15 (B-004) ; la ligne A-11 est de surcroît obsolète.
+- Conclusion : **aucune modification de code** ce cycle ; le seul travail sûr et vérifiable était la correction documentaire ci-dessus.
+
+### 4. Statuts
+
+- **Défini** : audit de reprise, trois corrections factuelles, complétude A-21→A-24.
+- **Créé** : modifications documentaires sur la branche de la PR #86 (aucune nouvelle PR).
+- **Testé** : chaque correction vérifiée par mesure API (log de job, `grep`, pagination des branches) ; aucune suite de tests de code exécutée, aucun code modifié.
+- **Revu** : non applicable (documentation seule, pas de code).
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non applicable.
