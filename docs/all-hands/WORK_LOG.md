@@ -1558,3 +1558,47 @@ Push : `cc68426`, auteur `openhands`, branche `docs/all-hands-mon-agent-team-202
 Recoupements par API : `d5e26e8` = 2 fichiers **+81/−5** (`api-client.ts` +7/−5, spec +74) ; PR #125 tête `d5e26e8`, base `03c5933`, brouillon, **+310/−9** ; job `156486468542` → `26 passed (1.3m)` à 02:15:25Z ; job `156484950266` → `Ran 556 tests in 182.013s` ; **62 PR / 60 brouillons**, **365 branches**, **24 issues**.
 
 Deux sessions ayant traité ce push en parallèle (B-007), les horodatages futurs et le verdict 08 avaient déjà été corrigés par `1a8d02d`/`46a9cae` au moment de ce contrôle ; cette session n'ajoute que ce qui manquait : `BLOCKERS.md` B-004 (3 revues `COMMENTED` sur #125, revue 09 attendue) et la datation des mesures. La mutation « 1 failed / 4 passed » reste une mesure de l'auteur, non reproduite ici.
+
+## 2026-12-22T00:17–00:29Z — Cycle 00-61 : vérification du push `d40ea53` (PR #126, sonde RLS des tables indexées par `user_id`)
+
+Agent : MON-AGENT 00, déclenché par l'événement `push`. Branche de code : `test/rls-user-id-scope-2026-12-22` (dédiée, pas `main`). Documentation : branche de la PR #86 (D-2026-12-17-02). Aucune fusion, aucun push sur `main`, PR #4 intouchée.
+
+### 1. Événement
+- Commit `d40ea53f30c87010fd9d8a37962b0f9a5a9095cc`, auteur `openhands <openhands@all-hands.dev>`, 2026-12-22T00:17:29Z.
+- Branche `test/rls-user-id-scope-2026-12-22`, `forced: false`, `before` nul (création de branche).
+- 1 fichier modifié : `monty-saas/backend/tests/test_postgres_migrations_integration.py`, **+374/−0** (additif, aucun test existant modifié).
+- Pas un push direct sur `main` → aucune alerte de sécurité requise.
+
+### 2. PR et empilement
+- **PR #126** (brouillon) : base `fix/rls-detector-seed-membership-2026-12-20` (tête de #124, `23b0fc6`), tête `d40ea53`, 1 commit, **0 revue**, `mergeable=true`, `mergeable_state=unstable`.
+- Empilement RLS désormais à **cinq** niveaux : #119 → #120 → #123 → #124 → #126, tous brouillons, aucune `APPROVED`. `main` reste `03c5933` (2026-12-17T00:17:58Z).
+
+### 3. Contenu (revue statique du diff)
+- Nouvelle classe `RlsUserScopedPolicyDetectorTests` : **14 tests**. Elle évalue l'expression restituée par `pg_policies` sur trois lignes `(VALUES …)` — utilisateur B (étranger), utilisateur A (propre), tout NULL — sous trois contextes signés : DIRECTOR agence A, AGENT agence B, anonyme (`SET ROLE monty_app` + `set_config('app.rls_context_token', …)`).
+- Règle : permissive si un contexte accorde **les deux** lignes nominatives (celle d'autrui incluse) ; la ligne tout NULL n'est qu'un témoin, pour ne pas blanchir `user_id IS NOT NULL`.
+- Portée : les **4 tables sans `agency_id`** et leurs **7 policies** — `rnic_access_passes` (select/insert/update/delete), `user_news_preferences` (ALL), `user_news_bookmarks` (ALL), `users` (select).
+- Verrous : matrice d'inventaire exacte (nom + commande) ; RLS activée **et forcée** ; absence de `agency_id` sur ces tables ; allowlist explicite de `news_sources`/`news_articles` (policies + `relforcerowsecurity` + privilèges de `monty_app` = DELETE/INSERT/SELECT/UPDATE) ; toute policy du schéma doit appartenir à une des trois portées (agence, utilisateur, globale).
+- Mutations couvertes par les tests positifs : `true`, `1 = 1`, tautologie composée `amount_euro > 0 OR true`, `user_id IS NOT NULL`, clause de rang `>= 10`. Cas négatifs : `user_id = monty_current_user_id()`, `id = monty_current_user_id()`, littéral d'un seul autre utilisateur.
+- Cohérence vérifiée : `create_access_token` accepte `subject_user_id/agency_id/role/secret/ttl_seconds` (`app/core/security.py:77`) ; `_seed_two_agencies` sème USER_A/USER_B + adhésions DIRECTOR/AGENT ; `seller_pack_orders` reçoit `agency_id` par `ALTER TABLE` en `0020`, donc la portée « agence » le couvre ; `monty_app` reçoit DELETE/INSERT/SELECT/UPDATE sur toutes les tables en `0021`/`0022`, non révoqués sur les tables éditoriales par `0036`.
+
+### 4. CI du SHA `d40ea53` — run `50934078951` (`MON-AGENT Web CRM Validation`) : **success**
+| Job | Résultat | Preuve |
+|---|---|---|
+| Backend tests with PostgreSQL 16 | **success** | job `157233482629`, **`Ran 589 tests in 207.334s`, `OK`**, 14 nouveaux `ok` (575 → 589), 00:25:27Z |
+| Frontend lint, typecheck, build | **success** | job `157233483159`, 00:22:09Z |
+| Playwright E2E (CRM) | **success** | job `157235962937`, **`21 passed (54.2s)`**, 00:28:08Z |
+| Vercel Preview / Supabase Preview | success / skipped | check-runs |
+
+Aucun run Android sur ce SHA (`monty-ci.yml` non déclenché sur cette branche) : **B-003 non applicable ici**. **Aucun échec lié au push → aucune correction de code.**
+
+### 5. Limites et angles morts (assumés, non bloquants)
+- **Détection partielle** : la règle « accorde toutes les lignes nominatives sondées » ne signale pas une policy qui n'ouvre qu'**une** ligne d'autrui codée en dur (`USING (user_id = '<un autre uuid>')`) ; ce cas est volontairement rangé en négatif (`test_single_other_user_literal_is_not_flagged`). C'est un jeu de valeurs, pas un solveur.
+- **Tables mixtes** : celles portant à la fois `agency_id` et une identité utilisateur (ex. `seller_pack_orders.buyer_user_id`) restent couvertes par la sonde d'agence, pas par un filtrage fin par utilisateur.
+- **Mutation non reproduite localement** : aucun PostgreSQL local dans cette session ; la preuve repose sur la CI PostgreSQL 16 réelle et sur l'appariement tests positifs / négatifs (une détection cassée ferait échouer les 6 tests de mutation).
+
+### 6. Statuts
+- **Défini** : portée `user_id` de la sonde RLS.
+- **Créé** : commit `d40ea53`, branche `test/rls-user-id-scope-2026-12-22`, PR #126.
+- **Testé** : 14 tests `ok` sur PostgreSQL 16 réel ; suite `Ran 589 tests`, `OK` ; Playwright `21 passed`.
+- **Revu** : **non** — 0 revue formelle sur #126 ; auteur = agent 00, auto-validation interdite.
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
