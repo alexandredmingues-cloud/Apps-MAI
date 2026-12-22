@@ -1602,3 +1602,86 @@ Aucun run Android sur ce SHA (`monty-ci.yml` non déclenché sur cette branche) 
 - **Testé** : 14 tests `ok` sur PostgreSQL 16 réel ; suite `Ran 589 tests`, `OK` ; Playwright `21 passed`.
 - **Revu** : **non** — 0 revue formelle sur #126 ; auteur = agent 00, auto-validation interdite.
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+## 2026-12-22T00:05–00:40Z — Cycle 00-62 : A-15 — la sonde RLS couvre les tables indexées par `user_id` (PR #126)
+
+Ordre de travail humain du 2026-12-21T18:42Z (issue #93), responsable désigné : agent 02 Supabase/PostgreSQL + 08 + 09.
+
+### 1. Audit de reprise (lecture seule, API REST + GraphQL)
+
+| Mesure | Valeur | Source |
+|---|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (2026-12-17T00:17:58Z), **inchangé depuis 4 j 23 h** | `/git/ref/heads/main`, `/commits?sha=main` |
+| PR ouvertes | **63** dont **61 brouillons** (dont #126 créée dans ce cycle) | `/pulls?state=open` |
+| Branches | **375** (374 mesurées à 00:08Z avant la branche du cycle) | `/branches` paginé |
+| Issues ouvertes | **24** | `/issues?state=open` |
+| Issue #87 | **140 commentaires**, dernier 2026-12-21T02:29:08Z | `/issues/87` |
+| PR `APPROVED` | **0** (`reviewDecision = "APPROVED"` sur 0/63) | GraphQL `pullRequests(states: OPEN)` |
+| CI de `main` `03c5933` | Backend FastAPI & PostgreSQL, Frontend, Firestore, Release guard, Supabase `skipped` **verts** ; `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` **rouges** = **B-003** | `/commits/03c5933/check-runs` |
+| Déploiements | dernier `monty-saas-api` `8617630109` sur `03c5933` **`failure`** (2026-12-17T00:19:10Z) ; `monty-site`/`monty-saas-web` verts sur `898090c4` (2026-12-15) | `/deployments`, `/deployments/{id}/statuses` |
+| PR #125 | tête `d5e26e8`, base `main`, brouillon, +310/−9, **4 revues `COMMENTED`** — la revue **09 manquante a été rendue** le 2026-12-21T02:24:18Z (ACCEPTABLE AVEC RÉSERVES) | `/pulls/125`, `/pulls/125/reviews` |
+| PR #124 | tête `23b0fc6`, brouillon, base = branche de #123 | `/pulls/124` |
+
+Aucune PR fusionnée, fermée ni marquée prête dans ce cycle. `main` n'a pas bougé.
+
+### 2. Tâche choisie — A-15 (P0 sécurité, ordre de travail humain)
+
+Constat de départ, mesuré sur PostgreSQL 17.12 après `alembic upgrade head` : le schéma compte **44 tables RLS (toutes `ENABLE` + `FORCE`), 62 policies, aucune table RLS sans policy**. Répartition mesurée : **51 policies** sur 38 tables agence (37 `agency_id` + `agencies`), **7 policies** sur les 4 tables de portée utilisateur, **4 policies** sur les 2 tables éditoriales globales. La sonde de #123/#124 ne sait exprimer qu'un couple (agence propre, agence étrangère) : les 4 tables sans `agency_id` lui étaient **structurellement** invisibles.
+
+### 3. Livrable — PR #126 (brouillon), commit `d40ea53`
+
+Branche `test/rls-user-id-scope-2026-12-22` créée depuis `23b0fc6` (tête de #124). Un seul fichier modifié : `monty-saas/backend/tests/test_postgres_migrations_integration.py` (**+374/−0**), aucune migration, aucun code applicatif.
+
+Nouvelle classe `RlsUserScopedPolicyDetectorTests` (14 tests) + constantes `USER_SCOPED_TABLES`, `USER_SCOPED_POLICY_MATRIX`, `GLOBAL_EDITORIAL_TABLES`, `PROBE_FAMILIES`, `IDENTITY_FAMILIES`, `RUNTIME_ROLE`.
+
+- **Sonde** : 3 lignes synthétiques par table (identité d'autrui USER_B, identité propre USER_A, tout NULL), évaluées sous 3 contextes signés — directeur de l'agence A (USER_A), agent de l'agence B (USER_B), anonyme — avec `SET ROLE monty_app`.
+- **Règle** : permissive dès qu'un contexte accorde **toutes** les lignes nominatives ; la ligne tout NULL n'est qu'un témoin. Ce point a coûté un aller-retour : le premier jet décidait sur les 3 lignes, donc `user_id IS NOT NULL` (`[True, True, False]`) était blanchi ; corrigé avant commit, et le cas est devenu `test_non_null_identity_policy_is_detected`.
+- **Inventaire verrouillé** : `USER_SCOPED_POLICY_MATRIX` fixe les 7 noms et commandes ; RLS activée et forcée vérifiées.
+- **Mutations détectées** : `true` (rnic, users), `1 = 1` (news prefs), tautologie composée `amount_euro > 0 OR true` (rnic), `user_id IS NOT NULL` (rnic), rang `... OR monty_role_rank_for_policy() >= 10` (bookmarks).
+- **Cas négatifs** : `user_id = monty_current_user_id()`, `id = monty_current_user_id()`, littéral `user_id = '<USER_B>'::uuid` → aucun faux positif.
+- **Tables globales** : allowlist explicite de `news_sources`/`news_articles` (noms de policies, RLS forcée, absence de colonne `agency_id`/`user_id`, privilèges `monty_app` = `SELECT, INSERT, UPDATE, DELETE`).
+- **Comptabilité des portées** : agence / utilisateur / globale doivent être disjointes et couvrir toutes les policies du schéma ; une table non classée fait échouer la suite.
+
+### 4. Preuves locales (PostgreSQL 17.12, venv Python 3.13, base jetable `monty_test`)
+
+```
+RlsUserScopedPolicyDetectorTests                  Ran 14 tests in 12.630s — OK
+RlsPermissivePolicyDetectorTests + la nouvelle    Ran 23 tests in 23.221s — OK
+tests.test_postgres_migrations_integration        Ran 177 tests in 173.019s — OK
+unittest discover -s tests                        Ran 589 tests in 179.217s — OK (skipped=19)
+```
+
+Référence avant modification : 575 tests `OK (skipped=19)` (cycle 00-51) ; +14 = 589.
+
+**Mutations réelles de policies** (3 fichiers de migration édités puis restaurés ; `git diff 23b0fc6` ne montre que le fichier de test, `git status` propre) :
+
+| Mutation | Résultat |
+|---|---|
+| `tenant_select_rnic_access_passes` → `USING (true)` | **9 constats** (3 policies × 3 contextes) : les 3 mutations sont détectées d'un coup |
+| `users_select_tenant` + `OR true` | détectée |
+| `user_news_bookmarks_self` → `user_id IS NOT NULL` | détectée |
+
+Sans mutation, le test passe : il n'est pas un garde-fou vide.
+
+### 5. CI sur `d40ea53` (SHA exact)
+
+Run **`50934078951`** (`MON-AGENT Web CRM Validation`, push) **success** : `Backend tests with PostgreSQL 16` **`Ran 589 tests in 207.334s`, OK** (job `157233482629`, 00:25:27Z), `Playwright E2E (CRM acquéreur/vendeur)` **`21 passed (54.2s)`** (job `157235962937`, 00:28:08Z), `Frontend lint, typecheck and production build` vert (job `157233483159`), Vercel vert, Supabase `skipped`. La classe `RlsUserScopedPolicyDetectorTests` apparaît test par test dans le log CI (`... ok`). Run de PR `50934109113` en cours à la clôture. Aucun check Android sur ce SHA (branche de test, pas de PR Android) ; B-003 reste rouge sur `main`.
+
+### 6. Revues indépendantes déléguées (2, maximum du cycle)
+
+- **08 cybersécurité** — conversation `d7a525fb9b9c42638cead393877d5078`
+- **09 QA** — conversation `6f5ac87ce8034bfa9dce40cd57190037`
+
+Mission autoportante : lecture seule, installation PostgreSQL locale, base `_test`, reproduction d'au moins une mutation, vérification des faux positifs, publication d'une revue **formelle** `COMMENT` sur #126 avec verdict et P1/P2/P3. **Verdicts non rendus à la clôture du cycle** ; aucun verdict n'est supposé acquis.
+
+### 7. Statuts
+
+- **Défini** : portée utilisateur de la sonde, inventaire, mutations, allowlist globale, comptabilité des portées.
+- **Créé** : commit `d40ea53` sur `test/rls-user-id-scope-2026-12-22` ; PR **#126** (brouillon, base = branche de #124) ; deux délégations de revue.
+- **Testé** : local (14/14, 23/23, 177, 589) **et** CI PostgreSQL 16 sur `d40ea53` (589 tests OK, Playwright 21 passed).
+- **Revu** : non — 08 et 09 sollicités, verdicts non rendus. Le test n'est pas validé par son auteur.
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+- **Limite** : angle mort A-26 (6 tables mixtes `agency_id`+`user_id`, filtrage fin par utilisateur non sondé) ; jeu de valeurs, pas solveur.
+
+### 8. Correction factuelle appliquée pendant le cycle
+
+La première rédaction de A-26 annonçait **8** tables mixtes en y incluant `agent_execution_logs` et `audit_logs`. Mesure `information_schema.columns` : **6** tables (`agency_memberships`, `ai_usage_logs`, `client_portal_favorites`, `monty_ai_audit_events`, `monty_ai_conversations`, `monty_ai_memories`) ; les deux tables citées à tort n'ont **pas** de colonne `user_id`. Corrigé dans `STATUS.md` avant publication. Leçon : une liste de tables se mesure, elle ne se déduit pas d'un nom de colonne supposé.
