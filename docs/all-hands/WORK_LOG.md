@@ -1765,3 +1765,26 @@ Mission autoportante : lecture seule, PostgreSQL local, exécution de la classe 
 - **Revu** : P2 et P3 mesurés par 08 et 09 sur `d40ea53` ; **relecture du correctif non rendue** — un correctif écrit par l'agent 00 ne se valide pas lui-même.
 - **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
 - **Limite** : A-26 (6 tables mixtes `agency_id`+`user_id`, filtrage fin par utilisateur non sondé) ; l'intention « `users_select_tenant` ouvre la même agence via `monty_can_read_user` » n'est verrouillée par aucun test.
+
+### 9. Vérification indépendante d'exécution (second passage, 01:18–01:35Z)
+
+Session déclenchée par le même `push` (`source_override: mon-agent-push`), poste neuf : PostgreSQL 17.12, rôle `monty` SUPERUSER, base `monty_test`, `pip install -r requirements.txt`, worktree détaché sur `8a4fe95`. Ce passage **n'est pas une revue formelle** (agent 00) ; il vérifie les affirmations du cycle.
+
+```
+RlsUserScopedPolicyDetectorTests                Ran 21 tests in 18.524s — OK
+RlsPermissivePolicyDetectorTests + la nouvelle  Ran 30 tests in 28.736s — OK
+unittest discover -s tests                      Ran 596 tests in 186.428s — OK (skipped=19)
+```
+
+**Le log CI a pu être relu** (`GET /actions/jobs/157264138299/logs`, HTTP 200 cette fois) : `Ran 596 tests in 220.747s`, `OK` ; les 21 tests de la classe y figurent `ok`. `Playwright E2E` : `21 passed (1.1m)` (job `157266699177`). Run push `50943195412` : **3/3 `success`**. Le compte CI (596) **confirme** la mesure locale ; l'écart « log illisible » du §6 est levé.
+
+Mutations indépendantes (fichiers restaurés, `git status` vide, `HEAD` = `8a4fe95`) :
+
+| Mutation | Résultat |
+|---|---|
+| `user_news_bookmarks_self` → `USING (user_id <> monty_current_user_id())` | **1 failed**, 3 constats (directeur, administrateur, agent B) |
+| même policy → `USING (user_id = '<USER_B>'::uuid)` | **1 failed**, 3 constats dont l'anonyme |
+| contexte `administrateur agence A` retiré | **2 failed** |
+| `news_articles_read_policy` → `USING (true)` | **1 failed** (acheteur, anonyme) |
+
+Aucune policy résiduelle `mutation_*`/`legit_*`/`probe_*`. **Aucun échec lié au push, aucune correction de code.** Réserves résiduelles (aucune P1/P2 nouvelle) : le message de commit dit que les policies éditoriales « ne livrent plus » une ligne non publique alors qu'aucune policy n'a changé (nouvelle assertion) ; le verrou de compte ne couvre que la portée utilisateur (7), pas 51/4 ; le test éditorial ne sonde que `BUYER` et anonyme ; `assertGreaterEqual(evaluated, 7)` compte des expressions (8). **A-26 inchangé.**
