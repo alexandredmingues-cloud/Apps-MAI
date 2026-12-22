@@ -3260,6 +3260,380 @@ class RlsPermissivePolicyDetectorTests(PostgresIntegrationBase):
             self._execute(f"DROP POLICY IF EXISTS {name} ON public.agency_invites")
 
 
+# Portée « utilisateur » : tables sans aucune colonne `agency_id`, donc invisibles pour
+# la sonde d'agence ci-dessus, qui ne sait exprimer qu'un couple (agence propre, agence
+# étrangère). La colonne d'identité est `user_id` sauf pour `users`, dont la clé est `id`.
+USER_SCOPED_TABLES: dict[str, str] = {
+    "rnic_access_passes": "user_id",
+    "user_news_preferences": "user_id",
+    "user_news_bookmarks": "user_id",
+    "users": "id",
+}
+
+# Policies attendues sur ces tables, par table puis par nom. Verrou d'inventaire : toute
+# policy ajoutée, renommée ou retirée doit être relue, pas héritée silencieusement.
+USER_SCOPED_POLICY_MATRIX: dict[str, dict[str, str]] = {
+    "rnic_access_passes": {
+        "tenant_select_rnic_access_passes": "SELECT",
+        "tenant_insert_rnic_access_passes": "INSERT",
+        "tenant_update_rnic_access_passes": "UPDATE",
+        "tenant_delete_rnic_access_passes": "DELETE",
+    },
+    "user_news_preferences": {"user_news_prefs_self": "ALL"},
+    "user_news_bookmarks": {"user_news_bookmarks_self": "ALL"},
+    "users": {"users_select_tenant": "SELECT"},
+}
+
+# Tables éditoriales globales : ni agence ni utilisateur. Leurs policies sont larges par
+# conception (rédaction plateforme) ; elles ne sont donc pas sondées, mais leur inventaire
+# et les privilèges du rôle runtime sont verrouillés explicitement pour qu'un élargissement
+# ne passe pas inaperçu.
+GLOBAL_EDITORIAL_TABLES: dict[str, tuple[str, ...]] = {
+    "news_articles": ("news_articles_admin_write", "news_articles_read_policy"),
+    "news_sources": ("news_sources_admin_write", "news_sources_read_policy"),
+}
+
+RUNTIME_ROLE = "monty_app"
+
+# Ordre des lignes synthétiques : identité d'autrui, identité propre, tout NULL.
+PROBE_FAMILIES = ("foreign", "own", "null")
+IDENTITY_FAMILIES = ("foreign", "own")
+
+
+class RlsUserScopedPolicyDetectorTests(PostgresIntegrationBase):
+    """Sonde RLS des tables indexées par `user_id` (A-15).
+
+    `RlsPermissivePolicyDetectorTests` ne sonde que les tables portant `agency_id` : les
+    quatre tables dont la portée est l'utilisateur (`rnic_access_passes`,
+    `user_news_preferences`, `user_news_bookmarks`, `users`) échappaient donc à toute
+    évaluation. Ici, les mêmes expressions de `pg_policies` sont évaluées sur des lignes
+    synthétiques dont la colonne d'identité porte **deux utilisateurs distincts**, sous
+    trois contextes signés : directeur de l'agence A (USER_A), agent de l'agence B
+    (USER_B) et anonyme.
+
+    Règle de détection : une policy est déclarée permissive dès qu'un contexte accorde
+    **toutes** les lignes non NULL sondées, c'est-à-dire la ligne d'un autre utilisateur.
+    Une policy qui n'accorde que la ligne de l'utilisateur courant n'est pas signalée.
+
+    Limites assumées : jeu de valeurs, pas solveur (une policy qui ne refuse que des
+    valeurs hors sonde n'est pas signalée) ; les tables à la fois `agency_id` et `user_id`
+    restent couvertes par la sonde d'agence, et le filtrage fin par utilisateur *à
+    l'intérieur* d'une agence n'est pas sondé ici (angle mort documenté dans STATUS.md).
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._alembic("upgrade", "head")
+        self._seed_two_agencies()
+        self._column_cache: dict[str, list[tuple[str, str]]] = {}
+
+    # --- sonde -------------------------------------------------------------
+    def _columns(self, table: str) -> list[tuple[str, str]]:
+        if table not in self._column_cache:
+            self._column_cache[table] = self._fetchall(
+                """
+                SELECT column_name, udt_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = %(t)s
+                ORDER BY ordinal_position
+                """,
+                {"t": table},
+            )
+        return self._column_cache[table]
+
+    def _probe_rows(self, table: str) -> str:
+        """Trois lignes : utilisateur B (étranger), utilisateur A (propre), tout NULL."""
+        identity = USER_SCOPED_TABLES[table]
+        columns = self._columns(table)
+        self.assertTrue(columns, f"{table}: colonnes introuvables")
+        self.assertIn(identity, {name for name, _ in columns}, f"{table}: colonne {identity} absente")
+        names = ", ".join(f'"{name}"' for name, _ in columns)
+
+        def literal(name: str, udt: str, family: str) -> str:
+            if name == identity and family != "null":
+                subject = USER_B if family == "foreign" else USER_A
+                return f"'{subject}'::{udt}"
+            return _probe_literal(udt, family)
+
+        rows = ", ".join(
+            "(" + ", ".join(literal(name, udt, family) for name, udt in columns) + ")"
+            for family in PROBE_FAMILIES
+        )
+        return f"(VALUES {rows}) AS {table}({names})"
+
+    def _contexts(self) -> list[tuple[str, list[tuple[str, tuple | None]]]]:
+        def signed(user_id: str, agency_id: str, role: str) -> list[tuple[str, tuple | None]]:
+            token = create_access_token(
+                subject_user_id=user_id,
+                agency_id=agency_id,
+                role=role,
+                secret=TEST_RLS_SECRET,
+                ttl_seconds=300,
+            )
+            return [
+                ("SET ROLE monty_app", None),
+                ("SELECT set_config('app.rls_context_token', %s, true)", (token,)),
+            ]
+
+        return [
+            ("directeur agence A", signed(USER_A, AGENCY_A, "DIRECTOR")),
+            ("agent agence B", signed(USER_B, AGENCY_B, "AGENT")),
+            ("anonyme", [("SET ROLE monty_app", None)]),
+        ]
+
+    def _evaluate(self, table: str, expression: str, prelude: list[tuple[str, tuple | None]]):
+        sql = f"SELECT ({expression}) FROM {self._probe_rows(table)}"
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            with conn.cursor() as cur:
+                for statement, params in prelude:
+                    cur.execute(statement, params)
+                cur.execute(sql)
+                values = [row[0] for row in cur.fetchall()]
+            conn.rollback()
+        return dict(zip(PROBE_FAMILIES, values, strict=True))
+
+    def _permissiveness(self, table: str, expression: str) -> dict[str, dict[str, bool | None]]:
+        return {
+            label: self._evaluate(table, expression, prelude) for label, prelude in self._contexts()
+        }
+
+    @staticmethod
+    def _grants_every_probed_row(values: dict[str, bool | None]) -> bool:
+        """Décide sur les deux lignes nominatives ; la ligne tout NULL n'est qu'un témoin.
+
+        Une policy qui refuse la ligne synthétique entièrement NULL (`user_id IS NOT NULL`)
+        reste permissive pour toutes les lignes réelles : elle ne doit pas être blanchie
+        par ce témoin.
+        """
+        decided = [values[family] for family in IDENTITY_FAMILIES if values[family] is not None]
+        return bool(decided) and all(value is True for value in decided)
+
+    def _policy_expression(self, table: str, name: str) -> str:
+        rows = self._fetchall(
+            """
+            SELECT COALESCE(qual, ''), COALESCE(with_check, '')
+            FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = %(t)s AND policyname = %(p)s
+            """,
+            {"t": table, "p": name},
+        )
+        self.assertEqual(len(rows), 1, f"{table}/{name}: policy non restituée par pg_policies")
+        expression = rows[0][0] or rows[0][1]
+        self.assertTrue(expression, f"{table}/{name}: expression vide")
+        return expression
+
+    # --- détection ---------------------------------------------------------
+    def _assert_policy_detected(self, table: str, clause: str) -> None:
+        name = f"mutation_{uuid.uuid4().hex[:10]}"
+        self._execute(f"CREATE POLICY {name} ON public.{table} {clause}")
+        try:
+            expression = self._policy_expression(table, name)
+            details = self._permissiveness(table, expression)
+            detected = {
+                label: values
+                for label, values in details.items()
+                if self._grants_every_probed_row(values)
+            }
+            self.assertTrue(
+                detected,
+                f"{table} {clause}: policy permissive non détectée par la sonde {details}",
+            )
+        finally:
+            self._execute(f"DROP POLICY IF EXISTS {name} ON public.{table}")
+
+    def _assert_policy_not_flagged(self, table: str, clause: str) -> None:
+        name = f"legit_{uuid.uuid4().hex[:10]}"
+        self._execute(f"CREATE POLICY {name} ON public.{table} {clause}")
+        try:
+            expression = self._policy_expression(table, name)
+            for label, values in self._permissiveness(table, expression).items():
+                self.assertFalse(
+                    self._grants_every_probed_row(values),
+                    f"faux positif sur une policy restrictive légitime [{label}] : {values}",
+                )
+        finally:
+            self._execute(f"DROP POLICY IF EXISTS {name} ON public.{table}")
+
+    # --- inventaire --------------------------------------------------------
+    def test_user_scoped_policy_matrix_matches_migrations(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT tablename, policyname, cmd
+            FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = ANY(%(t)s)
+            ORDER BY tablename, policyname
+            """,
+            {"t": list(USER_SCOPED_TABLES)},
+        )
+        measured: dict[str, dict[str, str]] = {}
+        for table, policy, cmd in rows:
+            measured.setdefault(table, {})[policy] = cmd
+        self.assertEqual(measured, USER_SCOPED_POLICY_MATRIX, "inventaire des policies user_id modifié")
+        flags = self._fetchall(
+            """
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relname = ANY(%(t)s)
+            """,
+            {"t": list(USER_SCOPED_TABLES)},
+        )
+        self.assertEqual(len(flags), len(USER_SCOPED_TABLES), "table user_id absente du schéma")
+        for table, enabled, forced in flags:
+            self.assertTrue(enabled, f"{table}: RLS non activée")
+            self.assertTrue(forced, f"{table}: RLS non forcée pour le propriétaire")
+
+    def test_user_scoped_tables_have_no_agency_column(self) -> None:
+        # Justifie que la sonde d'agence ne peut pas les voir : si une de ces tables gagne
+        # une colonne `agency_id`, la classification des portées doit être revue.
+        rows = self._fetchall(
+            """
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND column_name = 'agency_id'
+              AND table_name = ANY(%(t)s)
+            """,
+            {"t": list(USER_SCOPED_TABLES)},
+        )
+        self.assertEqual(rows, [], f"tables user_id désormais agence-scopées : {rows}")
+
+    def test_no_user_scoped_policy_grants_every_probed_row(self) -> None:
+        rows = self._fetchall(
+            """
+            SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '')
+            FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = ANY(%(t)s)
+            ORDER BY tablename, policyname
+            """,
+            {"t": list(USER_SCOPED_TABLES)},
+        )
+        self.assertTrue(rows, "aucune policy user_id trouvée : le schéma n'est pas migré")
+        permissive: list[str] = []
+        evaluated = 0
+        for table, policy, qual, with_check in rows:
+            for expression in (qual, with_check):
+                if not expression:
+                    continue
+                evaluated += 1
+                for label, values in self._permissiveness(table, expression).items():
+                    if self._grants_every_probed_row(values):
+                        permissive.append(f"{table}/{policy} [{label}] : {expression}")
+        self.assertGreaterEqual(evaluated, 7, "inventaire incomplet : des policies user_id ont été ignorées")
+        self.assertEqual(
+            permissive,
+            [],
+            "policies qui accordent la ligne d'un autre utilisateur :\n" + "\n".join(permissive),
+        )
+
+    def test_every_policy_belongs_to_a_documented_scope(self) -> None:
+        # Aucune policy ne doit échapper à une des trois portées documentées : agence
+        # (sonde #123), utilisateur (cette classe), éditoriale globale (allowlist).
+        rows = self._fetchall(
+            "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public'"
+        )
+        self.assertTrue(rows, "aucune policy trouvée : le schéma n'est pas migré")
+        agency_scoped = {
+            row[0]
+            for row in self._fetchall(
+                """
+                SELECT table_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND column_name = 'agency_id'
+                """
+            )
+        } | set(TENANT_ROOT_TABLES)
+        user_scoped = set(USER_SCOPED_TABLES)
+        global_scoped = set(GLOBAL_EDITORIAL_TABLES)
+        self.assertEqual(agency_scoped & user_scoped, set(), "portées agence et utilisateur non disjointes")
+        self.assertEqual(agency_scoped & global_scoped, set(), "portées agence et globale non disjointes")
+        self.assertEqual(user_scoped & global_scoped, set(), "portées utilisateur et globale non disjointes")
+        uncovered = {table for table, _ in rows} - (agency_scoped | user_scoped | global_scoped)
+        self.assertEqual(uncovered, set(), f"tables sans portée documentée : {sorted(uncovered)}")
+        counts = {
+            "agence": sum(1 for table, _ in rows if table in agency_scoped),
+            "utilisateur": sum(1 for table, _ in rows if table in user_scoped),
+            "globale": sum(1 for table, _ in rows if table in global_scoped),
+        }
+        self.assertEqual(sum(counts.values()), len(rows), f"policies non classées : {counts}")
+
+    def test_global_editorial_tables_are_explicitly_allowlisted(self) -> None:
+        for table, expected in GLOBAL_EDITORIAL_TABLES.items():
+            rows = self._fetchall(
+                """
+                SELECT policyname FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = %(t)s ORDER BY policyname
+                """,
+                {"t": table},
+            )
+            self.assertEqual(tuple(sorted(row[0] for row in rows)), tuple(sorted(expected)), f"{table}: policies inattendues")
+            flags = self._fetchall(
+                """
+                SELECT c.relrowsecurity, c.relforcerowsecurity
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relname = %(t)s
+                """,
+                {"t": table},
+            )
+            self.assertEqual(flags, [(True, True)], f"{table}: RLS non forcée")
+            scoping = self._fetchall(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = %(t)s
+                  AND column_name IN ('agency_id', 'user_id')
+                """,
+                {"t": table},
+            )
+            self.assertEqual(scoping, [], f"{table}: portée agence/utilisateur inattendue")
+            grants = self._fetchall(
+                """
+                SELECT privilege_type FROM information_schema.role_table_grants
+                WHERE table_schema = 'public' AND table_name = %(t)s AND grantee = %(r)s
+                ORDER BY privilege_type
+                """,
+                {"t": table, "r": RUNTIME_ROLE},
+            )
+            self.assertEqual(
+                [row[0] for row in grants],
+                ["DELETE", "INSERT", "SELECT", "UPDATE"],
+                f"{table}: privilèges du rôle {RUNTIME_ROLE} modifiés",
+            )
+
+    # --- mutations détectées ----------------------------------------------
+    def test_literal_true_policy_is_detected(self) -> None:
+        self._assert_policy_detected("rnic_access_passes", "FOR SELECT USING (true)")
+
+    def test_literal_true_policy_on_users_is_detected(self) -> None:
+        self._assert_policy_detected("users", "FOR SELECT USING (true)")
+
+    def test_constant_equality_policy_is_detected(self) -> None:
+        self._assert_policy_detected("user_news_preferences", "FOR SELECT USING (1 = 1)")
+
+    def test_composed_tautology_policy_is_detected(self) -> None:
+        self._assert_policy_detected("rnic_access_passes", "FOR SELECT USING (amount_euro > 0 OR true)")
+
+    def test_non_null_identity_policy_is_detected(self) -> None:
+        # Forme de fuite horizontale : toute ligne nominative devient lisible par tout
+        # porteur de jeton, sans comparaison à l'identité courante.
+        self._assert_policy_detected("rnic_access_passes", "FOR SELECT USING (user_id IS NOT NULL)")
+
+    def test_rank_gated_cross_user_policy_is_detected(self) -> None:
+        # `monty_role_rank_for_policy()` vaut 40 pour le directeur signé : la clause
+        # `>= 10` ouvre la ligne d'autrui à tout porteur d'un rôle AGENT ou supérieur.
+        self._assert_policy_detected(
+            "user_news_bookmarks",
+            "FOR SELECT USING (user_id = monty_current_user_id() OR monty_role_rank_for_policy() >= 10)",
+        )
+
+    # --- cas négatifs ------------------------------------------------------
+    def test_self_only_policy_is_not_flagged(self) -> None:
+        self._assert_policy_not_flagged(
+            "user_news_preferences", "FOR SELECT USING (user_id = monty_current_user_id())"
+        )
+
+    def test_users_self_policy_is_not_flagged(self) -> None:
+        self._assert_policy_not_flagged("users", "FOR SELECT USING (id = monty_current_user_id())")
+
+    def test_single_other_user_literal_is_not_flagged(self) -> None:
+        self._assert_policy_not_flagged("user_news_bookmarks", f"FOR SELECT USING (user_id = '{USER_B}'::uuid)")
+
+
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.post(
