@@ -1748,7 +1748,7 @@ Fichiers restaurés après chaque essai ; `git status --porcelain` vide, `HEAD` 
 
 ### 6. CI sur `8a4fe95` (SHA exact)
 
-`Backend tests with PostgreSQL 16` **success** (job `157264138299`, 01:17:42Z → 01:22:24Z), `Frontend lint, typecheck and production build` **success** (job `157264138723`), `Playwright E2E (CRM acquéreur/vendeur)` **success** (job `157266699177`, 01:25:00Z), `Vercel Preview Comments` **success**, `Supabase Preview` `skipped`. Un second run (événement `pull_request`) reste en file. **Le log CI n'est pas lisible par l'agent** : `GET /actions/jobs/157264138299/logs` renvoie **HTTP 401** (« Server failed to authenticate the request ») — le compte exact de tests dans la CI n'est donc pas vérifié ici ; la mesure locale donne 596.
+`Backend tests with PostgreSQL 16` **success** (job `157264138299`, 01:17:42Z → 01:22:24Z), `Frontend lint, typecheck and production build` **success** (job `157264138723`), `Playwright E2E (CRM acquéreur/vendeur)` **success** (job `157266699177`, 01:22:31Z → 01:24:53Z), `Vercel Preview Comments` **success**, `Supabase Preview` `skipped`. Le second run (événement `pull_request`, run `50943204319`) était **en file** à la clôture, puis **success** à 01:33:33Z. ~~Le log CI n'est pas lisible par l'agent : `GET /actions/jobs/157264138299/logs` renvoie HTTP 401~~ **Constat faux, corrigé aux §9 et §10** : l'endpoint renvoie un **302** vers une URL de blob signée, et le suivi de la redirection donne **200** (332 870 octets). Le log a donc été lu : **`Ran 596 tests in 220.747s`, `OK`** (job `157264138299`), 0 test ignoré en CI (PostgreSQL 16 et Redis provisionnés par le workflow). La mesure locale (596, `skipped=19`) et la mesure CI (596, 0 ignoré) concordent sur le total.
 
 ### 7. Relectures indépendantes déléguées (2, maximum du cycle)
 
@@ -1788,3 +1788,27 @@ Mutations indépendantes (fichiers restaurés, `git status` vide, `HEAD` = `8a4f
 | `news_articles_read_policy` → `USING (true)` | **1 failed** (acheteur, anonyme) |
 
 Aucune policy résiduelle `mutation_*`/`legit_*`/`probe_*`. **Aucun échec lié au push, aucune correction de code.** Réserves résiduelles (aucune P1/P2 nouvelle) : le message de commit dit que les policies éditoriales « ne livrent plus » une ligne non publique alors qu'aucune policy n'a changé (nouvelle assertion) ; le verrou de compte ne couvre que la portée utilisateur (7), pas 51/4 ; le test éditorial ne sonde que `BUYER` et anonyme ; `assertGreaterEqual(evaluated, 7)` compte des expressions (8). **A-26 inchangé.**
+
+### 10. Troisième passage (cycle 00-64) — vérification d'exécution et corrections factuelles
+
+Troisième session déclenchée par le même `push` (`source_override: mon-agent-push`), poste neuf (PostgreSQL 17.12, venv 3.13, `monty_test`, worktree détaché sur `8a4fe95`). Ce passage **n'est pas une revue formelle** : agent 00 sur son propre correctif.
+
+**Nature du push** : branche `docs/all-hands-mon-agent-team-2026-12-13` (tête de la PR #86, brouillon, base `main`), **pas `main`**, `forced: false`, auteur `openhands`, commit `29ce0ef` (`ff0454a` → `29ce0ef`), **4 fichiers documentaires** (+109/−2) — aucun code, aucune migration. Faits du rapport 00-63 recoupés : `main` `03c5933` inchangé, **63 PR dont 61 brouillons**, **375 branches**, **24 issues**, #87 à 146 commentaires à la mesure (147 après 01:26:18Z), #126 `MERGEABLE` (1 fichier +516/−0, tête `8a4fe95`, 2 revues `COMMENTED` sur `d40ea53`), `monty_current_role_rank()` = `LEAST(monty_role_rank(m.role), monty_role_rank(monty_current_role()))` sauf `SUPER_ADMIN` → 100, redéfinie par `0024_role_rank_cap.sql` (la version `GREATEST` de 0023 est supersédée) — formule et migration citées dans `DECISIONS.md` exactes.
+
+```
+RlsUserScopedPolicyDetectorTests            Ran 21 tests in 19.065s  — OK
+tests.test_postgres_migrations_integration  Ran 184 tests in 173.914s — OK
+unittest discover -s tests                  Ran 596 tests in 184.896s — OK (skipped=19)
+```
+
+Mesures concordantes avec le §9 (18.524s / 186.428s) et avec la CI (220.747s) : les totaux 21 / 184 / 596 sont stables sur trois exécutions indépendantes. **0 faux positif** confirmé (`test_no_user_scoped_policy_grants_another_users_row` passe sur les 7 policies réelles).
+
+**Mutation complémentaire au §9 — inversion de la *règle*, pas de la policy** : `_grants_another_users_row` remplacée par la sémantique exacte de `d40ea53` (`decided = [v pour les deux familles d'identité si v is not None]; all(v is True)`) → **2 failed** (`test_other_user_complement_policy_is_detected`, `test_other_user_literal_policy_is_detected`). Le §9 avait montré que les policies `<>` et littéral sont détectées ; ce passage montre que le **garde-fou échoue bien contre la règle qu'il remplace**. Nuance mesurée (P3, pas un défaut) : une variante « toutes les lignes **autres que la sienne** » (`all` sur la seule famille non possédée) **ne fait pas échouer** ce test, car le contexte `agent agence B` n'a qu'une famille étrangère et la voit accorder ; la valeur du garde-fou vient des deux contextes de l'agence A et de l'anonyme. Contexte `administrateur agence A` retiré → **2 failed** (confirme le §9).
+
+**Corrections factuelles appliquées en place** :
+- §6 : le constat « log CI illisible (HTTP 401) » était faux (`GET /actions/jobs/157264138299/logs` → **302** vers blob signé, puis **200**, 332 870 octets ; `Ran 596 tests in 220.747s`, `OK`, 0 ignoré en CI) — barré et corrigé, avec renvoi au §9 et au présent §10.
+- Horodatage `Playwright E2E` corrigé en **01:24:53Z** (le rapport annonçait 01:25:00Z ; job `157266699177`).
+- Second run `pull_request` `50943204319`, annoncé « en file », est **success** à 01:33:33Z (backend, frontend, Playwright verts).
+- Précision non reproduite, signalée sans être « corrigée » : la durée locale `Ran 596 tests in 182.000s` du §4 n'est pas reproductible (184.896s ici, 186.428s au §9) ; une valeur ronde au millième près n'est pas une mesure.
+
+**Aucun échec lié au push, aucune correction de code.** Les 2 checks Android rouges de `main` restent **B-003**. **Relectures 08/09 sur `8a4fe95` toujours non rendues** (2 revues, toutes deux sur `d40ea53`) : la réserve de relecture n'est pas levée. **Aucune fusion, aucun push sur `main`, PR #4 intouchée.**
