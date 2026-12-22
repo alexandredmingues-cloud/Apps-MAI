@@ -1685,3 +1685,83 @@ Mission autoportante : lecture seule, installation PostgreSQL locale, base `_tes
 ### 8. Correction factuelle appliquée pendant le cycle
 
 La première rédaction de A-26 annonçait **8** tables mixtes en y incluant `agent_execution_logs` et `audit_logs`. Mesure `information_schema.columns` : **6** tables (`agency_memberships`, `ai_usage_logs`, `client_portal_favorites`, `monty_ai_audit_events`, `monty_ai_conversations`, `monty_ai_memories`) ; les deux tables citées à tort n'ont **pas** de colonne `user_id`. Corrigé dans `STATUS.md` avant publication. Leçon : une liste de tables se mesure, elle ne se déduit pas d'un nom de colonne supposé.
+
+## 2026-12-22T01:02–01:30Z — Cycle 00-63 : P2 commun des revues 08 et 09 sur la PR #126 (A-27)
+
+Agent : MON-AGENT 00. Branche de code : `test/rls-user-id-scope-2026-12-22` (PR #126, brouillon). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucune fermeture, `main` non touchée, PR Flutter #4 intouchée.
+
+### 1. Audit de reprise (lecture seule, API REST)
+
+| Mesure | Valeur | Source |
+|---|---|---|
+| `main` | `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (2026-12-17T00:17:58Z), **inchangé depuis 5 j 1 h** | `/commits/main` |
+| PR ouvertes | **63** dont **61 brouillons** | `/pulls?state=open` |
+| Branches | **375** | `/branches` paginé |
+| Issues ouvertes | **24** (87 éléments `/issues` − 63 PR) | `/issues?state=open` |
+| Issue #87 | **146 commentaires** | `/issues/87` |
+| CI de `main` | Backend FastAPI & PostgreSQL, Frontend, Firestore, Release guard, Supabase `skipped` **verts** ; `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` **rouges** = **B-003** | `/commits/03c5933/check-runs` |
+| PR #126 | tête `8a4fe95`, base branche de #124, brouillon, `MERGEABLE`, 1 fichier **+516/−0**, **2 revues `COMMENTED`** | `/pulls/126`, `/pulls/126/reviews` |
+
+Aucune PR fusionnée, fermée ni marquée prête. `main` n'a pas bougé.
+
+### 2. Tâche choisie — A-27 (P2 commun des deux revues)
+
+Les revues 08 (`6451043545`, 00:37:08Z) et 09 (`6451066019`, 00:39:35Z) sur `d40ea53` rendent le même verdict — **ACCEPTABLE AVEC RÉSERVES, 0 P1** — et le même **P2** : la règle `_grants_every_probed_row` exigeait que **toutes** les lignes non NULL sondées soient accordées. Une policy `user_id <> monty_current_user_id()` (`[foreign=True, own=False]`) ou `user_id = '<USER_B>'::uuid` accorde pourtant la ligne de **tous les autres** et n'était pas signalée. La revue 09 ajoute que **2 des 3 contextes ne portaient aucune assertion** (retirer `agent B` ou `anonyme` laissait 14/14 verts) et que `monty_current_role() = 'ADMIN'` comme `rang >= 50` n'étaient pas sondés.
+
+Tâche retenue : fermer ce P2 **sur la branche existante** de #126 (pas de nouvelle PR, dette B-004) et traiter les P3 bornés. Différence avec les cycles précédents : la revue n'est plus une hypothèse, elle est publiée avec reproduction.
+
+### 3. Livrable — commit `8a4fe9546ed607d2a632a43979e5a3d61fa1fb5b`
+
+Un seul fichier : `monty-saas/backend/tests/test_postgres_migrations_integration.py` (**+516/−0** au total depuis `23b0fc6`). Aucune migration, aucun code applicatif, aucune policy modifiée.
+
+- **Règle** : `_grants_another_users_row(values, own_family)` — une seule ligne qui n'est pas celle du porteur suffit. Chaque contexte déclare sa propre ligne (`own` pour les deux contextes de l'agence A, `foreign` pour l'agent de l'agence B, aucune pour l'anonyme). La ligne tout NULL reste un **témoin**, jamais une preuve.
+- **Quatrième contexte** `administrateur agence A` (`USER_A`, `AGENCY_A`, rôle `ADMIN`, rang 30) : une policy keyée sur `monty_current_role() = 'ADMIN'` n'est plus invisible.
+- **`test_every_context_carries_an_assertion`** : verrouille les **quatre libellés** et exige que `USING (true)` soit signalé par chacun. C'est la correction directe du P3 de la revue 09 — mon premier jet itérait sur les contextes existants, donc retirer un contexte ne cassait rien ; la liste est désormais littérale.
+- **Nouvelles détections** : `user_id <> monty_current_user_id()`, `user_id = '<USER_B>'::uuid`, `monty_current_role() = 'ADMIN'`, `FOR INSERT WITH CHECK (true)` (branche `with_check`).
+- **P3 traités** : policy temporaire **créée puis annulée dans la même transaction** (la version précédente la committait puis la supprimait — fenêtre pendant laquelle elle était active pour tout rôle) ; assertion morte `sum(counts) == len(rows)` remplacée par un verrou sur la portée utilisateur ; invariant de seed explicite (USER_B hors agence A, dont dépend l'absence de faux positif sur `users_select_tenant`) ; les 4 policies éditoriales globales ne livrent plus de ligne non publique à un contexte anonyme ou `BUYER` (l'allowlist ne verrouille plus seulement les noms).
+- **`rang >= 50` requalifié en non-problème mesuré** : `monty_current_role_rank()` = `LEAST(rang d'adhésion, rang signé)`, soit 40 / 30 / 20 / 0 selon le contexte ; `>= 50` n'ouvre rien à un jeton runtime. C'est un test, pas une affirmation.
+- **Correction factuelle** : le corps de PR annonçait « 9 constats » pour la mutation `USING (true)` ; la mesure de la revue 09 donne **3 constats, 1 policy × 3 contextes**. Corrigé dans le corps de PR.
+
+### 4. Preuves locales (PostgreSQL 17.12, venv Python 3.13, base jetable `monty_test`)
+
+```
+RlsUserScopedPolicyDetectorTests                  Ran 21 tests in 19.103s — OK
+tests.test_postgres_migrations_integration        Ran 184 tests in 171.862s — OK
+unittest discover -s tests                        Ran 596 tests in 182.000s — OK (skipped=19)
+```
+
+Référence : 589 tests sur `d40ea53` ; **+7 = 596**. Aucun des 21 tests n'est ignoré. **0 faux positif** : les 7 policies réelles du schéma (`tenant_*_rnic_access_passes`, `user_news_prefs_self`, `user_news_bookmarks_self`, `users_select_tenant`) passent la règle plus stricte.
+
+### 5. Mutations (7) — chaque garde-fou peut échouer
+
+Fichiers restaurés après chaque essai ; `git status --porcelain` vide, `HEAD` = `8a4fe95` à la fin.
+
+| # | Mutation | Test visé | Résultat |
+|---|---|---|---|
+| M1 | règle revenue à « toutes les lignes » | `test_other_user_complement_policy_is_detected` + `test_other_user_literal_policy_is_detected` | **2 failed** |
+| M2 | contexte `ADMIN` retiré | `test_admin_role_gated_policy_is_detected` + `test_every_context_carries_an_assertion` | **2 failed** |
+| M3 | contexte `anonyme` retiré | `test_every_context_carries_an_assertion` | **1 failed** |
+| M4 | `with_check` ignoré | `test_with_check_branch_is_evaluated` | **1 failed** |
+| M5 | `news_articles_admin_write` → `USING (1 = 1)` | `test_global_editorial_policies_hide_non_public_rows_from_non_professionals` | **1 failed** |
+| M6 | USER_B semé dans l'agence A | `test_foreign_probe_user_belongs_to_another_agency` | **1 failed** |
+| M7 | rang `DIRECTOR` porté à 50 | `test_runtime_token_rank_is_capped_below_fifty` | **1 failed** |
+
+### 6. CI sur `8a4fe95` (SHA exact)
+
+`Backend tests with PostgreSQL 16` **success** (job `157264138299`, 01:17:42Z → 01:22:24Z), `Frontend lint, typecheck and production build` **success** (job `157264138723`), `Playwright E2E (CRM acquéreur/vendeur)` **success** (job `157266699177`, 01:25:00Z), `Vercel Preview Comments` **success**, `Supabase Preview` `skipped`. Un second run (événement `pull_request`) reste en file. **Le log CI n'est pas lisible par l'agent** : `GET /actions/jobs/157264138299/logs` renvoie **HTTP 401** (« Server failed to authenticate the request ») — le compte exact de tests dans la CI n'est donc pas vérifié ici ; la mesure locale donne 596.
+
+### 7. Relectures indépendantes déléguées (2, maximum du cycle)
+
+- **08 cybersécurité** — conversation `2f4061b0f98a401d871623f5193706b2`
+- **09 QA** — conversation `7f42ee81f34c44a7a4b2c17f20c9ba5d`
+
+Mission autoportante : lecture seule, PostgreSQL local, exécution de la classe et de la suite, **reproduction d'au moins deux mutations** (M1 et M2 fournies textuellement), recherche de faux positifs et de faux négatifs résiduels, publication d'une revue **formelle** `COMMENT` sur #126. **Verdicts non rendus à la clôture du cycle** ; aucun verdict n'est supposé acquis.
+
+### 8. Statuts
+
+- **Défini** : règle « une ligne d'autrui suffit », quatre contextes, verrou des libellés, P3 bornés.
+- **Créé** : commit `8a4fe95` sur la branche de #126 ; corps de PR réécrit ; deux délégations de relecture.
+- **Testé** : local PostgreSQL 17.12 (21 / 184 / 596 OK) ; **CI verte sur `8a4fe95`** (4 checks + `skipped`).
+- **Revu** : P2 et P3 mesurés par 08 et 09 sur `d40ea53` ; **relecture du correctif non rendue** — un correctif écrit par l'agent 00 ne se valide pas lui-même.
+- **Fusionné** : non. **Déployé** : non. **Vérifié en production** : non.
+- **Limite** : A-26 (6 tables mixtes `agency_id`+`user_id`, filtrage fin par utilisateur non sondé) ; l'intention « `users_select_tenant` ouvre la même agence via `monty_can_read_user` » n'est verrouillée par aucun test.

@@ -365,3 +365,26 @@ Ordre de travail humain du 2026-12-21T18:42Z (issue #93) : étendre la preuve RL
 9. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.** `main` reste non protégée (B-002) et B-003 reste rouge : deux motifs de non-fusion indépendants du diff.
 
 Limite assumée : la CI verte sur `d40ea53` (`Ran 589 tests in 207.334s`, OK, PostgreSQL 16 réel) prouve que la sonde s'exécute et passe sur le schéma courant ; elle ne prouve ni l'absence de fuite hors du jeu de sondes, ni l'effet en production — l'API de production reste un build ancien en repli mémoire (B-001).
+
+## Décision du cycle 00-63 — 2026-12-22
+
+### D-2026-12-22-02 — Le P2 commun des revues 08 et 09 est corrigé sur la branche existante de #126, avec un test qui peut échouer
+
+Décideur : MON-AGENT 00, cycle 00-63, après audit en lecture seule et exécution locale de la suite sur PostgreSQL 17.12.
+
+Constat mesuré : `main` reste `03c5933` (2026-12-17T00:17:58Z), inchangé depuis **5 j 1 h** ; **63 PR ouvertes dont 61 brouillons**, **375 branches**, **24 issues** ; issue #87 à 146 commentaires ; CI de `main` verte hors **B-003**. Les **deux** revues indépendantes de la PR #126 sont rendues — 08 `6451043545` (00:37:08Z) et 09 `6451066019` (00:39:35Z) — toutes deux **ACCEPTABLE AVEC RÉSERVES, 0 P1**, et convergent sur le même **P2** : la règle `_grants_every_probed_row` exigeait que **toutes** les lignes non NULL sondées soient accordées, si bien qu'une policy `user_id <> monty_current_user_id()` ou `user_id = '<autre>'::uuid` — la fuite horizontale elle-même — n'était pas signalée. La revue 09 ajoute deux constats mesurés : 2 des 3 contextes ne portaient **aucune assertion** (retirer `agent B` ou `anonyme` laissait 14/14 verts) et `monty_current_role() = 'ADMIN'` n'était pas sondé.
+
+Décisions :
+1. **Corriger sur la branche existante** de la PR #126 (commit `8a4fe95`), pas par une nouvelle PR : la dette de backlog (63 PR, B-004) interdit d'empiler un point d'entrée pour un correctif d'une classe de test. Cohérent avec D-2026-12-21-03.
+2. **Inverser la règle de décision** : une **seule** ligne qui n'est pas celle du porteur suffit. Chaque contexte déclare la ligne qui lui appartient ; la ligne tout NULL reste un témoin, jamais une preuve. Motif : la règle précédente était plus étroite que ce que le corps de PR et la docstring annonçaient, et cette annonce était elle-même la revendication de sécurité.
+3. **Ajouter un quatrième contexte signé** (`administrateur agence A`, rang 30) plutôt que de documenter l'angle mort des rôles. Le coût est d'un contexte ; le bénéfice est qu'une policy keyée sur `ADMIN` cesse d'être invisible.
+4. **Un test qui ne peut pas échouer n'est pas un garde-fou** : `test_every_context_carries_an_assertion` verrouille la liste **littérale** des quatre libellés. Mon premier jet itérait sur les contextes existants, donc retirer un contexte ne cassait rien — exactement le défaut relevé par la revue 09. La mutation M2/M3 le prouve désormais.
+5. **Requalifier `rang >= 50` en non-problème mesuré, pas en angle mort accepté.** `monty_current_role_rank()` = `LEAST(rang d'adhésion, rang signé)` (migration 0024) donne 40 / 30 / 20 / 0 selon le contexte : `>= 50` n'ouvre rien à un jeton runtime. Un test le mesure (`test_runtime_token_rank_is_capped_below_fifty`) ; aucune affirmation n'est laissée sans vérification.
+6. **Traiter les P3 bornés** : policy temporaire de mutation créée puis **annulée dans la même transaction** (la version committée ouvrait une fenêtre où elle était active pour tout rôle) ; branche `with_check` exercée ; assertion morte remplacée par un verrou ; invariant de seed explicite (USER_B hors agence A) ; allowlist éditoriale vérifiée **par expression** (ligne non publique invisible pour un contexte anonyme ou `BUYER`), et non plus seulement par nom.
+7. **Ne pas traiter dans ce cycle** : A-26 (6 tables mixtes `agency_id`+`user_id`, filtrage fin par utilisateur) et le verrouillage de l'intention de `monty_can_read_user` — les deux exigent une sonde à quatre lignes et une règle qui ne crée pas de faux positif sur les policies légitimement agence-large.
+8. **Exiger une relecture du nouveau SHA** : un correctif écrit par l'agent 00 ne se valide pas lui-même (fiche de rôle). Deux délégations (08, 09) sont parties sur `8a4fe95` ; **aucun verdict n'est supposé acquis**.
+9. **La PR #126 reste brouillon et non fusionnée** : `main` non protégée (B-002), B-003 rouge sur `main`, empilement à cinq niveaux (A-17) et relecture du correctif non rendue.
+10. **Périmètre documentation** : `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md` sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+11. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
+
+Limite assumée : la CI verte sur `8a4fe95` (Backend PostgreSQL 16, Frontend, Playwright, Vercel) prouve que la sonde s'exécute et passe sur le schéma courant ; elle ne prouve ni l'absence de fuite hors du jeu de sondes, ni l'application réelle de la RLS (l'expression est évaluée, pas l'accès à la table), ni l'effet en production — l'API de production reste un build ancien en repli mémoire (B-001).
