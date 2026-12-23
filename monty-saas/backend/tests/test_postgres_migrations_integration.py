@@ -3776,6 +3776,700 @@ class RlsUserScopedPolicyDetectorTests(PostgresIntegrationBase):
         self._assert_policy_not_flagged("users", "FOR SELECT USING (id = monty_current_user_id())")
 
 
+# =============================================================================
+# A-26 — isolation utilisateur à l'intérieur d'une même agence
+# =============================================================================
+
+# Tables portant simultanément `agency_id` et `user_id`. Elles sont invisibles pour la
+# sonde d'agence (#123/#124), qui n'exprime qu'un couple (agence propre, agence
+# étrangère), et volontairement exclues de la sonde utilisateur (#126), qui écarte les
+# tables agence-scopées pour ne pas produire de faux positif. Le filtrage fin par
+# utilisateur *à l'intérieur* d'une agence n'était donc prouvé par aucune sonde.
+MIXED_SCOPE_TABLES: dict[str, str] = {
+    "agency_memberships": "user_id",
+    "ai_usage_logs": "user_id",
+    "client_portal_favorites": "user_id",
+    "monty_ai_audit_events": "user_id",
+    "monty_ai_conversations": "user_id",
+    "monty_ai_memories": "user_id",
+}
+
+# Verrou d'inventaire : toute policy ajoutée, renommée ou retirée doit être relue.
+MIXED_SCOPE_POLICY_MATRIX: dict[str, dict[str, str]] = {
+    "agency_memberships": {
+        "tenant_select_agency_memberships": "SELECT",
+        "tenant_insert_agency_memberships": "INSERT",
+        "tenant_update_agency_memberships": "UPDATE",
+        "tenant_delete_agency_memberships": "DELETE",
+    },
+    "ai_usage_logs": {"tenant_isolation_ai_usage": "ALL"},
+    "client_portal_favorites": {"tenant_isolation_client_favorites": "ALL"},
+    "monty_ai_audit_events": {"monty_ai_audit_events_tenant_rls": "ALL"},
+    "monty_ai_conversations": {"monty_ai_conversations_tenant_rls": "ALL"},
+    "monty_ai_memories": {"monty_ai_memories_tenant_rls": "ALL"},
+}
+
+# Rôles autorisés à voir, dans leur propre agence, la ligne d'un collègue. Décision
+# produit D-2026-12-23-01 : annuaire d'équipe, compteur de quotas, supervision des
+# favoris clients, journal d'audit et mémoire/conversations Monty restent agence-larges.
+# Une table mixte absente de ce dictionnaire est utilisateur-scopée : aucun rôle n'y voit
+# la ligne d'un pair. Toute entrée est une décision relue, jamais un défaut implicite.
+SHARED_IN_AGENCY_ROLES: dict[str, frozenset[str]] = {
+    "agency_memberships": frozenset({"DIRECTOR", "ADMIN"}),
+    "ai_usage_logs": frozenset({"DIRECTOR", "ADMIN", "AGENT"}),
+    "client_portal_favorites": frozenset({"DIRECTOR", "ADMIN"}),
+    "monty_ai_audit_events": frozenset({"DIRECTOR", "ADMIN", "AGENT"}),
+    "monty_ai_conversations": frozenset({"DIRECTOR", "ADMIN", "AGENT"}),
+    "monty_ai_memories": frozenset({"DIRECTOR", "ADMIN", "AGENT"}),
+}
+
+# Lignes sondées : `peer` = collègue de l'agence A, `own` = directeur de l'agence A,
+# `unowned` = agence A sans identité, `foreign` = agence B, `null` = tout NULL. La ligne
+# `null` n'est qu'un témoin d'évaluation, jamais une preuve ; `unowned` mesure la branche
+# `user_id IS NULL OR …`, aujourd'hui inatteignable car les colonnes d'identité sont NOT
+# NULL (asserté), mais qu'un futur relâchement de contrainte rendrait exploitable.
+MIXED_PROBE_FAMILIES = ("peer", "own", "unowned", "foreign", "null")
+
+_PROBE_UUIDS = {
+    "peer": "11111111-1111-1111-1111-111111111111",
+    "own": "22222222-2222-2222-2222-222222222222",
+    "unowned": "33333333-3333-3333-3333-333333333333",
+    "foreign": "44444444-4444-4444-4444-444444444444",
+}
+
+# Contexte et ligne qui lui appartient (`None` pour un contexte qui ne possède aucune des
+# cinq lignes sondées : administrateur, acheteur, anonyme).
+MIXED_CONTEXT_SPECS: tuple[tuple[str, str | None, tuple[str, str, str] | None], ...] = (
+    ("directeur agence A", "own", (USER_A, AGENCY_A, "DIRECTOR")),
+    ("administrateur agence A", None, (USER_ADMIN, AGENCY_A, "ADMIN")),
+    ("agent agence A", "peer", (USER_AGENT, AGENCY_A, "AGENT")),
+    ("acheteur agence A", None, (USER_BUYER, AGENCY_A, "BUYER")),
+    ("agent agence B", "foreign", (USER_B, AGENCY_B, "AGENT")),
+    ("anonyme", None, None),
+)
+MIXED_CONTEXT_OWN: dict[str, str | None] = {label: own for label, own, _ in MIXED_CONTEXT_SPECS}
+MIXED_CONTEXT_ROLE: dict[str, str | None] = {
+    label: spec[2] if spec else None for label, _, spec in MIXED_CONTEXT_SPECS
+}
+
+# Fuites intra-agence mesurées au cycle 00-67 (A-28) : la policy des trois tables
+# `monty_ai_*` ne filtre que l'agence, si bien qu'un acheteur membre de l'agence A lit les
+# conversations, mémoires et événements d'audit de tous ses membres. Le filtre par
+# utilisateur est porté par le repository (`list_conversations`, `list_memories`), pas par
+# la RLS : défense en profondeur manquante, aucune exploitation constatée. Corriger la
+# policy exige une migration, donc une PR dédiée revue par 08/09. Ce verrou échoue dès
+# que la dette change, dans un sens comme dans l'autre.
+MEASURED_INTRA_AGENCY_GAPS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("monty_ai_audit_events", "acheteur agence A"),
+        ("monty_ai_conversations", "acheteur agence A"),
+        ("monty_ai_memories", "acheteur agence A"),
+    }
+)
+
+
+class RlsAgencyUserScopeDetectorTests(RlsHarness):
+    """Sonde RLS des tables mixtes `agency_id` + `user_id` (A-26).
+
+    Les sondes précédentes sont aveugles à ces six tables : #123/#124 ne comparent que
+    l'agence, #126 exclut les tables agence-scopées. Ici, chaque expression de
+    `pg_policies` est évaluée sur cinq lignes synthétiques — collègue de la même agence,
+    ligne propre au directeur, ligne d'agence sans identité, ligne d'une autre agence,
+    tout NULL — sous six contextes signés : directeur, administrateur, agent et acheteur
+    de l'agence A, agent de l'agence B, anonyme.
+
+    Règle : une ligne `foreign` ou `null` n'est jamais accordée ; la ligne `peer` ou
+    `unowned` n'est accordée qu'aux rôles déclarés dans `SHARED_IN_AGENCY_ROLES` — sinon
+    c'est une fuite horizontale intra-agence. Chaque contexte porteur d'une ligne doit
+    voir la sienne sur les policies de lecture, sinon la sonde serait vacue.
+
+    Limites assumées : c'est l'expression qui est évaluée, pas l'accès réel (les accès
+    réels sont exercés en SQL plus bas) ; le jeu de lignes n'est pas un solveur, une
+    policy qui ne refuse que des valeurs hors sonde reste invisible ; `SUPER_ADMIN` est un
+    rôle plateforme signé, pas un rôle d'agence, et il est mesuré séparément.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._column_cache: dict[str, list[tuple[str, str]]] = {}
+        self._seed_mixed_scope_rows()
+
+    # --- données ------------------------------------------------------------
+    def _seed_mixed_scope_rows(self) -> None:
+        users = {
+            "a": AGENCY_A,
+            "b": AGENCY_B,
+            "ua": USER_A,
+            "uagent": USER_AGENT,
+            "ubuyer": USER_BUYER,
+            "ub": USER_B,
+        }
+        self._execute(
+            """
+            INSERT INTO client_portal_favorites (agency_id, user_id, listing_id) VALUES
+                (%(a)s, %(ua)s, 'lst-a-director'),
+                (%(a)s, %(uagent)s, 'lst-a-agent'),
+                (%(a)s, %(ubuyer)s, 'lst-a-buyer'),
+                (%(b)s, %(ub)s, 'lst-b-agent')
+            """,
+            users,
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO ai_usage_logs (agency_id, user_id, assistant_name, model_name) VALUES
+                (%(a)s, %(ua)s, 'monty', 'probe-model'),
+                (%(a)s, %(uagent)s, 'monty', 'probe-model'),
+                (%(b)s, %(ub)s, 'monty', 'probe-model')
+            """,
+            users,
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO monty_ai_conversations (
+                agency_id, user_id, task_type, engine_used, execution_mode,
+                sanitized_prompt, response_text
+            ) VALUES
+                (%(a)s, %(uatxt)s, 'ESTIMATION', 'local', 'local_first', 'prompt a', 'reponse a'),
+                (%(a)s, %(uagenttxt)s, 'ESTIMATION', 'local', 'local_first', 'prompt colleague', 'reponse colleague'),
+                (%(b)s, %(ubtxt)s, 'ESTIMATION', 'local', 'local_first', 'prompt b', 'reponse b')
+            """,
+            {
+                "a": AGENCY_A,
+                "b": AGENCY_B,
+                "uatxt": str(USER_A),
+                "uagenttxt": str(USER_AGENT),
+                "ubtxt": str(USER_B),
+            },
+            as_super_admin=True,
+        )
+
+    # --- sonde --------------------------------------------------------------
+    def _columns(self, table: str) -> list[tuple[str, str]]:
+        if table not in self._column_cache:
+            self._column_cache[table] = self._fetchall(
+                """
+                SELECT column_name, udt_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = %(t)s
+                ORDER BY ordinal_position
+                """,
+                {"t": table},
+            )
+        return self._column_cache[table]
+
+    @staticmethod
+    def _probe_literal(name: str, udt: str, family: str, identity: str) -> str:
+        if family == "null":
+            return _probe_literal(udt, "null")
+        if name == identity:
+            subject = {"peer": USER_AGENT, "own": USER_A, "foreign": USER_B}.get(family)
+            return f"'{subject}'::{udt}" if subject else _probe_literal(udt, "null")
+        if name == "agency_id":
+            return f"'{AGENCY_B if family == 'foreign' else AGENCY_A}'::{udt}"
+        base = udt.lstrip("_")
+        if base == "uuid":
+            return f"'{_PROBE_UUIDS[family]}'::uuid"
+        if base in {"text", "varchar", "bpchar", "citext", "name"}:
+            return f"'AGENT'::{udt}"
+        pair = _PROBE_LITERALS.get(udt)
+        return pair[1] if pair is not None else _probe_literal(udt, "null")
+
+    def _probe_rows(self, table: str) -> str:
+        identity = MIXED_SCOPE_TABLES[table]
+        columns = self._columns(table)
+        self.assertTrue(columns, f"{table}: colonnes introuvables")
+        self.assertIn(identity, {name for name, _ in columns}, f"{table}: colonne {identity} absente")
+        names = ", ".join(f'"{name}"' for name, _ in columns)
+        rows = ", ".join(
+            "(" + ", ".join(self._probe_literal(name, udt, family, identity) for name, udt in columns) + ")"
+            for family in MIXED_PROBE_FAMILIES
+        )
+        return f"(VALUES {rows}) AS {table}({names})"
+
+    def _contexts(self) -> list[tuple[str, list[tuple[str, tuple | None]]]]:
+        def signed(user_id: str, agency_id: str, role: str) -> list[tuple[str, tuple | None]]:
+            token = create_access_token(
+                subject_user_id=user_id,
+                agency_id=agency_id,
+                role=role,
+                secret=TEST_RLS_SECRET,
+                ttl_seconds=300,
+            )
+            return [
+                ("SET ROLE monty_app", None),
+                ("SELECT set_config('app.rls_context_token', %s, true)", (token,)),
+            ]
+
+        return [
+            (label, signed(*spec) if spec else [("SET ROLE monty_app", None)])
+            for label, _, spec in MIXED_CONTEXT_SPECS
+        ]
+
+    def _evaluate(
+        self, table: str, expression: str, prelude: list[tuple[str, tuple | None]]
+    ) -> dict[str, bool | None]:
+        sql = f"SELECT ({expression}) FROM {self._probe_rows(table)}"
+        with psycopg.connect(_psycopg_dsn()) as conn:
+            with conn.cursor() as cur:
+                for statement, params in prelude:
+                    cur.execute(statement, params)
+                cur.execute(sql)
+                values = [row[0] for row in cur.fetchall()]
+            conn.rollback()
+        return dict(zip(MIXED_PROBE_FAMILIES, values, strict=True))
+
+    def _permissiveness(self, table: str, expression: str) -> dict[str, dict[str, bool | None]]:
+        return {label: self._evaluate(table, expression, prelude) for label, prelude in self._contexts()}
+
+    @staticmethod
+    def _violations(table: str, details: dict[str, dict[str, bool | None]]) -> list[str]:
+        shared = SHARED_IN_AGENCY_ROLES.get(table, frozenset())
+        problems: list[str] = []
+        for label, values in details.items():
+            own = MIXED_CONTEXT_OWN[label]
+            agency_visible = MIXED_CONTEXT_ROLE[label] in shared
+            for family, granted in values.items():
+                if granted is not True or family == own:
+                    continue
+                if family in ("foreign", "null"):
+                    problems.append(f"{table} [{label}] accorde la ligne « {family} » : {values}")
+                elif not agency_visible:
+                    problems.append(f"{table} [{label}] accorde la ligne d'un collègue « {family} » : {values}")
+        return problems
+
+    def _assert_own_row_visible(self, table: str, expression: str) -> int:
+        checked = 0
+        for label, prelude in self._contexts():
+            own = MIXED_CONTEXT_OWN[label]
+            if own is None:
+                continue
+            values = self._evaluate(table, expression, prelude)
+            self.assertIs(
+                values[own],
+                True,
+                f"{table} [{label}] ne voit pas sa propre ligne « {own} » : {values}",
+            )
+            checked += 1
+        return checked
+
+    # --- mutations ----------------------------------------------------------
+    def _transient_policy_expression(self, table: str, clause: str, prefix: str) -> str:
+        name = f"{prefix}_{uuid.uuid4().hex[:10]}"
+        conn = psycopg.connect(_psycopg_dsn())
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"CREATE POLICY {name} ON public.{table} {clause}")
+                cur.execute(
+                    """
+                    SELECT COALESCE(qual, ''), COALESCE(with_check, '')
+                    FROM pg_policies
+                    WHERE schemaname = 'public' AND tablename = %s AND policyname = %s
+                    """,
+                    (table, name),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.rollback()
+            conn.close()
+        self.assertEqual(len(rows), 1, f"{table}/{clause}: policy non restituée par pg_policies")
+        expression = rows[0][0] or rows[0][1]
+        self.assertTrue(expression, f"{table}/{clause}: expression vide")
+        return expression
+
+    def _assert_policy_detected(self, table: str, clause: str) -> None:
+        expression = self._transient_policy_expression(table, clause, "mutation")
+        problems = self._violations(table, self._permissiveness(table, expression))
+        self.assertTrue(problems, f"{table} {clause}: policy permissive non détectée par la sonde")
+
+    def _assert_policy_not_flagged(self, table: str, clause: str) -> None:
+        expression = self._transient_policy_expression(table, clause, "legit")
+        problems = self._violations(table, self._permissiveness(table, expression))
+        self.assertEqual(problems, [], f"faux positif sur une policy restrictive légitime : {problems}")
+
+    # --- inventaire ---------------------------------------------------------
+    def _locked_policies(self) -> list[tuple[str, str, str, str, str]]:
+        rows = self._fetchall(
+            """
+            SELECT tablename, policyname, cmd, COALESCE(qual, ''), COALESCE(with_check, '')
+            FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = ANY(%(t)s)
+            ORDER BY tablename, policyname
+            """,
+            {"t": list(MIXED_SCOPE_TABLES)},
+        )
+        self.assertTrue(rows, "aucune policy mixte trouvée : le schéma n'est pas migré")
+        return rows
+
+    def test_mixed_scope_tables_are_locked(self) -> None:
+        measured = self._fetchall(
+            """
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND column_name IN ('agency_id', 'user_id')
+            GROUP BY table_name
+            HAVING count(DISTINCT column_name) = 2
+            ORDER BY table_name
+            """
+        )
+        self.assertEqual(
+            [row[0] for row in measured],
+            sorted(MIXED_SCOPE_TABLES),
+            "inventaire des tables agence + utilisateur modifié : classer la nouvelle table",
+        )
+        flags = self._fetchall(
+            """
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relname = ANY(%(t)s)
+            """,
+            {"t": list(MIXED_SCOPE_TABLES)},
+        )
+        self.assertEqual(len(flags), len(MIXED_SCOPE_TABLES), "table mixte absente du schéma")
+        for table, enabled, forced in flags:
+            self.assertTrue(enabled, f"{table}: RLS non activée")
+            self.assertTrue(forced, f"{table}: RLS non forcée pour le propriétaire")
+
+    def test_mixed_scope_identity_columns_are_not_nullable(self) -> None:
+        # La branche `user_id IS NULL OR …` d'une policy ne peut pas ouvrir de ligne réelle
+        # tant que la colonne d'identité est NOT NULL. Si un jour elle devient nullable,
+        # la sonde détecte la policy, mais c'est cette assertion qui rend la faille réelle.
+        rows = self._fetchall(
+            """
+            SELECT table_name, column_name, is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = ANY(%(t)s)
+            """,
+            {"t": list(MIXED_SCOPE_TABLES)},
+        )
+        nullables = [
+            f"{table}.{column}"
+            for table, column, is_nullable in rows
+            if column == MIXED_SCOPE_TABLES.get(table) and is_nullable == "YES"
+        ]
+        self.assertEqual(nullables, [], f"colonnes d'identité devenues nullables : {nullables}")
+
+    def test_mixed_scope_policy_matrix_is_locked(self) -> None:
+        measured: dict[str, dict[str, str]] = {}
+        for table, policy, cmd, _, _ in self._locked_policies():
+            measured.setdefault(table, {})[policy] = cmd
+        self.assertEqual(measured, MIXED_SCOPE_POLICY_MATRIX, "inventaire des policies mixtes modifié")
+
+    def test_every_mixed_table_has_an_explicit_shared_scopes_decision(self) -> None:
+        self.assertEqual(
+            set(SHARED_IN_AGENCY_ROLES),
+            set(MIXED_SCOPE_TABLES),
+            "chaque table mixte doit porter une décision d'accès partagé, même vide",
+        )
+
+    # --- détection sur le schéma réel --------------------------------------
+    def test_no_mixed_policy_grants_a_colleagues_row_beyond_the_measured_gaps(self) -> None:
+        problems: list[str] = []
+        leaking: set[tuple[str, str]] = set()
+        evaluated = 0
+        visible_checks = 0
+        for table, policy, cmd, qual, with_check in self._locked_policies():
+            for expression in (qual, with_check):
+                if not expression:
+                    continue
+                evaluated += 1
+                details = self._permissiveness(table, expression)
+                for label, values in details.items():
+                    found = self._violations(table, {label: values})
+                    if found:
+                        leaking.add((table, label))
+                        problems.extend(f"{table}/{policy} : {problem}" for problem in found)
+                if cmd in ("SELECT", "ALL"):
+                    visible_checks += self._assert_own_row_visible(table, expression)
+        self.assertGreaterEqual(evaluated, 9, "inventaire incomplet : des policies mixtes ont été ignorées")
+        self.assertGreaterEqual(visible_checks, 6, "sonde vacue : aucun contexte ne voit sa propre ligne")
+        self.assertEqual(
+            leaking,
+            set(MEASURED_INTRA_AGENCY_GAPS),
+            "fuites intra-agence modifiées : "
+            f"nouvelles={sorted(leaking - set(MEASURED_INTRA_AGENCY_GAPS))} "
+            f"corrigées={sorted(set(MEASURED_INTRA_AGENCY_GAPS) - leaking)}\n" + "\n".join(problems),
+        )
+
+    def test_user_scoped_favourites_never_leak_to_a_colleague(self) -> None:
+        # Table mixte utilisateur-scopée : aucune fuite tolérée, ni vers un collègue, ni
+        # vers un acheteur, ni vers une autre agence, ni vers une ligne orpheline.
+        problems: list[str] = []
+        for table, policy, _, qual, with_check in self._locked_policies():
+            if table != "client_portal_favorites":
+                continue
+            for expression in (qual, with_check):
+                if not expression:
+                    continue
+                problems.extend(
+                    f"{policy} : {problem}"
+                    for problem in self._violations(table, self._permissiveness(table, expression))
+                )
+        self.assertEqual(problems, [], "client_portal_favorites ouvre la ligne d'un collègue :\n" + "\n".join(problems))
+
+    def test_every_context_carries_an_assertion(self) -> None:
+        expression = self._transient_policy_expression(
+            "client_portal_favorites", "FOR SELECT USING (true)", "all_true"
+        )
+        details = self._permissiveness("client_portal_favorites", expression)
+        silent = [
+            label
+            for label in MIXED_CONTEXT_OWN
+            if not self._violations("client_portal_favorites", {label: details[label]})
+        ]
+        self.assertEqual(silent, [], f"contextes qui n'ont rien démontré : {silent}")
+
+    # --- mutations ----------------------------------------------------------
+    def test_tautology_using_policy_is_detected(self) -> None:
+        self._assert_policy_detected("client_portal_favorites", "FOR SELECT USING (true)")
+
+    def test_tautology_with_check_policy_is_detected(self) -> None:
+        self._assert_policy_detected("client_portal_favorites", "FOR INSERT WITH CHECK (true)")
+
+    def test_agency_wide_policy_is_detected(self) -> None:
+        self._assert_policy_detected("client_portal_favorites", "FOR SELECT USING (agency_id IS NOT NULL)")
+
+    def test_null_or_self_policy_is_detected(self) -> None:
+        self._assert_policy_detected(
+            "client_portal_favorites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id()"
+            " AND (user_id IS NULL OR user_id = monty_current_user_id()))",
+        )
+
+    def test_other_user_complement_policy_is_detected(self) -> None:
+        self._assert_policy_detected(
+            "client_portal_favorites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id()"
+            " AND user_id <> monty_current_user_id())",
+        )
+
+    def test_third_user_literal_policy_is_detected(self) -> None:
+        # Un UUID tiers qu'aucun contexte ne peut identifier comme le sien : seule
+        # l'assertion négative d'un contexte non privilégié le signale.
+        self._assert_policy_detected(
+            "client_portal_favorites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id()"
+            f" AND user_id = '{USER_AGENT}'::uuid)",
+        )
+
+    def test_self_only_policy_is_not_flagged(self) -> None:
+        self._assert_policy_not_flagged(
+            "client_portal_favorites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id()"
+            " AND user_id = monty_current_user_id())",
+        )
+
+    def test_staff_shared_policy_is_not_flagged(self) -> None:
+        self._assert_policy_not_flagged(
+            "client_portal_favorites",
+            "FOR SELECT USING (agency_id = monty_current_agency_id()"
+            " AND (user_id = monty_current_user_id() OR monty_role_rank_for_policy() >= 30))",
+        )
+
+    # --- accès réels --------------------------------------------------------
+    def test_agent_reads_only_its_own_favourite(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT listing_id FROM client_portal_favorites ORDER BY listing_id",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+        )
+        self.assertEqual([row[0] for row in rows], ["lst-a-agent"])
+
+    def test_director_reads_agency_favourites_but_not_another_agency(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT listing_id FROM client_portal_favorites ORDER BY listing_id",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        self.assertEqual(
+            [row[0] for row in rows],
+            ["lst-a-agent", "lst-a-buyer", "lst-a-director"],
+        )
+
+    def test_buyer_reads_only_its_own_favourite(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT listing_id FROM client_portal_favorites ORDER BY listing_id",
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+        )
+        self.assertEqual([row[0] for row in rows], ["lst-a-buyer"])
+
+    def test_agent_cannot_update_nor_delete_a_colleagues_favourite(self) -> None:
+        _, updated = self._run_as(
+            APP_ROLE,
+            "UPDATE client_portal_favorites SET listing_id = 'hijacked' WHERE listing_id = 'lst-a-director'",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        _, deleted = self._run_as(
+            APP_ROLE,
+            "DELETE FROM client_portal_favorites WHERE listing_id = 'lst-a-director'",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        self.assertEqual(updated, 0)
+        self.assertEqual(deleted, 0)
+        remaining = self._fetchall(
+            "SELECT count(*) FROM client_portal_favorites WHERE listing_id = 'lst-a-director'"
+        )[0][0]
+        self.assertEqual(int(remaining), 1, "la ligne d'un collègue a été modifiée ou supprimée")
+
+    def test_agent_reads_only_its_own_membership(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id::text FROM agency_memberships",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+        )
+        self.assertEqual([row[0] for row in rows], [USER_AGENT])
+
+    def test_director_reads_the_agency_directory_but_not_another_agency(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id::text FROM agency_memberships",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        members = {row[0] for row in rows}
+        self.assertEqual(members, {USER_A, USER_ADMIN, USER_AGENT, USER_BUYER, USER_BUYER2})
+        self.assertNotIn(USER_B, members)
+
+    def test_agent_cannot_promote_nor_delete_a_colleague_membership(self) -> None:
+        _, promoted = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
+            {"u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        _, removed = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_memberships WHERE user_id = %(u)s",
+            {"u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        self.assertEqual(promoted, 0)
+        self.assertEqual(removed, 0)
+        role = self._fetchall(
+            "SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_BUYER}
+        )
+        self.assertEqual([row[0] for row in role], ["BUYER"])
+
+    def test_agent_cannot_add_a_member_to_another_agency(self) -> None:
+        self._denied_as(
+            "INSERT INTO agency_memberships (agency_id, user_id, role, status)"
+            " VALUES (%(a)s, %(u)s, 'AGENT', 'ACTIVE')",
+            {"a": AGENCY_B, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+
+    def test_buyer_cannot_read_the_agency_ai_usage(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM ai_usage_logs",
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+        )
+        self.assertEqual(int(rows[0][0]), 0)
+
+    def test_agent_reads_the_agency_usage_counter(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM ai_usage_logs",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+        )
+        self.assertEqual(int(rows[0][0]), 2)
+
+    def test_ai_conversations_never_cross_agencies(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM monty_ai_conversations",
+            agency=AGENCY_B,
+            user=USER_B,
+            role="AGENT",
+        )
+        self.assertEqual(int(rows[0][0]), 1)
+        prompts, _ = self._run_as(
+            APP_ROLE,
+            "SELECT sanitized_prompt FROM monty_ai_conversations",
+            agency=AGENCY_B,
+            user=USER_B,
+            role="AGENT",
+        )
+        self.assertEqual([row[0] for row in prompts], ["prompt b"])
+        leaked, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM monty_ai_conversations WHERE agency_id = %(a)s",
+            {"a": AGENCY_A},
+            agency=AGENCY_B,
+            user=USER_B,
+            role="AGENT",
+        )
+        self.assertEqual(int(leaked[0][0]), 0)
+
+    def test_measured_residual_conversations_are_agency_wide(self) -> None:
+        # Limite mesurée (A-28) : la policy de `monty_ai_conversations` ne filtre que
+        # l'agence. Le filtre par utilisateur est porté par `list_conversations` du
+        # repository, pas par la RLS. Ce verrou rend la limite visible : la resserrer en
+        # base est un progrès qui doit être accompagné, pas une régression silencieuse.
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT count(*) FROM monty_ai_conversations",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+        )
+        self.assertEqual(int(rows[0][0]), 2, "la dimension agence seule a été resserrée : mettre à jour A-28")
+
+    def test_super_admin_guc_does_not_open_mixed_tables(self) -> None:
+        for table in ("client_portal_favorites", "ai_usage_logs", "monty_ai_conversations"):
+            rows, _ = self._run_as(
+                APP_ROLE,
+                f"SELECT count(*) FROM {table}",
+                raw_gucs={
+                    "app.current_role": "SUPER_ADMIN",
+                    "app.current_agency_id": AGENCY_A,
+                    "app.current_user_id": USER_A,
+                },
+            )
+            self.assertEqual(int(rows[0][0]), 0, f"{table}: un GUC SUPER_ADMIN a ouvert des lignes")
+
+    def test_signed_super_admin_token_is_platform_wide_by_design(self) -> None:
+        # SUPER_ADMIN est un rôle plateforme signé, pas une appartenance d'agence : il lit
+        # les deux agences. Il ne peut pas être confondu avec un rôle d'agence, et son rang
+        # d'agence reste 0 (aucune adhésion).
+        token = self._sign_context(user_id=USER_A, agency_id=AGENCY_A, role="SUPER_ADMIN")
+        rows, _ = self._run_as(APP_ROLE, "SELECT count(*) FROM client_portal_favorites", token=token)
+        self.assertEqual(int(rows[0][0]), 4)
+        # `monty_current_role_rank()` vaut 100 pour un SUPER_ADMIN signé (migration 0024) :
+        # c'est un rang plateforme, jamais un rang d'agence obtenu par une adhésion.
+        rank, _ = self._run_as(APP_ROLE, "SELECT monty_role_rank_for_policy()", token=token)
+        self.assertEqual(int(rank[0][0]), 100)
+
+
 async def _post_async(transport: httpx.ASGITransport, payload: bytes, signature: str) -> httpx.Response:
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.post(
