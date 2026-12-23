@@ -1970,3 +1970,37 @@ Le run est donc `failure` **par B-003 seulement** : **aucun échec lié au push,
 **Dettes des 7 P3 de la revue 08, aucune perdue** : P3-2 = **A-30** (constat identique au mien, rendu **indépendamment** 11 s avant `a3b87e5`) ; P3-4 (type et FK de la colonne d'identité non verrouillés — `user_id varchar(120)` **sans FK** sur les 3 tables `monty_ai_*`, d'où le `::text` obligatoire) → **A-32** ; P3-7 (rôle **signé** non plafonné sur `client_portal_favorites` et `ai_usage_logs`) → **A-33** ; P3-1 partiellement couvert par `ae1b943` (membres seulement) ; P3-3 (aucun plancher d'expressions évaluées) noté dans A-30 ; P3-6 (dépôt public) noté dans A-28 ; **P3-5** (« décision citée mais absente du dépôt ») est **exact du point de vue de `main`** : `docs/all-hands/` renvoie **404 sur `main` et sur `f5f7b5e`**, la documentation ne vivant que sur la branche de la PR #86 (D-2026-12-17-02). La décision existe ; elle n'est pas publiée.
 
 **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune correction de code, aucune migration, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+
+### 17. Cycle 00-72 — vérification du push `ae1b943` (PR #127) : réserve P3-1 de la revue QA 09 réellement levée, CI verte, et lacune de couverture démontrée par mutation (A-34)
+
+**Déclencheur** : webhook GitHub `push` (`source_override: mon-agent-push`), `before` **`f5f7b5e798d3bd95c5767aaa06821b34d14dd081`** → `after` **`ae1b943adcc8e25ad895976a0d3eb6bd75d98d75`**, branche **`test/rls-agency-user-scope-2026-12-23`** (**pas `main`**, tête de la PR #127, brouillon, base `test/rls-user-id-scope-2026-12-22`), `forced: false`, auteur `openhands <openhands@all-hands.dev>`, `2026-12-23T00:36:52Z`, **1 fichier** `monty-saas/backend/tests/test_postgres_migrations_integration.py` (**+59/−0**). **Aucun code applicatif, aucune migration, aucune policy modifiée, aucun secret, aucune donnée** → push non suspect, **aucune alerte**. PR #127 : **+694/−0**, 2 commits, `MERGEABLE`, **brouillon**.
+
+**CI du SHA `ae1b943`** (5 check-runs lus par API à 00:51Z) :
+
+| Check | ID | Statut | Fenêtre |
+|---|---|---|---|
+| `Backend tests with PostgreSQL 16` | `158173869925` | **success** | 00:37:02Z → **00:40:32Z** |
+| `Frontend lint, typecheck and production build` | `158173869431` | **success** | → 00:37:56Z |
+| `Playwright E2E (CRM acquéreur/vendeur)` | `158175947343` | **success** | 00:40:40Z → **00:43:33Z** |
+| `Vercel Preview Comments` | `158173949914` | **success** | 00:37:04Z |
+| `Supabase Preview` | `158173859505` | `skipped` | 00:36:55Z |
+
+Log du job backend lu (`gh api …/actions/jobs/158173869925/logs`) : **`Ran 625 tests in 160.940s`** puis **`OK`**, **sans skip** (PostgreSQL présent en CI). **Aucun échec lié au push → aucune correction de code, aucun correctif à pousser.**
+
+**Reproduction indépendante sur poste neuf** (PostgreSQL **17.12** installé pour ce cycle, rôle `monty`, base `monty_test`, `alembic upgrade head` → `0039`, `requirements.txt` + `requirements-dev.txt`) : classe `RlsAgencyUserScopeDetectorTests` **29 passed** (29.98 s) ; module `tests/test_postgres_migrations_integration.py` **213 passed** (204.33 s) ; suite backend **606 passed + 19 skipped = 625** en 219.23 s (les 19 skips sont les tests conditionnels à la disponibilité de PostgreSQL). Les comptes du message de commit (**29/29**, **625**, `skipped=19`) sont **exacts**.
+
+**La réserve P3-1 de la revue QA 09 (`6471079892`) est réellement levée** : quatre tests d'accès réels sous `monty_app` avec jeton HMAC signé — (1) agent A ne lit **que** sa propre adhésion ; (2) directeur A lit les **5** adhésions de l'agence A et **jamais** celle de l'agence B ; (3) agent A → `UPDATE` (promotion) puis `DELETE` de l'adhésion d'un collègue = **0 ligne**, rôle du collègue **inchangé** (`BUYER`) ; (4) agent A → `INSERT` dans l'agence B = **`InsufficientPrivilege`**. Les quatre tests sont `skipUnless(PG_AVAILABLE)` via `PostgresIntegrationBase`, comme toute la classe.
+
+**3 mutations reproduites puis restaurées** (copie de travail `/tmp/wt-127`, `git status` propre après restauration) :
+
+| Mutation appliquée à `0022_rls_residual_fixes.sql` | Effet mesuré |
+|---|---|
+| (A) `tenant_select_agency_memberships` : branche « `user_id = monty_current_user_id()` » retirée | **1 rouge** — `test_agent_reads_only_its_own_membership` (`[] != [USER_AGENT]`) |
+| (C) `tenant_{select,update,delete}_agency_memberships` réduites à `agency_id = monty_current_agency_id()` | **2 rouges** — `test_agent_reads_only_its_own_membership` (5 collègues visibles), `test_agent_cannot_promote_nor_delete_a_colleague_membership` |
+| (D) `tenant_insert_agency_memberships` → `WITH CHECK (monty_is_service_role() OR monty_current_agency_id() IS NOT NULL)` | **1 rouge** — `test_agent_cannot_add_a_member_to_another_agency` (`InsufficientPrivilege not raised`) |
+
+**Lacune de couverture démontrée — A-34 (fait nouveau matériel)** : la mutation (E) qui retire **uniquement** le seuil `monty_role_rank_for_policy() >= 30` de `tenant_insert_agency_memberships` (condition d'agence conservée) laisse **la classe 29/29 verte** *et* **le module PG 213/213 vert** — mesure faite sur le module complet, pas seulement sur les 4 nouveaux tests. Sous cette mutation, un `AGENT` peut s'ajouter un membre dans **sa propre** agence : élévation de privilège qu'aucun test du dépôt ne signale. Le nouveau test `test_agent_cannot_add_a_member_to_another_agency` ne discrimine donc que l'**agence**, jamais le **rang**. Sonde hors dépôt sous `monty_app` (même harnais, fichier `/tmp` supprimé après mesure) : `DIRECTOR A → agence A` = **1 ligne** (contrôle positif, absent de la suite), `AGENT A → agence A` **refusé** aujourd'hui, `AGENT A → agence B` **refusé**. Les droits `GRANT SELECT, INSERT, UPDATE, DELETE` de `monty_app` sur `agency_memberships` sont intacts (0022 l. 556, aucun `REVOKE` ultérieur) : le refus vient bien de la RLS, pas des privilèges — c'est ce qui rend le test négatif non vacue, mais aussi ce qui rend le seuil de rang non verrouillé.
+
+**État des revues** : les deux revues portent sur `f5f7b5e`, **pas** sur `ae1b943` — cybersécurité 08 `6471158066` (ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 7 P3, soumise `00:36:55Z`) et QA 09 `6471079892` (ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 4 P3). La condition « revue indépendante du SHA courant » **n'est donc pas remplie** ; la PR reste brouillon, empilée, non fusionnable.
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
