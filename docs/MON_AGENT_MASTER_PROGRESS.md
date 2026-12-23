@@ -1,6 +1,6 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-23 09:07 CET  
+**Date du cycle :** 2026-12-23 12:06 CET  
 **SHA main de référence :** `03c59332228ea8acb2fbb745ef033c55f2dc95ad`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
 **Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée (conflits notés), aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
@@ -14,9 +14,9 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n + espace pro + portail public + APK.
 - **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut : CONFLICTING avec main. PR #27 empilée.
 
-**Évolution depuis audit précédent (2026-12-11) :** Main avancée à SHA `03c5933`. Nombreuses PRs draft ouvertes sur renforcement RLS (sondes policies permissives, user-scoped, agency+user mixed tables). Tests backend élevés (jusqu'à 621 OK sur branches avec PostgreSQL 17). CI verte sur plusieurs runs récents (ex. run 51207244381). PR #4 Flutter intacte. Aucune fusion ni déploiement effectué.
+**Évolution depuis audit précédent (matin du 2026-12-23 / 2026-12-11) :** Main stable à SHA `03c5933` (dernier push ~2026-12-17). CI main **en échec** sur derniers runs (Monty CI + Android Instrumented). Pile de PRs draft RLS active et testée (#119 → #120 → #123 → #124 → #126 → #127). Tests backend jusqu'à 621 OK sur branches avec PostgreSQL 17. PR #4 Flutter intacte. Aucune fusion ni déploiement effectué.
 
-**Statuts globaux :** Fonctionnalités majoritairement « partiellement fonctionnelles » ou « non vérifiées ». Preuves RLS renforcées sur branches mais non fusionnées. Aucune déclaration de 100 %.
+**Statuts globaux :** Fonctionnalités majoritairement « partiellement fonctionnelles » ou « non vérifiées ». Preuves RLS renforcées sur branches non fusionnées. CI main rouge. Aucune déclaration de 100 %.
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
@@ -27,15 +27,15 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | Portefeuille / Visites / Offres / Mandats | Partiellement fonctionnel | Code présent. |
 | Marketplace / Annonces / Feeds | Partiellement fonctionnel | RLS en place. |
 | Billing / Stripe Checkout + Webhooks | Partiellement fonctionnel / À auditer | Signature, idempotence à confirmer. |
-| Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Dette RLS intra-agence notée sur tables monty_ai_* (filtre app-level). |
+| Monty AI Core (multi-fournisseurs, chatbot, mémoire, coûts) | Partiellement fonctionnel | Dette RLS intra-agence notée sur tables monty_ai_* (filtre app-level seulement). |
 | DVF / Estimation / Price Index | Partiellement fonctionnel | Fiabilité à valider. |
 | DPE / Diagnostics ADEME | Partiellement fonctionnel | Connecteur présent. |
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
-| Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Correctifs 401 publics en PR #125. |
+| Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Correctifs 401 publics en PR #125 (draft). |
 | Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Non vérifié bout-en-bout. |
 | Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Sondes RLS détaillées (PRs #119-#127). Dette intra-agence mesurée. |
 | Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (CONFLICTING). Parité non démontrée. |
-| Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit verts. Instrumented à finaliser. |
+| Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit verts. Instrumented en échec sur main. |
 | Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée. |
 | Public leads / Neutral queue | Partiellement fonctionnel (sur branches) | Durci dans PRs antérieures. |
 
@@ -67,8 +67,8 @@ Statut : code présent, tests partiels, isolation multi-agences en cours de preu
 
 - Android Compose UI.
 - Next.js frontend.
-- Workflows : monty-ci.yml, android-instrumented.yml, web-crm-validation.yml.
-- Statut CI : verte sur runs récents des branches RLS (621 tests OK). Android instrumented à surveiller.
+- Workflows : monty-ci.yml, android-instrumented.yml, web-crm-validation.yml, flutter-multiplatform.yml.
+- Statut CI main : **échec** sur derniers runs (2026-12-17, run ~49939970671 Monty CI + Instrumented). Branches RLS : verte (ex. 621 tests OK).
 
 ## 6. Dépendances
 
@@ -79,9 +79,9 @@ Statut : code présent, tests partiels, isolation multi-agences en cours de preu
 
 ## 7. Branches et PRs
 
-- Nombreuses PRs ouvertes (draft), notamment pile RLS : #119 → #120 → #123 → #124 → #126 → #127 (sondes agency+user scope).
+- Nombreuses PRs ouvertes (draft), notamment pile RLS : #119 → #120 → #123 → #124 → #126 → #127 (sondes agency+user scope, dette A-26/A-28 mesurée).
 - **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main.
-- Autres : #125 (fix 401 RNIC public), #121 (update progress précédent), etc.
+- Autres notables : #125 (fix 401 RNIC public), #114 (auth Bearer invalide), #113 (readiness 503), etc.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
@@ -89,16 +89,16 @@ Statut : code présent, tests partiels, isolation multi-agences en cours de preu
 - Backend : jusqu'à 621 tests OK (skipped=19) sur branches RLS avec PostgreSQL 17.12 local / 16 CI.
 - Frontend : typecheck/lint/build verts sur branches récentes. Playwright 26 passed.
 - Firestore rules : tests emulator.
-- Android unit : verts. Instrumented : à finaliser.
+- Android unit : verts. Instrumented : **échec récurrent sur main**.
 - Sondes RLS : 25/25 + mutations détectées sur #127.
 - Manquants : charge, restauration backups, Flutter parité, Android release signé, E2E multi-agences complets.
 
 ## 9. Risques de sécurité prioritaires
 
-1. Isolation multi-agences (RLS PostgreSQL + Firebase) — renforcement actif, dette intra-agence sur monty_ai_* mesurée (filtre app-level seulement).
+1. Isolation multi-agences (RLS PostgreSQL + Firebase) — renforcement actif, dette intra-agence sur monty_ai_* mesurée (filtre app-level seulement, A-28 à traiter par migration dédiée).
 2. Stripe webhooks.
 3. Secrets / config production.
-4. Échecs CI Android instrumented.
+4. Échecs CI Android instrumented + Monty CI sur main.
 5. Preuves non-régression et restauration.
 6. Dépendances vulnérables.
 7. Protection données IA / mémoire.
@@ -107,8 +107,8 @@ Statut : code présent, tests partiels, isolation multi-agences en cours de preu
 ## 10. Prochaines priorités (ordre strict)
 
 1. Préserver l'existant (Kotlin, Firebase, Room, PR #4 intacte).
-2. Sécuriser isolation multi-agences (adresser dette A-28 sur monty_ai_* via migration dédiée).
-3. Stabiliser CI (Android instrumented).
+2. Sécuriser isolation multi-agences (adresser dette A-28 sur monty_ai_* via migration dédiée + revue).
+3. Stabiliser CI main (diagnostiquer échecs Android instrumented / Monty CI depuis 2026-12-17).
 4. Corriger bugs ouverts avec tests reproductibles.
 5. Compléter stratégie de tests.
 6. Améliorer CRM et immobilier.
@@ -118,10 +118,11 @@ Statut : code présent, tests partiels, isolation multi-agences en cours de preu
 
 ## 11. Historique des notes
 
-- **2026-12-23 09:07 (ce cycle)** : Audit actualisé. SHA main `03c5933`. Migrations à 0039. Pile de PRs RLS actives (#119-#127) avec tests 621 OK et sondes détaillées (dette intra-agence mesurée sur monty_ai_*). CI verte sur runs récents. PR #4 intacte. Comparaison à 2026-12-11 : progression significative sur preuves RLS, main avancée. Document mis à jour. Aucune modification métier destructive.
-- **2026-12-11 14:15** : Audit précédent. SHA `44a1286`. 42 PRs. CI verte. PR #4 intacte.
+- **2026-12-23 12:06 (ce cycle)** : Audit actualisé. SHA main `03c5933`. CI main confirmée en échec (runs 2026-12-17). Pile RLS (#119-#127) active avec tests 621 OK et sondes détaillées (dette intra-agence mesurée). PR #4 intacte. Comparaison à cycle matin : précision sur CI rouge. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-23 09:07** : Audit précédent du jour. SHA `03c5933`. Pile RLS active. CI mentionnée verte sur branches.
+- **2026-12-11 14:15** : Audit antérieur. SHA `44a1286`. 42 PRs. CI verte. PR #4 intacte.
 - **2026-12-06** : Cycles antérieurs.
-- Comparaison : Progression continue sur branches sécurité/RLS. Flutter #4 préservée. Aucun 100 % déclaré.
+- Comparaison : Progression continue sur branches sécurité/RLS. Flutter #4 préservée. Main CI rouge. Aucun 100 % déclaré.
 
 ---
 
