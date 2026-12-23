@@ -178,3 +178,10 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - Écart de comptage relevé dans le cycle 00-67 : `BLOCKERS.md` et `STATUS.md` annonçaient **63 PR / 61 brouillons** et **389 branches** alors que le même bloc constatait la création de la PR #127. Les deux valeurs étaient exactes à `00:15Z`, **périmées à la rédaction** (`00:22:37Z`). Re-mesure ci-dessus : +1 PR, +1 brouillon, +1 branche.
 - La pile RLS reste à **six niveaux** (#119 → #120 → #123 → #124 → #126 → #127), **aucune revue rendue sur les deux derniers**, **aucune PR `APPROVED`** dans le dépôt, `main` toujours non protégée (B-002).
 - Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
+
+## B-004 — re-mesure du 2026-12-23T00:41Z (cycle 00-70)
+
+- **64 PR ouvertes dont 62 brouillons**, **390 branches**, **24 issues ouvertes** — identiques à la mesure du cycle 00-68 (`00:30Z`) : le cycle 00-70 n'a créé ni PR ni branche. `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`), donc **inchangé depuis 6 j**.
+- **issue #87 : 159 commentaires** (dernier `2026-12-23T00:40:46Z`), **issue #93 : 22 commentaires** (`2026-12-22T18:29:58Z`). La valeur « 152 commentaires » du bloc 00-68 était exacte à `00:30Z`, périmée depuis.
+- Branche documentaire : **PR #86** toujours `open`, **brouillon**, tête `0e0d6c1` (`00:40:39Z`), 8 fichiers. Trois commits s'y sont ajoutés en 5 minutes (`a3b87e5`, `0e0d6c1`, présent commit) : la boucle documentaire B-007 continue à chaque webhook `push` de la branche elle-même.
+- Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
