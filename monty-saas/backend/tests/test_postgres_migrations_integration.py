@@ -4324,6 +4324,65 @@ class RlsAgencyUserScopeDetectorTests(RlsHarness):
         )[0][0]
         self.assertEqual(int(remaining), 1, "la ligne d'un collègue a été modifiée ou supprimée")
 
+    def test_agent_reads_only_its_own_membership(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id::text FROM agency_memberships",
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+        )
+        self.assertEqual([row[0] for row in rows], [USER_AGENT])
+
+    def test_director_reads_the_agency_directory_but_not_another_agency(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "SELECT user_id::text FROM agency_memberships",
+            agency=AGENCY_A,
+            user=USER_A,
+            role="DIRECTOR",
+        )
+        members = {row[0] for row in rows}
+        self.assertEqual(members, {USER_A, USER_ADMIN, USER_AGENT, USER_BUYER, USER_BUYER2})
+        self.assertNotIn(USER_B, members)
+
+    def test_agent_cannot_promote_nor_delete_a_colleague_membership(self) -> None:
+        _, promoted = self._run_as(
+            APP_ROLE,
+            "UPDATE agency_memberships SET role = 'DIRECTOR' WHERE user_id = %(u)s",
+            {"u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        _, removed = self._run_as(
+            APP_ROLE,
+            "DELETE FROM agency_memberships WHERE user_id = %(u)s",
+            {"u": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+        self.assertEqual(promoted, 0)
+        self.assertEqual(removed, 0)
+        role = self._fetchall(
+            "SELECT role FROM agency_memberships WHERE user_id = %(u)s", {"u": USER_BUYER}
+        )
+        self.assertEqual([row[0] for row in role], ["BUYER"])
+
+    def test_agent_cannot_add_a_member_to_another_agency(self) -> None:
+        self._denied_as(
+            "INSERT INTO agency_memberships (agency_id, user_id, role, status)"
+            " VALUES (%(a)s, %(u)s, 'AGENT', 'ACTIVE')",
+            {"a": AGENCY_B, "u": USER_A},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="AGENT",
+            commit=True,
+        )
+
     def test_buyer_cannot_read_the_agency_ai_usage(self) -> None:
         rows, _ = self._run_as(
             APP_ROLE,
