@@ -388,3 +388,34 @@ Décisions :
 11. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
 
 Limite assumée : la CI verte sur `8a4fe95` (Backend PostgreSQL 16, Frontend, Playwright, Vercel) prouve que la sonde s'exécute et passe sur le schéma courant ; elle ne prouve ni l'absence de fuite hors du jeu de sondes, ni l'application réelle de la RLS (l'expression est évaluée, pas l'accès à la table), ni l'effet en production — l'API de production reste un build ancien en repli mémoire (B-001).
+
+## Décision du cycle 00-67 — 2026-12-23
+
+### D-2026-12-23-01 — Accès partagé intra-agence : une décision écrite par table, jamais un défaut implicite
+
+Décideur : MON-AGENT 00, cycle 00-67, sur ordre de travail humain du 2026-12-22T18:29:58Z (issue #93, A-26).
+
+Constat mesuré (PostgreSQL 17.12 jetable, `alembic upgrade head` → `0039`, lecture de `pg_policies`) : **6** tables portent `agency_id` **et** `user_id`, avec **9** policies. Trois familles d'accès y coexistent :
+
+| Table | Règle effective | Décision retenue |
+|---|---|---|
+| `agency_memberships` | agence + (rang ≥ 30 ou soi-même) | **partagée** pour DIRECTOR/ADMIN (annuaire d'équipe), auto-accès pour les autres |
+| `ai_usage_logs` | agence + DIRECTOR/ADMIN/AGENT | **partagée** (compteur de quotas) |
+| `client_portal_favorites` | agence + (soi-même ou DIRECTOR/ADMIN) | **utilisateur-scopée** ; DIRECTOR/ADMIN relèvent d'une supervision assumée |
+| `monty_ai_audit_events` | **agence seule** | journal d'audit : **partagée** pour DIRECTOR/ADMIN/AGENT, **non** pour un acheteur |
+| `monty_ai_conversations` | **agence seule** | **utilisateur-scopée** par conception ; la policy ne l'applique pas → **A-28** |
+| `monty_ai_memories` | **agence seule** | partagée pour `scope='AGENCY'`, **utilisateur-scopée** pour `scope='USER'` → **A-28** |
+
+Décisions :
+1. **Chaque table mixte porte une entrée explicite** dans `SHARED_IN_AGENCY_ROLES` (éventuellement vide). Un test échoue si une table mixte apparaît sans décision, ou si l'inventaire change : l'accès partagé se **décide**, il ne s'hérite pas d'un défaut de policy.
+2. **Le partage intra-agence est légitime** pour l'annuaire, le compteur de quotas, la supervision des favoris et le journal d'audit : ces accès sont **testés en positif** (un directeur voit les lignes de son agence, jamais celles d'une autre) **et en négatif** (un agent ne voit pas la ligne d'un collègue là où la table est utilisateur-scopée).
+3. **La mesure révèle une dette, elle ne la corrige pas** : les 3 policies `monty_ai_*` ne filtrent que l'agence, donc un **acheteur membre de l'agence** lit conversations, mémoires et événements d'audit de tous les membres. Le filtre par utilisateur existe **uniquement** dans `PostgresV3OrchestratorRepository.list_conversations` (`WHERE user_id = :uid` hors `AGENCY_MANAGE`) et `list_memories` (`scope = 'AGENCY' OR user_id = :uid`). C'est une **défense en profondeur manquante**, pas une exploitation : la RLS ne rattrape pas l'application. Consigné en **A-28**, priorité P3, avec migration dédiée et revue 08/09.
+4. **La dette est verrouillée, pas masquée** : `MEASURED_INTRA_AGENCY_GAPS` nomme les 3 couples (table, contexte) mesurés. Le test échoue si une fuite **apparaît** *et* si une fuite **disparaît** — une correction rend la liste obsolète et force la relecture. Un test distinct exige **zéro fuite** sur `client_portal_favorites`, qui est utilisateur-scopée.
+5. **`SUPER_ADMIN` n'est pas un rôle d'agence** : c'est un rôle **plateforme signé** (rang 100 par la migration 0024, sans adhésion). Un GUC `app.current_role='SUPER_ADMIN'` n'ouvre **rien** sur les trois tables testées ; un jeton signé SUPER_ADMIN lit les deux agences **par conception**. Les deux cas sont mesurés séparément pour qu'aucun lecteur ne les confonde.
+6. **Aucune policy applicative modifiée, aucune migration altérée** : la correction appartient à une PR dédiée. Une sonde qui modifierait le schéma pour prouver sa thèse rendrait la preuve non reproductible en CI.
+7. **Deux revues indépendantes obligatoires** (08 cybersécurité, 09 QA) sur le SHA exact : une sonde de sécurité écrite par l'agent 00 ne se valide pas elle-même (fiche de rôle).
+8. **La PR reste brouillon et n'est pas fusionnée** : `main` non protégée (B-002), B-003 rouge sur `main`, empilement (A-17 — cette PR est le **sixième** niveau), verdicts 08/09 non rendus, CI du SHA non vérifiée à la clôture.
+9. **Périmètre documentation** : `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md` sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+10. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
+
+Limite assumée : la sonde est un **jeu de valeurs**, pas un solveur ; une policy qui ne refuse que des valeurs hors sonde reste invisible. C'est l'**expression** de `pg_policies` qui est évaluée, puis l'accès réel sur une table représentative. La ligne « agence A sans identité » est aujourd'hui inatteignable (colonnes `NOT NULL`, asserté) : elle mesure la branche `user_id IS NULL OR …` qu'un relâchement de contrainte rendrait exploitable.

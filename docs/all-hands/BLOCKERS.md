@@ -164,3 +164,10 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
   2. **Scoper la table par agence** (`scope_key = agency_id`) : avantages : isolation naturelle ; inconvénients : migration + écran d'administration à revoir.
   3. **Statut quo documenté** : avantages : aucun code ; inconvénients : défaut connu.
 - Décision attendue : option 1 (recommandée), 2 ou 3. Tâche candidate pour l'agent 06 (backend) avec revue 08, branche dédiée.
+
+## B-004 — re-mesure du 2026-12-23T00:15Z (cycle 00-67)
+
+- **63 PR ouvertes dont 61 brouillons**, **389 branches** (+14 depuis le cycle 00-63 : 375), **24 issues ouvertes**, issue #87 à **152 commentaires**, #93 à **22**. `main` toujours `03c5933` (2026-12-17T00:17:58Z), **inchangé depuis 6 j**.
+- La dette **augmente encore** : le cycle 00-67 crée une branche et une PR (#127, brouillon) pour l'ordre de travail A-26. C'est la **sixième** PR de la pile RLS (#119 → #120 → #123 → #124 → #126 → #127) : une preuve de sécurité dépend désormais de cinq PR non fusionnées et sans revue rendue sur les deux derniers niveaux.
+- **Aucune PR `APPROVED`** dans le dépôt ; toutes les revues existantes sont `COMMENTED`, émises depuis le compte du propriétaire (les agents publient avec ce jeton). Aucune branche n'a été supprimée : une suppression de branche distante reste une action irréversible, donc une décision humaine.
+- Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).

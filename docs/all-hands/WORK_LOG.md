@@ -1827,3 +1827,31 @@ Déclencheur : webhook GitHub `push` (`source_override: mon-agent-push`), `befor
 
 **Aucune fusion, aucun push sur `main`, PR #4 intouchée.**
 
+
+### 12. Cycle 00-67 — A-26 : sonde RLS des tables agence + utilisateur (2026-12-22T18:30Z → 2026-12-23T00:25Z)
+
+**Déclencheur** : ordre de travail humain dans l'issue #93, commentaire `2026-12-22T18:29:58Z` (« HANDS — ORDRE DE TRAVAIL DU CYCLE 00-67 — A-26 »), priorité P0, responsable Hands (02/06/08/09). Aucun événement GitHub : reprise demandée.
+
+**État mesuré en lecture seule (API REST, 2026-12-23T00:10–00:20Z)** : `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, inchangé depuis **6 j**), **63 PR ouvertes dont 61 brouillons**, **389 branches**, **24 issues ouvertes** (87 = 63 + 24), issue #87 à **152 commentaires** (dernier `2026-12-22T01:50:01Z`), issue #93 à **22 commentaires**. PR #126 : tête `8a4fe95`, brouillon, `MERGEABLE`, 1 fichier +516/−0, **4 revues** (`6451043545`, `6451066019`, `6451552540`, `6451561865`) — **aucune nouvelle revue depuis `2026-12-22T01:36:17Z`**. CI de `main` : 5 checks verts + **2 rouges = B-003** (`2026-12-17T00:18Z`), `Supabase Preview` ré-exécuté `skipped` à `2026-12-22T22:09:09Z` ; dernier déploiement `8617630109` (`monty-saas-api`, `03c5933`) en **`failure`** = **B-001**. CI de la tête de #126 : Backend PostgreSQL 16, frontend, Playwright ×2, Vercel **success**.
+
+**Inventaire établi sur le schéma migré** (`alembic upgrade head` → `0039_neutral_lead_assign`, PostgreSQL **17.12** jetable), pas sur la documentation : **6** tables portent à la fois `agency_id` et `user_id` — `agency_memberships` (4 policies la colonne d'identité `user_id`), `ai_usage_logs` (1), `client_portal_favorites` (1), `monty_ai_audit_events` (1, `user_id` **varchar**), `monty_ai_conversations` (1, idem), `monty_ai_memories` (1, idem) — soit **9 policies**. RLS `enabled` + `forced` sur les 6 ; colonnes d'identité **NOT NULL** sur les 6.
+
+**Livrable — PR #127** (brouillon, base = branche de #126 `test/rls-user-id-scope-2026-12-22`, tête **`f5f7b5e798d3bd95c5767aaa06821b34d14dd081`**, branche `test/rls-agency-user-scope-2026-12-23`, 1 fichier `monty-saas/backend/tests/test_postgres_migrations_integration.py` **+635/−0**). Nouvelle classe `RlsAgencyUserScopeDetectorTests` (**25 tests**) : inventaire verrouillé (6 tables, 9 policies, RLS forcée), NOT NULL des colonnes d'identité, évaluation des expressions de `pg_policies` sur **5 lignes synthétiques** (`peer` collègue agence A, `own` directeur A, `unowned` agence A sans identité, `foreign` agence B, `null`) sous **6 contextes signés** (directeur, administrateur, agent, acheteur de l'agence A ; agent de l'agence B ; anonyme), accès réels `SELECT`/`UPDATE`/`DELETE` sous `monty_app` avec jeton signé, allowlist explicite `SHARED_IN_AGENCY_ROLES` (décision produit), `test_every_context_carries_an_assertion`, 6 mutations de détection + 2 cas négatifs, `SUPER_ADMIN` mesuré séparément.
+
+**Mesure décisive — dette réelle révélée et verrouillée (A-28)** : les policies des trois tables `monty_ai_*` ne filtrent **que** l'agence. Un **acheteur membre de l'agence** y lit conversations, mémoires et événements d'audit de tous les membres. Le filtre par utilisateur existe dans `PostgresV3OrchestratorRepository.list_conversations` (`WHERE user_id = :uid` hors `AGENCY_MANAGE`) et `list_memories` (`scope = 'AGENCY' OR user_id = :uid`) : **défense en profondeur manquante**, aucune exploitation constatée. Les 3 couples (table, contexte) sont inscrits dans `MEASURED_INTRA_AGENCY_GAPS` : le verrou échoue si la dette **augmente ou diminue**. `client_portal_favorites` (utilisateur-scopée) a un test **zéro fuite tolérée**.
+
+**Preuves locales** (PostgreSQL 17.12, venv Python 3.13, `MONTY_TEST_DATABASE_URL_SYNC` → `monty_test`) :
+```
+RlsAgencyUserScopeDetectorTests              Ran 25 tests in 26.840s — OK
+unittest discover -s tests                   Ran 621 tests in 219.500s — OK (skipped=19)
+```
+**621 = 596 (tête de #126) + 25** : écart nul, aucune régression. **3 mutations réelles** appliquées dans les migrations puis restaurées (`git status` propre, `git diff` vide) :
+- `client_portal_favorites USING (agency_id = monty_current_agency_id())` → **4 failed** (agent, acheteur, zéro-fuite, verrou de fuites) ;
+- `monty_ai_conversations USING (true) WITH CHECK (true)` → verrou rouge, **5 fuites nommées** (directeur A, administrateur A, agent A, agent B, anonyme) ;
+- `monty_ai_conversations … AND user_id = monty_current_user_id()::text` → verrou rouge **`corrigées=[('monty_ai_conversations','acheteur agence A')]`** et verrou résiduel `1 != 2`.
+
+**Revues indépendantes déléguées** sur le SHA exact `f5f7b5e` : 08 cybersécurité (conversation `0069b841e8f14194a9d18f21131d30a1`) et 09 QA (`d7999729a1724023a61af8eb338bd39b`) — **verdicts non rendus à la clôture**. La PR reste **brouillon**.
+
+**CI du SHA `f5f7b5e`** : `Vercel Preview Comments` **success**, `Supabase Preview` **skipped**, `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` **en cours** à `00:23Z` — **non vérifiée à la clôture**, donc non affirmée verte.
+
+**Aucune policy applicative modifiée, aucune migration altérée, aucun code applicatif touché, aucune fusion, aucun push sur `main`, aucun déploiement, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
