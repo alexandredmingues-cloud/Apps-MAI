@@ -414,7 +414,7 @@ Décisions :
 5. **`SUPER_ADMIN` n'est pas un rôle d'agence** : c'est un rôle **plateforme signé** (rang 100 par la migration 0024, sans adhésion). Un GUC `app.current_role='SUPER_ADMIN'` n'ouvre **rien** sur les trois tables testées ; un jeton signé SUPER_ADMIN lit les deux agences **par conception**. Les deux cas sont mesurés séparément pour qu'aucun lecteur ne les confonde.
 6. **Aucune policy applicative modifiée, aucune migration altérée** : la correction appartient à une PR dédiée. Une sonde qui modifierait le schéma pour prouver sa thèse rendrait la preuve non reproductible en CI.
 7. **Deux revues indépendantes obligatoires** (08 cybersécurité, 09 QA) sur le SHA exact : une sonde de sécurité écrite par l'agent 00 ne se valide pas elle-même (fiche de rôle).
-8. **La PR reste brouillon et n'est pas fusionnée** : `main` non protégée (B-002), B-003 rouge sur `main`, empilement (A-17 — cette PR est le **sixième** niveau), verdicts 08/09 non rendus, CI du SHA non vérifiée à la clôture.
+8. **La PR reste brouillon et n'est pas fusionnée** : `main` non protégée (B-002), B-003 rouge sur `main`, empilement (A-17 — cette PR est le **sixième** niveau), verdicts 08/09 non rendus. La CI du SHA `f5f7b5e` est **verte** (backend `Ran 621 tests in 244.198s`, `OK` ; frontend ; Playwright ; Vercel), ce qui prouve que la sonde s'exécute — pas qu'elle est complète.
 9. **Périmètre documentation** : `STATUS.md`, `WORK_LOG.md`, `DECISIONS.md`, `BLOCKERS.md` sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
 10. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
 

@@ -1852,6 +1852,6 @@ unittest discover -s tests                   Ran 621 tests in 219.500s — OK (s
 
 **Revues indépendantes déléguées** sur le SHA exact `f5f7b5e` : 08 cybersécurité (conversation `0069b841e8f14194a9d18f21131d30a1`) et 09 QA (`d7999729a1724023a61af8eb338bd39b`) — **verdicts non rendus à la clôture**. La PR reste **brouillon**.
 
-**CI du SHA `f5f7b5e`** : `Vercel Preview Comments` **success**, `Supabase Preview` **skipped**, `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` **en cours** à `00:23Z` — **non vérifiée à la clôture**, donc non affirmée verte.
+**CI du SHA `f5f7b5e`** (run `51207244381`, événement `pull_request`) : `Backend tests with PostgreSQL 16` **success** (job `158164722212`, terminé `00:26:39Z` ; log lu : **`Ran 621 tests in 244.198s`, `OK`** — les 25 nouveaux tests s'exécutent en CI), `Frontend lint, typecheck and production build` **success** (`00:22:15Z`), `Playwright E2E (CRM acquéreur/vendeur)` **success** (`00:29:06Z`), `Vercel Preview Comments` **success** (`00:21:39Z`), `Supabase Preview` `skipped` (`00:21:36Z`). Les deux premiers checks étaient **en cours à 00:23Z** lors de la rédaction du §12 : l'état a été **revérifié** avant publication du rapport #87 et consigné ici — une CI annoncée « en cours » n'est pas une CI verte.
 
 **Aucune policy applicative modifiée, aucune migration altérée, aucun code applicatif touché, aucune fusion, aucun push sur `main`, aucun déploiement, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
