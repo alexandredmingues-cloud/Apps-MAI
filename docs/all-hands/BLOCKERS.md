@@ -171,3 +171,10 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - La dette **augmente encore** : le cycle 00-67 crée une branche et une PR (#127, brouillon) pour l'ordre de travail A-26. C'est la **sixième** PR de la pile RLS (#119 → #120 → #123 → #124 → #126 → #127) : une preuve de sécurité dépend désormais de cinq PR non fusionnées et sans revue rendue sur les deux derniers niveaux.
 - **Aucune PR `APPROVED`** dans le dépôt ; toutes les revues existantes sont `COMMENTED`, émises depuis le compte du propriétaire (les agents publient avec ce jeton). Aucune branche n'a été supprimée : une suppression de branche distante reste une action irréversible, donc une décision humaine.
 - Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
+
+## B-004 — re-mesure du 2026-12-23T00:30Z (cycle 00-68)
+
+- **64 PR ouvertes dont 62 brouillons**, **390 branches**, **24 issues ouvertes**, issue #87 à **152 commentaires** (dernier `2026-12-22T01:50:01Z`). `main` toujours `03c5933` (`2026-12-17T00:17:58Z`), **inchangé depuis 6 j** ; CI de `main` 5 verts + 2 rouges = **B-003** ; déploiement `8617630109` en **`failure`** = **B-001**.
+- Écart de comptage relevé dans le cycle 00-67 : `BLOCKERS.md` et `STATUS.md` annonçaient **63 PR / 61 brouillons** et **389 branches** alors que le même bloc constatait la création de la PR #127. Les deux valeurs étaient exactes à `00:15Z`, **périmées à la rédaction** (`00:22:37Z`). Re-mesure ci-dessus : +1 PR, +1 brouillon, +1 branche.
+- La pile RLS reste à **six niveaux** (#119 → #120 → #123 → #124 → #126 → #127), **aucune revue rendue sur les deux derniers**, **aucune PR `APPROVED`** dans le dépôt, `main` toujours non protégée (B-002).
+- Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
