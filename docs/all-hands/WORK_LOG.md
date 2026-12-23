@@ -1884,3 +1884,29 @@ Le compte **621 = 596 + 25** et le `skipped=19` sont exacts. **CI de la tête de
 
 **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune policy applicative modifiée, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
 
+
+### 14. Cycle 00-69 — la revue 09 QA est rendue sur `f5f7b5e`, et deux écarts de cohérence mesurés (2026-12-23T00:45Z)
+
+**Déclencheur** : même webhook `push` du commit **`f5f7b5e`** (branche `test/rls-agency-user-scope-2026-12-23`, **pas `main`**, PR #127 brouillon). Quatrième passage sur ce push ; les §12 et §13 sont les précédents. Ce passage **n'est pas une revue formelle** : agent 00 sur son propre livrable.
+
+**Fait nouveau matériel — revue 09 rendue** : la revue QA est publiée sur le SHA exact `f5f7b5e` (`6471079892`, **2026-12-23T00:29:24Z**, `COMMENTED`) — **ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 4 P3** (P3-1 accès réels partiels, P3-2 asymétrie `uuid`/`varchar` sur `user_id`, P3-3 sonde par valeurs, P3-4 dette A-28 par conception). Le §12 écrit « verdicts non rendus à la clôture » : exact à `00:22:37Z`, **obsolète depuis `00:29:24Z`**. **Aucune revue 08 cybersécurité** n'est rendue à `00:45Z` (1 revue au total sur #127). L'état de revue est une **condition de fusion** : cette ligne est donc corrigée, pas seulement complétée.
+
+**Preuves de ce passage** (poste neuf, PostgreSQL 17.12, venv 3.13, worktree détaché sur `f5f7b5e`) : classe **25/25 OK** (27.648s), suite **`Ran 621 tests` OK (skipped=19)** (231.662s), CI du SHA **3/3 `success`** (backend `Ran 621 tests in 244.198s`) — mêmes totaux que les §12 et §13, mesures concordantes sur trois postes.
+
+**Mutations complémentaires** (migrations éditées puis restaurées, `git status` vide, `HEAD` = `f5f7b5e`) :
+
+| Mutation | Résultat |
+|---|---|
+| `client_portal_favorites` → `monty_is_super_admin() OR agency_id = …` | **5 failed** (confirme le §13) |
+| même policy → `agency_id = monty_current_agency_id()` sans super-admin | **6 failed** (+ `signed_super_admin_token`) |
+| même policy → `agency_id = … AND monty_current_role() IN ('DIRECTOR','ADMIN')` | **3 failed** (agent, acheteur, verrou) |
+| scénario A-26 canonique `… AND (user_id = monty_current_user_id() OR true)` | **5 failed**, fuites nommées par contexte |
+| `monty_ai_conversations` resserrée `USING`+`WITH CHECK` | **2 failed**, `corrigées=[('monty_ai_conversations','acheteur agence A')]`, `1 != 2` |
+
+Le compte « 4 failed » du §12 est donc **dépendant de la variante** : 5, 6 ou 3 selon le SQL exact (le §13 avait déjà relevé l'écart 4 vs 5). Le fait utile — toute mutation est détectée et nommée — est vérifié six fois.
+
+**Deux constats de cohérence (P3), aucun P1/P2 nouveau** :
+1. **L'allowlist contredit la décision** : `SHARED_IN_AGENCY_ROLES["monty_ai_conversations"]` et `["monty_ai_memories"]` contiennent `AGENT` (ainsi que `DIRECTOR`/`ADMIN`), donc la lecture par un **agent** de la conversation d'un collègue **n'est pas une violation** pour la sonde. Or D-2026-12-23-01 qualifie `monty_ai_conversations` d'« utilisateur-scopée par conception » et cette lecture même de dette **A-28** ; `MEASURED_INTRA_AGENCY_GAPS` ne nomme que l'**acheteur**. `test_measured_residual_conversations_are_agency_wide` **verrouille** l'accès (`count = 2` pour un agent) : la dette est donc **mesurée plus étroitement qu'elle n'est décrite**. Le §13/A-29 élargit la portée au **tenant public** ; ce constat-ci porte sur l'**intra-agence**, non couvert. → **A-30**.
+2. **Un test promet plus que sa règle** : `test_user_scoped_favourites_never_leak_to_a_colleague` n'interdit pas la ligne d'un collègue — `DIRECTOR`/`ADMIN` y sont allowlistés (supervision, vérifiée en positif par `test_director_reads_agency_favourites_but_not_another_agency`, qui attend les 3 favoris de l'agence A). Le test applique l'allowlist, pas « zéro fuite » ; nom et docstring sur-promettent, ce qui est exactement le défaut relevé en 00-63 sur une autre classe.
+
+**Aucun échec lié au push, aucune correction de code.** `main` reste **`03c5933`** (2026-12-17T00:17:58Z, inchangé depuis 6 j) ; **64 PR dont 62 brouillons**, **390 branches**, **24 issues** ; PR #127 brouillon, `MERGEABLE`, **1 revue**. **Aucune fusion, aucun push sur `main`, PR #4 intouchée.**
