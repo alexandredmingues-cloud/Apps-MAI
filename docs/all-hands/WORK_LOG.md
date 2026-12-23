@@ -1891,7 +1891,7 @@ Le compte **621 = 596 + 25** et le `skipped=19` sont exacts. **CI de la tête de
 
 **Déclencheur** : même webhook `push` du commit **`f5f7b5e`** (branche `test/rls-agency-user-scope-2026-12-23`, **pas `main`**, PR #127 brouillon). Quatrième passage sur ce push ; les §12 et §13 sont les précédents. Ce passage **n'est pas une revue formelle** : agent 00 sur son propre livrable.
 
-**Fait nouveau matériel — revue 09 rendue** : la revue QA est publiée sur le SHA exact `f5f7b5e` (`6471079892`, **2026-12-23T00:29:24Z**, `COMMENTED`) — **ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 4 P3** (P3-1 accès réels partiels, P3-2 asymétrie `uuid`/`varchar` sur `user_id`, P3-3 sonde par valeurs, P3-4 dette A-28 par conception). Le §12 écrit « verdicts non rendus à la clôture » : exact à `00:22:37Z`, **obsolète depuis `00:29:24Z`**. **Aucune revue 08 cybersécurité** n'est rendue à `00:45Z` (1 revue au total sur #127). L'état de revue est une **condition de fusion** : cette ligne est donc corrigée, pas seulement complétée.
+**Fait nouveau matériel — revue 09 rendue** : la revue QA est publiée sur le SHA exact `f5f7b5e` (`6471079892`, **2026-12-23T00:29:24Z**, `COMMENTED`) — **ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 4 P3** (P3-1 accès réels partiels, P3-2 asymétrie `uuid`/`varchar` sur `user_id`, P3-3 sonde par valeurs, P3-4 dette A-28 par conception). Le §12 écrit « verdicts non rendus à la clôture » : exact à `00:22:37Z`, **obsolète depuis `00:29:24Z`**. **Aucune revue 08 cybersécurité** n'est rendue à `00:45Z` (1 revue au total sur #127). **[Phrase fausse, rectifiée en place au cycle 00-71 : la revue 08 est soumise à `00:36:55Z` (`6471158066`) — ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 7 P3. Voir §15 et §16.]** L'état de revue est une **condition de fusion** : cette ligne est donc corrigée, pas seulement complétée.
 
 **Preuves de ce passage** (poste neuf, PostgreSQL 17.12, venv 3.13, worktree détaché sur `f5f7b5e`) : classe **25/25 OK** (27.648s), suite **`Ran 621 tests` OK (skipped=19)** (231.662s), CI du SHA **3/3 `success`** (backend `Ran 621 tests in 244.198s`) — mêmes totaux que les §12 et §13, mesures concordantes sur trois postes.
 
@@ -1928,5 +1928,45 @@ Le compte « 4 failed » du §12 est donc **dépendant de la variante** : 5, 6 o
 **Fait nouveau matériel — la tête de #127 a bougé** : `ae1b943adcc8e25ad895976a0d3eb6bd75d98d75` (`2026-12-23T00:36:52Z`, **+59/−0**, « accès réels sur `agency_memberships` (revue QA 09, P3-1) », même fichier `tests/test_postgres_migrations_integration.py`) ; la PR est désormais **+694/−0**, `MERGEABLE`, **brouillon**. **Les deux revues portent sur `f5f7b5e`**, pas sur cette nouvelle tête : la condition « revue indépendante du SHA courant » **n'est pas remplie**. CI de `ae1b943` : `Backend tests with PostgreSQL 16` **success** (00:40:32Z), `Frontend lint, typecheck and production build` **success** (00:37:56Z), `Vercel Preview Comments` **success**, `Supabase Preview` **skipped**, `Playwright E2E` **en cours** à `00:42Z`.
 
 **Horodatages futurs (3e occurrence de la classe)** : le commit 00-68 (`00:35:51Z`) annonce « Dernière mise à jour : 00:40Z » et un cycle « 00:23Z → 00:40Z » ; `a3b87e5` (`00:37:06Z`) annonce « 00:50Z » (STATUS) et « 00:45Z » (WORK_LOG §14). Les faits sont justes ; seules les heures de clôture sont **postérieures au commit**. Consigné **A-31**, avec la règle proposée : statut de check écrit seulement avec son `completed_at` lu dans l'API, et aucun horodatage de cycle au-delà de l'heure réelle du commit.
+
+**Aucune fusion, aucun push sur `main`, aucun déploiement, aucune correction de code, aucune migration, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+
+
+### 16. Cycle 00-71 — le push documentaire `a3b87e5` est vérifié, et les mutations de la sonde A-26 remesurées : une ligne du §14 est mal étiquetée (2026-12-23T00:56Z)
+
+**Déclencheur** : webhook `push` du commit **`a3b87e5`** (`docs(all-hands): cycle 00-69 …`) sur `docs/all-hands-mon-agent-team-2026-12-13` (tête de la PR #86, brouillon, base `main`), **pas `main`**, `forced: false`, auteur `openhands`, **2 fichiers documentaires, +30/−2**, **aucun code, aucune migration**. Ce passage double le §15, qui vérifiait le push **précédent** (`f37263f`) : il apporte la CI du SHA `a3b87e5` elle-même et la **remesure des mutations**, que le §15 n'avait pas faite.
+
+**CI du SHA `a3b87e5`** — runs `51210010513` (`Monty CI — Tri-Platform Verification`) et `51210010378` (`Android Instrumented Tests — Emulator`) :
+
+| Job | Résultat | Preuve |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (00:40:56Z) | job `158174031586` : **`Ran 556 tests in 158.768s`**, `OK (skipped=11)`, + `Ran 4 tests in 1.822s`, `OK` |
+| `Frontend Next.js Typecheck & Build` | **success** (00:38:09Z) | job `158174031974` |
+| `Firestore Security Rules` | **success** (00:38:17Z) | job `158174032049` |
+| `Android Release — Firebase stub & signing guard` | **success** (00:37:34Z) | job `158174032073` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **failure** (00:37:34Z) | job `158174032157` : **B-003**, `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'` (00:37:30Z) |
+| `Emulator install, launch, auth & backend calls` | **failure** | **B-003**, même cause |
+
+Le run est donc `failure` **par B-003 seulement** : **aucun échec lié au push, aucune correction de code nécessaire**. Le total `556` (et non `621`) est attendu — la branche documentaire ne porte pas la classe de 25 tests de la PR #127.
+
+**Preuves du cycle 00-69 reproduites sur un poste neuf** (PostgreSQL **17.12**, venv 3.13, worktree détaché sur `f5f7b5e`, `alembic upgrade head` → `0039`) : classe `RlsAgencyUserScopeDetectorTests` **25/25 OK** (26.083 s) ; suite **`Ran 621 tests in 219.316s`, `OK (skipped=19)`** ; CI de `f5f7b5e` (run `51207244381`) **3/3 `success`** (backend `Ran 621 tests in 244.198s`) ; `main` **`03c5933`**, **64 PR / 62 brouillons**, **390 branches**, **24 issues**. Le compte `621 = 596 + 25` est exact, et le `skipped=19` aussi.
+
+**Mutations remesurées** (migrations éditées puis restaurées, `git status` vide, `HEAD` = `f5f7b5e`) :
+
+| Mutation | Annoncé (§12 / §14) | Mesuré (00-71) |
+|---|---|---|
+| `client_portal_favorites` → `monty_is_super_admin() OR agency_id = …` | 5 | **5** ✔ (agent écrit, agent lit, acheteur lit, verrou global, test zéro-fuite) |
+| même policy → `agency_id = monty_current_agency_id()` sans super-admin | 6 | **6** ✔ (+ `signed_super_admin_token`) |
+| même policy → `agency_id = … AND monty_current_role() IN ('DIRECTOR','ADMIN')` | 3 | **3** ✔ |
+| « scénario A-26 canonique » `agency_id = … AND (user_id = monty_current_user_id()::text OR true)` sur **`monty_ai_conversations`** | 5 | **0** ✘ — voir ci-dessous |
+| le même SQL appliqué à `client_portal_favorites` (sans super-admin) | — | **6** |
+| `monty_ai_conversations` resserrée `USING`+`WITH CHECK` | 2 | **2** ✔ `corrigées=[('monty_ai_conversations','acheteur agence A')]`, `1 != 2` |
+| `monty_ai_conversations` → `USING (true) WITH CHECK (true)` | 4 (§12) | **4** ✔, **5 fuites nommées** |
+
+**La 4e ligne du tableau du §14 est mal étiquetée.** Sur `monty_ai_conversations`, `x OR true` **équivaut** à `true` : la réécriture est **sémantiquement identique** à la policy d'origine (`agency_id = …`, déjà agence-large), donc **rien n'est élargi et rien n'est détecté** — 25/25 restent verts. Le « 5 failed » de cette ligne n'est donc **pas une mesure distincte** : c'est celui de la 1re ligne (ou **6** si le même SQL est appliqué à `favorites` sans super-admin). Le mécanisme de la sonde est correct, mais sa portée est **plus étroite** que le texte ne le dit : il protège les tables **utilisateur-scopées** (`client_portal_favorites`, `agency_memberships`) ; sur une table **déjà** agence-large, l'élargissement façon A-26 est un no-op et c'est `MEASURED_INTRA_AGENCY_GAPS` (**A-28**) qui porte la dette. **À porter dans la description de #127** avant toute fusion.
+
+**Deux sous-comptages de revue, sans effet sur les verdicts** : la revue 08 annonce **4** échecs pour la mutation `favorites` agence-seule, il y en a **5** — elle omet `test_agent_cannot_update_nor_delete_a_colleagues_favourite`, qui rougit en écriture ; la revue 09 annonce **3** échecs pour `USING (true)`, il y en a **4** — elle omet `test_super_admin_guc_does_not_open_mixed_tables`. Les deux verdicts (`ACCEPTABLE AVEC RÉSERVES`) ne changent pas : un compte de tests n'est pas un verdict, et une mesure annoncée doit être refaite.
+
+**Dettes des 7 P3 de la revue 08, aucune perdue** : P3-2 = **A-30** (constat identique au mien, rendu **indépendamment** 11 s avant `a3b87e5`) ; P3-4 (type et FK de la colonne d'identité non verrouillés — `user_id varchar(120)` **sans FK** sur les 3 tables `monty_ai_*`, d'où le `::text` obligatoire) → **A-32** ; P3-7 (rôle **signé** non plafonné sur `client_portal_favorites` et `ai_usage_logs`) → **A-33** ; P3-1 partiellement couvert par `ae1b943` (membres seulement) ; P3-3 (aucun plancher d'expressions évaluées) noté dans A-30 ; P3-6 (dépôt public) noté dans A-28 ; **P3-5** (« décision citée mais absente du dépôt ») est **exact du point de vue de `main`** : `docs/all-hands/` renvoie **404 sur `main` et sur `f5f7b5e`**, la documentation ne vivant que sur la branche de la PR #86 (D-2026-12-17-02). La décision existe ; elle n'est pas publiée.
 
 **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune correction de code, aucune migration, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
