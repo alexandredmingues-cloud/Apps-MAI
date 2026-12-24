@@ -13,6 +13,7 @@ import hmac
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -1512,6 +1513,17 @@ PERSISTED_ROLE_TENANT_POLICIES = {
     "visits": "tenant_isolation_visits",
 }
 
+_ROLE_GATE_RE = re.compile(r"monty_(current|persisted)_role\(\) = ANY \(ARRAY\[([^\]]*)\]\)")
+
+
+def _role_gates(expression: str) -> list[tuple[str, tuple[str, ...]]]:
+    """Portes de rôle `monty_<kind>_role() = ANY (ARRAY[...])` restituées par `pg_policies`, dans l'ordre."""
+    return [
+        (kind, tuple(re.findall(r"'([A-Z_]+)'", roles)))
+        for kind, roles in _ROLE_GATE_RE.findall(expression)
+    ]
+
+
 # Policies hors agence qui restent adossées au rôle signé (périmètre 0041 explicite).
 SIGNED_ROLE_ONLY_POLICIES = {
     ("properties", "public_marketplace_read_published"),
@@ -1691,6 +1703,42 @@ class PersistedRoleTenantPolicyTests(RlsHarness):
                 expr.count("monty_persisted_role() = ANY"),
                 f"{table}/{policy} : toute porte de rôle staff doit porter le conjonctif persisté",
             )
+
+    def test_persisted_gate_roles_match_the_signed_gate_roles(self) -> None:
+        """Un rétrécissement de la liste persistée doit être détecté.
+
+        Compter les conjonctifs ne suffit pas : retirer un rôle de la seule liste
+        persistée (typo) révoquerait un accès légitime sans aucun test rouge.
+        """
+        rows = self._fetchall(
+            "SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '') "
+            "FROM pg_policies WHERE schemaname = 'public' AND policyname = ANY(%(p)s)",
+            {"p": list(PERSISTED_ROLE_TENANT_POLICIES.values())},
+        )
+        self.assertEqual(len(rows), len(PERSISTED_ROLE_TENANT_POLICIES))
+        for table, policy, qual, with_check in rows:
+            signed_gates = 0
+            for field, expression in (("qual", qual), ("with_check", with_check)):
+                gates = _role_gates(expression)
+                signed = [roles for kind, roles in gates if kind == "current"]
+                persisted = [roles for kind, roles in gates if kind == "persisted"]
+                signed_gates += len(signed)
+                self.assertEqual(
+                    persisted,
+                    signed,
+                    f"{table}/{policy}.{field} : chaque liste persistée doit être identique à la liste signée",
+                )
+            self.assertGreater(signed_gates, 0, f"{table}/{policy} : aucune porte de rôle signé")
+
+    def test_each_gated_table_has_one_row_per_agency(self) -> None:
+        """Sans ligne dans l'agence B, le test d'isolation inter-agences devient vrai à vide."""
+        for table in PERSISTED_ROLE_TENANT_POLICIES:
+            (total, in_a, in_b) = self._fetchall(
+                f"SELECT count(*), count(*) FILTER (WHERE agency_id = %(a)s), "
+                f"count(*) FILTER (WHERE agency_id = %(b)s) FROM {table}",
+                {"a": AGENCY_A, "b": AGENCY_B},
+            )[0]
+            self.assertEqual((total, in_a, in_b), (2, 1, 1), f"{table} : une ligne attendue par agence")
 
     def test_policies_left_on_the_signed_role_are_the_documented_ones(self) -> None:
         rows = self._fetchall(
