@@ -2231,3 +2231,71 @@ Titre et description **mis à jour** (API, HTTP 200) : la PR couvre désormais *
 - **Aucune fusion**, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, PR #4 intouchée.
 - **A-33 et A-35 : traitées, en revue, non fusionnées, non déployées.** Aucune ne doit être annoncée comme « fermée » avant revues 08/09 et fusion.
 - **A-36 (P3)** ouverte : 5 policies hors agence (`news_articles`, `news_sources`, `public_marketplace_read_published`) restent au rôle signé ; verrouillées par un test, non traitées.
+
+### 22. Cycle 00-76 — vérification indépendante du push `0c77f89` (A-35, migration `0041`) : tous les chiffres du cycle 00-75 sont exacts, aucune correction nécessaire
+
+Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `fix/rls-demotion-rank-2026-12-23` (**pas `main`**, tête de la PR #128 brouillon, base `main` `03c5933`), `before` **`83aa18d`** → `after` **`0c77f892f0c980385299f3e33ccee668f4d7bbd8`**, `forced: false`, auteur `openhands`, `2026-12-24T02:20:47Z`, **4 fichiers +611/−3** : `AGENTS.md` (+2/−2), `0041_persisted_role_tenant_policies.py` (+108), `0041_persisted_role_tenant_policies.sql` (+152), `tests/test_postgres_migrations_integration.py` (+349/−1).
+
+#### 1. CI du SHA `0c77f89` (14 check-runs lus par API)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (02:25:00Z) | job `159125172162`, log : **`Ran 583 tests in 183.226s`**, `OK (skipped=11)` + `Ran 4 tests in 1.809s` |
+| `Backend tests with PostgreSQL 16` | **success** (02:25:45Z) | job `159125145989`, log : **`Ran 583 tests in 214.866s`** |
+| `Playwright E2E (CRM acquéreur/vendeur)` | **success** ×2 (02:28:27Z et run PR `51490595168`) | le second run, encore `in_progress` à 02:40Z, est passé `success` |
+| `Frontend Next.js Typecheck & Build`, `Frontend lint…`, `Firestore Security Rules`, `Android Release` guard, `Vercel Preview Comments` | **success** | — |
+| `Android Kotlin Unit Tests` (job `159125172260`), `Emulator install, launch, auth & backend calls` | **failure** | étape « Inject real google-services.json » / « Inject google-services.json from secret » = **B-003**, hors périmètre |
+| `Supabase Preview` | `skipped` | — |
+
+**Aucun échec lié au push.** Les deux échecs sont ceux de B-003, présents sur toutes les branches depuis le 2026-12-01.
+
+#### 2. Reproduction indépendante (poste neuf, PostgreSQL 17.12, base `monty_test` vidée, `alembic upgrade head` → `0041_persisted_role_tenant`)
+
+| Preuve | Résultat mesuré | Message de commit |
+|---|---|---|
+| Classe `PersistedRoleTenantPolicyTests` | **Ran 15 tests — OK** (22,4 s) | 15/15 |
+| Module `test_postgres_migrations_integration` | **Ran 172 tests — OK** (193,5 s) | 172 OK |
+| Suite `unittest discover -s tests` | **Ran 583 tests in 198.210s — OK (skipped=19)** | 583 OK (`skipped=19`) |
+| M1 — `crm_contacts` remis au rôle signé seul | **7 rouges** | 7 rouges |
+| M2 — `monty_persisted_role()` rend toujours `'DIRECTOR'` | **6 rouges** | 6 rouges |
+| M3 — `audit_logs` remis au rôle signé seul | **5 rouges + 1 erreur** (`test_demoted_director_token_cannot_write_through_the_policy`) | 5 rouges + 1 erreur |
+| `alembic downgrade 0040` | version `0040`, **0** policy référence `monty_persisted_role`, `to_regprocedure` → **NULL** | exact |
+| `alembic upgrade head` | version `0041`, **18** policies durcies | exact |
+| `pg_policies` sur schéma propre | **23** policies citent `monty_current_role()`, **18** citent `monty_persisted_role()`, **5** restent au rôle signé (`news_articles` ×2, `news_sources` ×2, `properties.public_marketplace_read_published`) | conforme au §2 du cycle 00-75 et à A-36 |
+
+Le SQL contient bien **19 portes** `monty_current_role() = ANY` sur **18** `CREATE POLICY` (`advisor_private_notes` en porte deux), et le fichier de test **+349/−1** : les chiffres du message de commit et du cycle 00-75 sont exacts.
+
+#### 3. Preuve nouvelle absente du cycle 00-75 : le conjonctif est inerte à l'émission du jeton
+
+Tous les chemins qui signent un rôle le lisent dans l'adhésion **ACTIVE** persistée :
+
+- `monty_auth_lookup_login` (0004) : `JOIN agency_memberships m ON m.user_id = u.id AND m.status = 'ACTIVE'` → `role = m.role` ;
+- `monty_auth_firebase_exchange` (0026) : `JOIN agency_memberships … AND m.status = 'ACTIVE'` → `role = m.role` ;
+- `monty_auth_register_agency` / `_claim_invite` / `_register_client` (0004, 0022) : adhésion `ACTIVE` créée ou réactivée dans la même transaction.
+
+Conséquence vérifiée par lecture du code : pour tout jeton émis **après** la dernière modification d'adhésion, `monty_current_role()` et `monty_persisted_role()` sont identiques — la porte ajoutée par `0041` ne change donc rien. Elle ne révoque que les jetons émis **avant** une rétrogradation ou une suspension, c'est-à-dire exactement la fenêtre A-33/A-35. **Aucune régression fonctionnelle pour un utilisateur légitime n'est possible par ce chemin**, et aucun chemin de code ne délivre un rôle staff sans adhésion `ACTIVE`.
+
+#### 4. Documentation du cycle 00-75 (`1de1542`) recoupée
+
+| Affirmation | Vérification | Verdict |
+|---|---|---|
+| Commit `0c77f89`, 4 fichiers +611/−3, `02:20:47Z` | API + `git show --numstat` | exact |
+| CI : `Ran 583 tests` sur les deux jobs backend, jobs `159125172162` / `159125145989` | logs des deux jobs | exact |
+| `19 portes` sur `18` policies | `grep -c` : 19 / 18 | exact |
+| M1 = 7, M2 = 6, M3 = 5 + 1 erreur | mutations rejouées, mêmes noms de tests | exact |
+| Aller-retour `0041 → 0040 → 0041` | rejoué par `psql` + `alembic` | exact |
+| A-36 (5 policies hors agence) | `pg_policies` sur schéma propre : exactement ces 5 | exact |
+| État : 65 PR / 63 brouillons / 399 branches / 24 issues | API | exact |
+| D-2026-12-24-04 (conjonctif, pas de seuil de rang, extension de #128) | décision lue, argument de rang 10 (`ASSISTANT` staff / `BUYER`-`SELLER` portail) vérifié dans `0022`/`0024` | exact |
+| Revues 08/09 déléguées sur `0c77f89` (conversations `56f07aa2…`, `23c45f29…`) | **non vérifiable ici** : `AUTOMATION_SESSION_URL` ne donne pas accès à l'API des conversations | non vérifié |
+
+Aucune erreur de fond relevée dans le cycle 00-75 ; aucune correction documentaire nécessaire. Le seul écart de forme est l'absence de newline finale du `WORK_LOG` (antérieur à ce cycle).
+
+#### 5. Décisions du cycle
+
+- **Aucune correction de code** : rien à corriger, aucun échec CI lié au push.
+- **Aucun commit documentaire supplémentaire** : le cycle 00-75 a déjà consigné ce push de façon exacte (D-2026-12-14-05) ; dupliquer aggraverait B-004/B-007. Le présent §22 est la seule écriture de ce cycle, sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR.
+- **Aucune fusion** : PR #128 brouillon, `main` protégée non vérifiable (B-002), une fusion déclenche les déploiements de production (D-2026-12-12-02), et aucune revue indépendante n'a encore été rendue sur `0c77f89`.
+- **A-33 et A-35 restent « traitées, en revue »** : ne pas les annoncer comme fermées avant revues 08/09 et fusion.
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
