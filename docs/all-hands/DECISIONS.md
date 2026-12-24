@@ -419,3 +419,16 @@ Décisions :
 10. **Aucune fusion, aucun push sur `main`, aucune PR fermée, PR #4 intouchée.**
 
 Limite assumée : la sonde est un **jeu de valeurs**, pas un solveur ; une policy qui ne refuse que des valeurs hors sonde reste invisible. C'est l'**expression** de `pg_policies` qui est évaluée, puis l'accès réel sur une table représentative. La ligne « agence A sans identité » est aujourd'hui inatteignable (colonnes `NOT NULL`, asserté) : elle mesure la branche `user_id IS NULL OR …` qu'un relâchement de contrainte rendrait exploitable.
+
+## Décisions du cycle 00-73 — 2026-12-24
+
+### D-2026-12-24-01 — A-33 : le partage RLS dépend du rang persisté, pas du seul rôle signé
+Décideur : MON-AGENT 00 (cycle 00-73), sur ordre de travail humain (issue #93, commentaire `8003468241`, `2026-12-23T18:10:12Z`).
+
+1. **Défaut** : `tenant_isolation_ai_usage` (0001) et `tenant_isolation_client_favorites` (0009) ne consultaient que `monty_current_role()` (rôle **signé** du JWT). Un jeton DIRECTOR émis avant une rétrogradation persistée (DIRECTOR → AGENT/BUYER, adhésion `SUSPENDED`/supprimée) conservait le partage agence-large jusqu'à l'expiration (TTL 3600 s).
+2. **Correctif** : migration additive et idempotente `0040_demotion_rank_revocation` ; les deux policies dépendent de `monty_role_rank_for_policy()` (0022/0024 = `LEAST(rang appartenance ACTIVE persistée, rang signé)`). Seuils inchangés par rapport à la matrice métier 0021 : **favorites ≥ 30** (DIRECTOR/ADMIN), **ai_usage ≥ 20** (DIRECTOR/ADMIN/AGENT). Le chemin `monty_is_super_admin()` (signé) est inchangé.
+3. **Aucun élargissement de privilège** : le resserrement ne fait que retirer l'accès d'un jeton dont l'appartenance persistée a été abaissée. Aucune route n'utilise `ai_usage_logs` ; `client_portal_favorites` n'est lu/écrit par le dépôt que via `user_id = ctx.user_id` (accès propres) — aucun accès applicatif attendu n'est cassé.
+4. **Rollback** : `downgrade()` restaure les définitions d'origine (0001/0009). Testé sur base vierge et depuis `0039` : `upgrade → downgrade -1 → upgrade` revient à `0040` ; `alembic heads` tête unique.
+5. **Preuves** : reproduction du défaut sans la migration (4 échecs + 1 erreur) ; avec la migration, `DemotionRankRevocationTests` **12/12**, module PG **157 OK**, suite **568 OK (skipped=19)** en local, CI du SHA `83aa18d` **`Ran 568 tests` OK (skipped=11)** (job `159090879289`), frontend/Playwright/Firestore/Vercel verts, seul B-003 (Android) rouge.
+6. **Deux revues indépendantes obligatoires** (08 cybersécurité, 09 QA) sur le SHA exact `83aa18d` ; la PR #128 reste **brouillon** tant qu'elles ne sont pas rendues.
+7. **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, PR Flutter #4 intouchée.** Documentation sur la branche de la PR #86 (D-2026-12-17-02).

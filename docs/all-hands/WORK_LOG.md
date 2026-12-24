@@ -2004,3 +2004,29 @@ Log du job backend lu (`gh api …/actions/jobs/158173869925/logs`) : **`Ran 625
 **État des revues** : les deux revues portent sur `f5f7b5e`, **pas** sur `ae1b943` — cybersécurité 08 `6471158066` (ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 7 P3, soumise `00:36:55Z`) et QA 09 `6471079892` (ACCEPTABLE AVEC RÉSERVES, 0 P1 / 0 P2 / 4 P3). La condition « revue indépendante du SHA courant » **n'est donc pas remplie** ; la PR reste brouillon, empilée, non fusionnable.
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+
+### 18. Cycle 00-73 — A-33 : la rétrogradation persistée révoque le partage RLS (PR #128, brouillon)
+
+**Ordre de travail** : commentaire humain du cycle 00-73 dans l'issue #93 (`8003468241`, `2026-12-23T18:10:12Z`), priorité P1, responsable agents 02 + 06, revue obligatoire 08 + 09. `main` de référence **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`**.
+
+**Constat A-33** : deux policies ne consultaient que le rôle **signé** du JWT, sans le plafonner par l'appartenance persistée :
+- `tenant_isolation_ai_usage` (migration `0001`) sur `ai_usage_logs` : `agency_id = monty_current_agency_id() AND monty_current_role() IN ('DIRECTOR','ADMIN','AGENT')` ;
+- `tenant_isolation_client_favorites` (migration `0009`) sur `client_portal_favorites` : `user_id = monty_current_user_id() OR monty_current_role() IN ('DIRECTOR','ADMIN')`.
+
+Conséquence : un jeton **DIRECTOR émis avant une rétrogradation persistée** (DIRECTOR → AGENT/BUYER, ou adhésion `SUSPENDED`/supprimée) conservait le partage agence-large jusqu'à l'expiration du jeton (TTL 3600 s). La migration `0022`/`0024` fournit déjà `monty_role_rank_for_policy() = LEAST(rang de l'appartenance ACTIVE persistée, rang du rôle signé)`.
+
+**Livrable** : branche **`fix/rls-demotion-rank-2026-12-23`** créée depuis `main`, commit **`83aa18d`** (3 fichiers, **+277/−1**), **PR #128** brouillon (base `main`) :
+- `monty-saas/backend/alembic/versions/0040_demotion_rank_revocation.sql` et `.py` : migration additive et idempotente, seules les deux policies sont redéfinies (`monty_role_rank_for_policy() >= 30` pour favorites, `>= 20` pour ai_usage). Chemin `monty_is_super_admin()` inchangé. Downgrade = définitions d'origine (0001/0009) ;
+- `monty-saas/backend/tests/test_postgres_migrations_integration.py` : classe `DemotionRankRevocationTests` (12 tests) et `HEAD_REVISION` porté à `0040_demotion_rank_revocation`.
+
+**Reproduction du défaut (poste neuf, PostgreSQL 17.12, base `monty_test`)** : sans la migration, la classe échoue — **4 échecs + 1 erreur** (`test_demoted_director_token_sees_only_own_favorite` 3≠1, `test_demoted_director_token_loses_ai_usage_below_agent` 2≠0, `test_demoted_director_token_cannot_delete_a_colleagues_favorite` 1≠0, verrou de schéma, plus l'erreur de contrainte `status` corrigée en `SUSPENDED`). **Avec** la migration : classe **12/12 OK** (11.5 s), module `tests.test_postgres_migrations_integration` **157 OK** (151.7 s), suite `discover -s tests` **568 OK (skipped=19)** (165.0 s) = 556 + 12.
+
+**Rollback vérifié** : base vierge → `alembic upgrade head` (0040, policies `monty_role_rank_for_policy`) → `alembic downgrade -1` (retour `monty_current_role()`) → `alembic upgrade head` (0040) ; également depuis `0039`. `alembic heads` : tête unique `0040_demotion_rank_revocation`.
+
+**CI du SHA `83aa18d`** (check-runs lus par API) : `Backend FastAPI & PostgreSQL Tests` **success** (job `159090879289`, 01:16:48Z, **`Ran 568 tests in 167.383s` `OK (skipped=11)`** + `Ran 4 tests in 1.520s`), `Backend tests with PostgreSQL 16` **success** (job `159090786775`, 01:17:09Z, `Ran 568 tests in 193.542s`), `Frontend Next.js Typecheck & Build` **success** (01:13:53Z), `Frontend lint, typecheck and production build` **success** (01:13:35Z), `Playwright E2E (CRM acquéreur/vendeur)` **success** (01:19:40Z), `Firestore Security Rules` **success** (01:13:57Z), `Android Release — Firebase stub & signing guard` **success** (01:13:23Z), `Vercel Preview Comments` **success** (01:13:00Z), `Supabase Preview` **skipped** (01:12:58Z) ; `Android Kotlin Unit Tests & Firebase Config Check` (01:13:37Z) et `Emulator install, launch, auth & backend calls` (01:13:27Z) **failure** = **B-003** (`project_id='gen-lang-client-0330245181'`, hors périmètre). **Aucun échec lié au push.**
+
+**Effet avant / après (ancien jeton DIRECTOR)** : favorites — voit les 3 favoris de l'agence **avant**, seulement le sien **après** ; ai_usage avec adhésion abaissée à BUYER ou `SUSPENDED` — voit les 2 lignes de l'agence **avant**, **0** après. Contrôles positifs préservés : DIRECTOR (40) et ADMIN (30) gardent le partage favorites, AGENT garde ai_usage, BUYER gère ses propres favoris, agence B invisible, SUPER_ADMIN signé conserve la visibilité plateforme.
+
+**État** : `main` **`03c5933`** inchangé ; **65 PR / 63 brouillons**, **399 branches**, **24 issues**. **Revues indépendantes 08 (`c64ba0b62a47404f94d5fd5b7a55aa8f`) et 09 (`c5ea98db161340c88f7825dbea6d32e8`) déléguées sur `83aa18d`** ; en attente au moment de la rédaction → **PR maintenue en brouillon**, non fusionnée.
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR Flutter #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
