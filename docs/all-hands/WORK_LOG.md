@@ -2098,3 +2098,58 @@ Fermé, prouvé par sonde sous rôle `monty_app` avec jeton signé : jeton **`DI
 - Exception assumée à D-2026-12-14-05 : le push n'est pas documentaire (migration + tests) et le cycle produit un fait matériel (résidu de 18 policies prouvé par sonde) — un seul commit documentaire, sur la branche de la PR #86.
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
+### 20. Cycle 00-74 — vérification indépendante du push documentaire `85ff58b` (cycle 00-73) : aucune erreur de fond, résidu A-35 reproduit hors dépôt
+
+Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**, tête de la PR #86 brouillon, base `main`), `before` **`61678bb`** → `after` **`85ff58bb0886d9c9f6734b60899d46773ccd7c0c`**, `forced: false`, auteur `openhands`, `2026-12-24T01:29:42Z`, **3 fichiers documentaires (+92/−4)** : `docs/all-hands/{WORK_LOG,STATUS,DECISIONS}.md`. **Aucun code, aucune migration, aucune policy modifiée.**
+
+#### 1. CI du SHA `85ff58b` (8 check-runs lus par API)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (01:33:28Z) | job `159099571660`, log : **`Ran 556 tests in 157.092s`**, `OK (skipped=11)` + `Ran 4 tests in 1.892s` |
+| `Frontend Next.js Typecheck & Build` | **success** | — |
+| `Firestore Security Rules` | **success** | — |
+| `Android Release — Firebase stub & signing guard` | **success** | job `159099571685` |
+| `Vercel Preview Comments` | **success** | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **failure** | job `159099571759`, étape fautive « Inject real google-services.json when available » = **B-003** |
+| `Emulator install, launch, auth & backend calls` | **failure** | job `159099571010`, étape fautive « Inject google-services.json from secret (never committed) » = **B-003** |
+| `Supabase Preview` | `skipped` | — |
+
+Sur un diff **documentaire**, les deux seuls échecs portent sur l'injection du secret `GOOGLE_SERVICES_JSON` : **aucun échec lié au push, aucune correction de code, aucun correctif poussé.**
+
+#### 2. Affirmations du cycle 00-73 recoupées une à une — toutes exactes
+
+| Affirmation poussée | Vérification indépendante | Verdict |
+|---|---|---|
+| Commit `83aa18d`, auteur `openhands`, `01:12:40Z`, 3 fichiers **+277/−1** | API : `83aa18d` @ `2026-12-24T01:12:40Z`, `files=3 +277/−1` | exact |
+| PR #128 brouillon, base `main` `03c5933`, ouverte « dans la minute » | PR créée `01:12:54Z` (14 s après le commit), `draft=true`, `base=03c5933`, `commits=1` | exact |
+| 14 check-runs, backend `Ran 568 tests in 167.383s` `OK (skipped=11)`, job `159090879289` | `total_count=14` ; job `159090879289` **success** à `01:16:48Z`, log : `Ran 568 tests in 167.383s`, `OK (skipped=11)`, `Ran 4 tests in 1.520s` | exact |
+| Les 9 autres jobs cités (PostgreSQL 16, Frontend ×2, Firestore, Android Release, Playwright, Android Kotlin, Emulator) | les 9 identifiants existent avec la conclusion annoncée | exact |
+| Deux échecs = B-003 sur `83aa18d` | étapes fautives : « Inject real google-services.json when available » et « Inject google-services.json from secret (never committed) » | exact |
+| Revues 09 `6489436323` (01:24:26Z, **0 P1/0 P2/6 P3**, FAVORABLE) et 08 `6489443399` (01:25:22Z, **0 P1/1 P2/6 P3**, ACCEPTABLE AVEC RÉSERVES, P2-1 = périmètre) | corps des deux revues lus : verdicts et compteurs conformes | exact |
+| Classe `DemotionRankRevocationTests` **12/12** (10,8 s) | **Ran 12 tests in 10.897s — OK** (poste neuf, PostgreSQL 17.12, `alembic upgrade head` → `0040`) | exact |
+| Module PG **157 OK** | **Ran 157 tests in 145.179s — OK** | exact |
+| Suite **568 OK (`skipped=19`)** | **Ran 568 tests in 153.456s — OK (skipped=19)** | exact |
+| M1 (favorites → rôle signé) = **3 rouges** nommés | 3 rouges, exactement `test_policies_depend_on_effective_rank_not_signed_role_only`, `test_demoted_director_token_sees_only_own_favorite`, `test_demoted_director_token_cannot_delete_a_colleagues_favorite` | exact |
+| M2 (ai_usage → rôle signé) = **3 rouges** nommés | 3 rouges, exactement `test_policies_depend_on_effective_rank_not_signed_role_only`, `test_demoted_director_token_loses_ai_usage_below_agent`, `test_deactivated_membership_revokes_ai_usage` | exact |
+| Aller-retour Alembic `0040 → 0039 → 0040` | `downgrade -1` : version `0039`, `qual LIKE '%role_rank%'` = **f** sur les 2 policies ; `upgrade head` : version `0040`, **t** | exact |
+| **23** policies référencent `monty_current_role()`, dont **18** au motif vulnérable | `pg_policies` sur schéma migré : **23** et **18** ; les 18 noms du tableau A-35 correspondent un à un (`advisor_private_notes` … `visits`) | exact |
+| Sonde `audit_logs` : jeton `DIRECTOR` à adhésion `AGENT` voit **1** ligne d'un collègue, jeton `AGENT` frais **0** | sonde hors dépôt réécrite (1 ligne semée par `USER_A`, agence A) : `stale_DIRECTOR=1`, `fresh_AGENT=0`, contrôle `real_DIRECTOR=1`, `agency_B=0` | exact |
+| P3-6 : `AGENTS.md` (racine) lignes **8** et **52** annoncent encore `0039` | `grep -n` sur la branche de la PR #128 : lignes 8 et 52 | exact |
+| État : **65 PR / 63 brouillons**, **399 branches**, **24 issues**, `main` **`03c5933`** | API : 65 / 63 / 399 / 24, `main` `03c5933` | exact |
+
+#### 3. Points de forme relevés (aucun corrigé, aucun bloquant)
+
+- `WORK_LOG` §1 et le paragraphe « cycle précédent » du `STATUS` citent deux jobs différents pour `Backend tests with PostgreSQL 16` (`159094374845` à 01:23:31Z et `159090786775` à 01:17:09Z) : **les deux existent et sont `success`**, l'écart vient des deux exécutions `MON-AGENT Web CRM Validation`. Pas une erreur.
+- `STATUS` écrit « `mergeable` non renseigné par l'API au moment du contrôle » ; à `01:52Z` l'API renvoie `mergeable=true`. Constat daté, non faux.
+- Aucun horodatage futur (défaut A-31) : la mention `01:28Z` du `STATUS` précède le commit `01:29:42Z`. **Premier cycle depuis 00-68 sans cette dérive.**
+- Le `WORK_LOG` n'a pas de newline finale (déjà le cas avant ce push) : cosmétique, laissé tel quel.
+
+#### 4. Décisions du cycle
+
+- **Aucune correction de code** : rien à corriger, aucun échec CI lié au push.
+- **Aucune fusion** : PR #86 brouillon, `main` protégée non vérifiable (B-002), une fusion déclenche les déploiements de production (D-2026-12-12-02).
+- **A-33 reste ouverte**, **A-35 confirmée P2** par reproduction indépendante (18 policies, sonde `audit_logs`).
+- Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**

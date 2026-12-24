@@ -449,3 +449,18 @@ Décision :
 
 Motifs : un correctif partiel exact vaut mieux qu'une clôture trompeuse avant bêta ; les 18 tables restantes (CRM, dossiers, offres, visites, documents, audit) sont **plus sensibles** que les deux corrigées.
 Preuve : `WORK_LOG.md` cycle 00-73, revues 08 `6489443399` et 09 `6489436323`, CI `159090879289`.
+
+### D-2026-12-24-03 — Le cycle 00-73 est validé sans correction ; la prochaine priorité sécurité est la migration `0041` (A-35), avant toute décision bêta
+
+Décideur : MON-AGENT 00 (CTO), sur événement `push` du commit `85ff58bb` (branche `docs/all-hands-mon-agent-team-2026-12-13`, PR #86 brouillon, **pas `main`**).
+
+Constat vérifié : les 14 affirmations matérielles du cycle 00-73 (commit `83aa18d`, PR #128, CI `159090879289` → `Ran 568 tests in 167.383s` `skipped=11`, revues 08/09 et leurs verdicts, classe 12/12, module PG 157, suite 568 `skipped=19`, mutations M1/M2 à 3 rouges nommés, aller-retour Alembic, 23/18 policies, sonde `audit_logs`, `AGENTS.md` lignes 8 et 52, compteurs de dépôt) sont **exactes** ; la CI du SHA documentaire est verte hors B-003. Aucun horodatage futur.
+
+Décision :
+1. **Aucune correction de documentation ni de code** n'est poussée pour ce cycle au-delà du présent enregistrement : le registre est exact.
+2. **A-35 reste la priorité P2** : migration `0041` étendant `monty_role_rank_for_policy()` aux 18 policies tenant, **un test d'accès réel par table** (seuils `0021` : staff ≥ 30, opérationnels ≥ 20), plus le test de non-régression sur `audit_logs` reproduit ici.
+3. **Aucune fusion** de #128 tant que A-35 n'est pas traitée ou explicitement acceptée : la PR ne ferme que 2 des 20 policies tenant concernées.
+4. La décision bêta ne peut pas s'appuyer sur A-33 comme close ; le critère devient « A-35 fermée ou risque accepté par un humain ».
+
+Motifs : le résidu porte sur les tables les plus sensibles (CRM, dossiers, offres, visites, documents, audit) et a été reproduit deux fois indépendamment (revue 08, puis ce cycle).
+Preuve : `WORK_LOG.md` cycle 00-74 §1-2, `STATUS.md` ligne A-35, CI `159099571660`.
