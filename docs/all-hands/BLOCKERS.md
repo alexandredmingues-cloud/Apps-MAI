@@ -70,6 +70,9 @@ Options :
 Décision attendue : option 1 ou 2, en précisant quel projet Firebase (`gen-lang-client-0330245181` ou l'autre) est la référence de production. Recommandation : option 1.
 
 ## B-004 — P2 — Dette de backlog
+
+- **Re-mesure du 2026-12-24T02:35Z (cycle 00-75)** : **65 PR ouvertes dont 63 brouillons**, **399 branches**, **24 issues** ; `main` toujours `03c5933` (2026-12-17T00:17:58Z). Aucune PR `APPROVED`. La dette est **stable** (+0 PR, +0 branche) : le cycle a poussé `0c77f89` (A-35, migration `0041`) sur la **branche existante** de la PR #128 (D-2026-12-24-04) au lieu d'ouvrir une PR empilée ; #128 est retitrée « A-33 + A-35, 20 policies » et reste brouillon. Aucune branche supprimée (action irréversible, décision humaine).
+
 - **Re-mesure du 2026-12-24T01:20Z (cycle 00-73)** : **65 PR ouvertes dont 63 brouillons** (dont la nouvelle **#128**, brouillon, base `main`, correctif A-33), **399 branches**, **24 issues** ; `main` toujours `03c5933` (2026-12-17T00:17:58Z). Aucune PR `APPROVED`. La dette augmente de **+1 PR / +1 branche** par rapport au cycle 00-72 (64/62, 398) : le cycle a créé une branche et une PR **indépendante** pour traiter l'ordre de travail A-33, sans nouvelle PR documentaire. Aucune branche supprimée (action irréversible, décision humaine).
 
 - Constaté le : 2026-12-12T23:50Z. Re-vérifié le 2026-12-15T00:05Z.

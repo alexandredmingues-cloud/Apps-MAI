@@ -2153,3 +2153,81 @@ Sur un diff **documentaire**, les deux seuls échecs portent sur l'injection du 
 - Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
+
+### 21. Cycle 00-75 — A-35 : la migration `0041_persisted_role_tenant` ferme la rétrogradation sur les 18 policies tenant restantes (PR #128)
+
+Agent : MON-AGENT 00 (CTO). Tâche choisie : **A-35** (P2, décision D-2026-12-24-03), seule tâche P2 sûre, réversible et bornée du backlog. Aucun ordre humain nouveau depuis le 2026-12-23T18:10Z (A-33) ; `main` **`03c5933`** inchangé depuis le 2026-12-17.
+
+#### 1. Livraison
+
+- Branche dédiée **`fix/rls-demotion-rank-2026-12-23`** (branche de la PR #128, **pas `main`**), `before` **`83aa18d`** → `after` **`0c77f892f0c980385299f3e33ccee668f4d7bbd8`**, `forced: false`, auteur `openhands`, `2026-12-24T02:20:47Z`, **4 fichiers +611/−3** :
+  - `monty-saas/backend/alembic/versions/0041_persisted_role_tenant_policies.py` (+108) — `revision = "0041_persisted_role_tenant"`, `down_revision = "0040_demotion_rank_revocation"` ; `upgrade()` lit le `.sql` frère, `downgrade()` restaure les 18 expressions d'origine puis supprime la fonction ;
+  - `…0041_persisted_role_tenant_policies.sql` (+152) — fonction `monty_persisted_role()` + 18 `DROP POLICY` / `CREATE POLICY` ;
+  - `monty-saas/backend/tests/test_postgres_migrations_integration.py` (+349/−1) — classe `PersistedRoleTenantPolicyTests` (15 tests), `HEAD_REVISION` → `0041_persisted_role_tenant` ;
+  - `AGENTS.md` (+2/−2) — tête de migration `0039` → `0041` (ferme le P3-6 de la revue 08 sur #128).
+
+#### 2. Conception du correctif (mesurée, pas supposée)
+
+Les 18 policies étaient toutes `FOR ALL` avec `USING` seul (aucun `WITH CHECK`), donc le `USING` sert aussi de contrôle d'écriture. Les portes de rôle staff relevées sur le schéma migré à `0040` :
+
+| Liste de rôles | Policies |
+|---|---|
+| `('DIRECTOR','ADMIN','AGENT','ASSISTANT')` | 12 policies |
+| `('DIRECTOR','ADMIN','AGENT')` | 3 (`advisor_private_notes` porte externe, `dvf_valuations`, `offers`) |
+| `('DIRECTOR','ADMIN')` | 2 (`audit_logs`, porte interne d'`advisor_private_notes`) |
+
+Total : **19 portes** sur 18 policies. Le correctif ajoute à **chaque** porte le conjonctif `monty_persisted_role() = ANY (<même liste>)`. Pourquoi pas un seuil de rang : `ASSISTANT` (staff) et `BUYER`/`SELLER` (portail) partagent le rang 10, un seuil `>= 10` aurait **élargi** l'accès ; un conjonctif ne peut que le réduire. Les branches `= 'BUYER'`, `= 'SELLER'`, `= 'ANONYMOUS'` et `monty_is_super_admin()` sont **inchangées**.
+
+#### 3. Preuves d'exécution (poste neuf, PostgreSQL 17.12, base `monty_test` vidée)
+
+| Preuve | Résultat mesuré |
+|---|---|
+| `alembic upgrade head` sur base vierge | `0039 → 0040 → 0041`, `alembic heads` = **tête unique** `0041_persisted_role_tenant` |
+| Classe `PersistedRoleTenantPolicyTests` | **Ran 15 tests — OK** (20,3 s) |
+| Module `test_postgres_migrations_integration` | **Ran 172 tests — OK** (173,5 s) |
+| Suite `unittest discover -s tests` | **Ran 583 tests in 184.646s — OK (skipped=19)** |
+
+Sonde de bout en bout hors harnais, sous `SET SESSION AUTHORIZATION monty_app` + jeton HMAC signé, avant puis après `0041` :
+
+| Sonde | Avant `0041` | Après `0041` |
+|---|---|---|
+| `crm_contacts`, jeton `DIRECTOR`, adhésion persistée `BUYER` | **1** | **0** |
+| `audit_logs`, jeton `DIRECTOR`, adhésion persistée `BUYER` | **1** | **0** |
+| `audit_logs`, jeton `DIRECTOR`, adhésion persistée `AGENT` (résidu A-35) | **1** | **0** |
+| `properties`, jeton `DIRECTOR`, adhésion persistée `BUYER` | **1** | **0** |
+| `audit_logs`, directeur frais (contrôle positif) | 1 | **1** |
+| `audit_logs`, jeton `DIRECTOR` agence A, ligne agence B | 0 | **0** |
+
+#### 4. Mutations (SQL du fichier `0041` altéré, puis restauré)
+
+| Mutation | Rouges |
+|---|---|
+| M1 — `crm_contacts` remis au rôle signé seul | **7** (`test_demoted_director_token_loses_agency_wide_read`, `…_cannot_write_through_the_policy`, `…_suspended_membership_revokes…`, `test_inventory…`, `test_each_staff_gate…`, `test_policies_left_on_the_signed_role…`, `test_downgrade…`) |
+| M2 — `monty_persisted_role()` rend toujours `'DIRECTOR'` | **6** (`test_a35_residue…`, `test_demoted_director_token_loses…`, `…_cannot_write…`, `test_persisted_role_helper…`, `test_suspended_membership…`, `test_downgrade…`) |
+| M3 — `audit_logs` remis au rôle signé seul | **5 + 1 erreur** (`test_a35_residue…`, `test_demoted_director_token_loses…`, `test_inventory…`, `test_each_staff_gate…`, `test_policies_left…`, erreur sur `…_cannot_write…`) |
+
+Aller-retour : `alembic downgrade 0040` → **0** policy référence `monty_persisted_role`, fonction absente, le jeton rétrogradé retrouve l'accès (`crm_contacts` = 1) ; `upgrade head` → 0.
+
+#### 5. CI du SHA `0c77f89` (10 check-runs + 1 `skipped`)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (02:25:00Z) | job `159125172162` : **`Ran 583 tests in 183.226s`**, `OK (skipped=11)`, `Ran 4 tests in 1.809s` |
+| `Backend tests with PostgreSQL 16` | **success** (02:25:45Z) | job `159125145989` : **`Ran 583 tests in 214.866s`**, `OK` |
+| `Playwright E2E (CRM acquéreur/vendeur)` | **success** (02:28:27Z) | — |
+| `Frontend Next.js Typecheck & Build`, `Frontend lint…`, `Firestore Security Rules`, `Android Release` guard, `Vercel Preview Comments` | **success** | — |
+| `Android Kotlin Unit Tests` (`159125172260`), `Emulator` (`159125171558`) | **failure** | étape d'injection `GOOGLE_SERVICES_JSON` = **B-003**, hors périmètre |
+| `Supabase Preview` | `skipped` | — |
+
+Aucun échec lié au push. Le compte `583` est identique en local et sur les deux jobs backend.
+
+#### 6. État de la PR #128
+
+Titre et description **mis à jour** (API, HTTP 200) : la PR couvre désormais **A-33 + A-35 (20 policies)**, reste **brouillon**, base `main` `03c5933`, tête `0c77f892f0`. Revues **08** (`56f07aa27b9542068cb7e24e363f85eb`) et **09** (`23c45f2959054f9095c356b81c9ae184`) **déléguées** sur ce SHA exact, statut `WORKING` à la clôture du cycle. Les deux revues rendues sur `83aa18d` (`6489443399`, `6489436323`) portent sur la tête précédente et **ne valent pas** pour `0c77f89`.
+
+#### 7. Décisions du cycle
+
+- **D-2026-12-24-04** : étendre la PR #128 au lieu de créer une PR empilée supplémentaire (7e niveau, A-17) — la chaîne Alembic impose `0040` avant `0041`, et D-2026-12-24-03 interdisait déjà de fusionner #128 sans traiter A-35.
+- **Aucune fusion**, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, PR #4 intouchée.
+- **A-33 et A-35 : traitées, en revue, non fusionnées, non déployées.** Aucune ne doit être annoncée comme « fermée » avant revues 08/09 et fusion.
+- **A-36 (P3)** ouverte : 5 policies hors agence (`news_articles`, `news_sources`, `public_marketplace_read_published`) restent au rôle signé ; verrouillées par un test, non traitées.

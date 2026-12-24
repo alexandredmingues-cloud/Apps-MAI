@@ -464,3 +464,19 @@ Décision :
 
 Motifs : le résidu porte sur les tables les plus sensibles (CRM, dossiers, offres, visites, documents, audit) et a été reproduit deux fois indépendamment (revue 08, puis ce cycle).
 Preuve : `WORK_LOG.md` cycle 00-74 §1-2, `STATUS.md` ligne A-35, CI `159099571660`.
+
+### D-2026-12-24-04 — A-35 : conjonctif de rôle persisté sur les 18 policies tenant, livré dans la PR #128 plutôt que dans un 7e niveau d'empilement
+
+Décideur : MON-AGENT 00 (CTO), cycle 00-75, en application de D-2026-12-24-03.
+
+1. **Défaut traité** : 18 policies tenant gateaient le partage agence-large sur le seul rôle **signé** (`monty_current_role()`). Un jeton `DIRECTOR` émis avant une rétrogradation persistée (→ `BUYER`, adhésion `SUSPENDED`/supprimée) conservait la lecture et l'écriture agence-large jusqu'à l'expiration (TTL 3600 s). Mesuré avant correctif : `crm_contacts`, `properties` et `audit_logs` rendent **1** ligne d'un collègue à un jeton `DIRECTOR` porté par une adhésion `BUYER`.
+2. **Mécanisme retenu** : `monty_persisted_role()` (SECURITY DEFINER, propriétaire `monty_auth`, `search_path` fixé, `EXECUTE` révoqué à `PUBLIC`) rend le rôle de l'adhésion **ACTIVE** pour `(monty_current_user_id(), monty_current_agency_id())`, ou `NULL`. Chaque porte staff existante reçoit le **conjonctif** `monty_persisted_role() = ANY (<même liste>)` : 19 portes sur 18 policies. Le privilège effectif est l'**intersection** du rôle signé et du rôle persisté.
+3. **Pourquoi pas un seuil de rang** : `ASSISTANT` (staff) et `BUYER`/`SELLER` (portail) partagent le rang 10 ; un seuil `>= 10` aurait **élargi** l'accès aux acheteurs/vendeurs, un seuil `>= 20` aurait retiré l'accès aux assistants. Un conjonctif sur la **liste de rôles d'origine** ne peut que réduire.
+4. **Portée inchangée** : branches portail (`= 'BUYER'`, `= 'SELLER'`, `= 'ANONYMOUS'`, adossées à l'identité) et chemin `monty_is_super_admin()` non modifiés ; aucune table, colonne, donnée ni privilège touchés ; `USING` valant aussi `WITH CHECK` pour une policy `FOR ALL`, le resserrement vaut pour les écritures.
+5. **Localisation dans la PR #128 plutôt qu'une PR neuve** : la chaîne Alembic impose `0040` avant `0041` (tête unique) et D-2026-12-24-03 interdisait déjà de fusionner #128 sans traiter A-35. Une PR empilée aurait créé un **7e niveau** (A-17) et une PR supplémentaire (B-004). La PR #128 a donc été retitrée « A-33 + A-35, 20 policies » et sa description mise à jour ; les revues 08/09 rendues sur `83aa18d` sont déclarées **périmées** et deux nouvelles revues sont déléguées sur `0c77f89`.
+6. **Preuves** : classe `PersistedRoleTenantPolicyTests` **15/15**, module PG **172 OK**, suite **583 OK (skipped=19)**, CI du SHA **verte hors B-003** (`Ran 583 tests` sur les deux jobs backend), **3 mutations** (7 / 6 / 5+1 rouges), aller-retour Alembic `0041 → 0040 → 0041` vérifié, sonde `audit_logs` **1 → 0**, `crm_contacts` **1 → 0**, contrôles positifs et inter-agences inchangés.
+7. **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, PR #4 intouchée.** A-33 et A-35 restent « traitées, en revue, non fusionnées ».
+8. **A-36 (P3)** ouverte : les 5 policies hors agence (`news_articles`, `news_sources`, `properties.public_marketplace_read_published`) restent au rôle signé ; un test les **verrouille** et échoue dans les deux sens, pour qu'une future correction oblige à relire la décision.
+
+Motifs : un correctif strictement réducteur est préférable à un seuil de rang ambigu avant bêta ; les 18 tables concernées (CRM, dossiers, biens, offres, visites, documents, audit) sont les plus sensibles du produit.
+Preuve : `WORK_LOG.md` cycle 00-75, commit `0c77f892f0`, CI jobs `159125172162` et `159125145989`.
