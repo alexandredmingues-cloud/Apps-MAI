@@ -43,7 +43,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0039_neutral_lead_assign"
+HEAD_REVISION = "0040_demotion_rank_revocation"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
@@ -1303,6 +1303,192 @@ class RoleRankSpoofingTests(RlsHarness):
             self._run_as(APP_ROLE, "SELECT secret FROM monty_private.rls_context_secrets")
         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
             self._run_as(APP_ROLE, "SELECT monty_set_rls_context_secret(%s)", ("x" * 40,))
+
+
+class DemotionRankRevocationTests(RlsHarness):
+    """[A-33] Un JWT DIRECTOR antérieur ne survit pas à une rétrogradation persistée.
+
+    Les policies `tenant_isolation_client_favorites` (0009) et `tenant_isolation_ai_usage`
+    (0001) ne consultaient que le rôle SIGNÉ (`monty_current_role()`). La migration 0040
+    les fait dépendre du rang effectif persisté (`monty_role_rank_for_policy()`, 0024),
+    plafonné par le rôle signé. Un jeton DIRECTOR émis avant une rétrogradation doit donc
+    perdre immédiatement les privilèges de partage, sans attendre son expiration.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._seed_favorites_and_ai_usage()
+
+    def _seed_favorites_and_ai_usage(self) -> None:
+        self._execute(
+            """
+            INSERT INTO client_portal_favorites (agency_id, user_id, listing_id) VALUES
+                (%(a)s, %(agent)s, 'listing-agent-a'),
+                (%(a)s, %(b1)s, 'listing-buyer1-a'),
+                (%(a)s, %(b2)s, 'listing-buyer2-a'),
+                (%(b)s, %(ub)s, 'listing-agent-b')
+            """,
+            {"a": AGENCY_A, "b": AGENCY_B, "agent": USER_AGENT, "b1": USER_BUYER, "b2": USER_BUYER2, "ub": USER_B},
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO ai_usage_logs (agency_id, user_id, assistant_name, model_name) VALUES
+                (%(a)s, %(agent)s, 'assistant', 'gpt'),
+                (%(a)s, %(ua)s, 'assistant', 'gpt'),
+                (%(b)s, %(ub)s, 'assistant', 'gpt')
+            """,
+            {"a": AGENCY_A, "b": AGENCY_B, "agent": USER_AGENT, "ua": USER_A, "ub": USER_B},
+            as_super_admin=True,
+        )
+
+    # --- verrou de schéma : les policies ne dépendent plus du seul claim signé ----
+    def test_policies_depend_on_effective_rank_not_signed_role_only(self) -> None:
+        rows = dict(
+            (name, f"{qual or ''} {check or ''}")
+            for name, qual, check in self._fetchall(
+                "SELECT policyname, qual, with_check FROM pg_policies "
+                "WHERE schemaname = 'public' "
+                "AND tablename IN ('client_portal_favorites', 'ai_usage_logs')"
+            )
+        )
+        for policy in ("tenant_isolation_client_favorites", "tenant_isolation_ai_usage"):
+            self.assertIn(policy, rows, policy)
+            self.assertIn("monty_role_rank_for_policy", rows[policy], policy)
+            self.assertNotIn("monty_current_role()", rows[policy], policy)
+
+    # --- client_portal_favorites : partage intra-agence réservé au staff ---------
+    def test_demoted_director_token_sees_only_own_favorite(self) -> None:
+        # Jeton DIRECTOR émis avant rétrogradation ; adhésion persistée désormais AGENT.
+        self.assertEqual(
+            self._count_as("client_portal_favorites", agency=AGENCY_A, user=USER_AGENT, role="DIRECTOR"),
+            1,
+        )
+
+    def test_fresh_agent_token_sees_only_own_favorite(self) -> None:
+        self.assertEqual(
+            self._count_as("client_portal_favorites", agency=AGENCY_A, user=USER_AGENT, role="AGENT"),
+            1,
+        )
+
+    def test_director_and_admin_keep_shared_favorites(self) -> None:
+        self.assertEqual(
+            self._count_as("client_portal_favorites", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 3
+        )
+        self.assertEqual(
+            self._count_as("client_portal_favorites", agency=AGENCY_A, user=USER_ADMIN, role="ADMIN"), 3
+        )
+
+    def test_other_agency_favorites_are_invisible(self) -> None:
+        self.assertEqual(
+            self._count_as(
+                "client_portal_favorites",
+                agency=AGENCY_A,
+                user=USER_A,
+                role="DIRECTOR",
+                where="agency_id = %(b)s",
+                params={"b": AGENCY_B},
+            ),
+            0,
+        )
+
+    def test_demoted_director_token_cannot_delete_a_colleagues_favorite(self) -> None:
+        # Jeton DIRECTOR antérieur, adhésion AGENT : le favori d'autrui n'est plus visible.
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "DELETE FROM client_portal_favorites WHERE user_id = %(b1)s RETURNING 1",
+            {"b1": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_AGENT,
+            role="DIRECTOR",
+        )
+        self.assertEqual(len(rows), 0)
+
+    def test_buyer_can_manage_its_own_favorites(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE,
+            "INSERT INTO client_portal_favorites (agency_id, user_id, listing_id) "
+            "VALUES (%(a)s, %(b1)s, 'listing-buyer1-new') RETURNING 1",
+            {"a": AGENCY_A, "b1": USER_BUYER},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+            commit=True,
+        )
+        self.assertEqual(len(rows), 1)
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "DELETE FROM client_portal_favorites WHERE listing_id = 'listing-buyer1-new'",
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="BUYER",
+            commit=True,
+        )
+        self.assertEqual(rowcount, 1)
+
+    # --- ai_usage_logs : accès réservé aux membres opérationnels (rang >= AGENT) --
+    def test_demoted_director_token_loses_ai_usage_below_agent(self) -> None:
+        # Jeton DIRECTOR antérieur ; adhésion persistée désormais BUYER (rang 10 < 20).
+        self.assertEqual(
+            self._count_as("ai_usage_logs", agency=AGENCY_A, user=USER_BUYER, role="DIRECTOR"),
+            0,
+        )
+
+    def test_deactivated_membership_revokes_ai_usage(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_AGENT},
+            as_super_admin=True,
+        )
+        self.assertEqual(
+            self._count_as("ai_usage_logs", agency=AGENCY_A, user=USER_AGENT, role="DIRECTOR"),
+            0,
+        )
+
+    def test_agent_and_director_keep_ai_usage_access(self) -> None:
+        self.assertEqual(
+            self._count_as("ai_usage_logs", agency=AGENCY_A, user=USER_AGENT, role="AGENT"), 2
+        )
+        self.assertEqual(
+            self._count_as("ai_usage_logs", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 2
+        )
+
+    def test_ai_usage_of_other_agency_is_invisible(self) -> None:
+        self.assertEqual(
+            self._count_as(
+                "ai_usage_logs",
+                agency=AGENCY_A,
+                user=USER_A,
+                role="DIRECTOR",
+                where="agency_id = %(b)s",
+                params={"b": AGENCY_B},
+            ),
+            0,
+        )
+
+    def test_signed_super_admin_keeps_platform_visibility(self) -> None:
+        self.assertEqual(
+            self._count_as(
+                "client_portal_favorites",
+                agency=AGENCY_A,
+                user=USER_AGENT,
+                role="SUPER_ADMIN",
+                where="agency_id = %(a)s",
+                params={"a": AGENCY_A},
+            ),
+            3,
+        )
+        self.assertEqual(
+            self._count_as(
+                "ai_usage_logs",
+                agency=AGENCY_A,
+                user=USER_AGENT,
+                role="SUPER_ADMIN",
+                where="agency_id = %(a)s",
+                params={"a": AGENCY_A},
+            ),
+            2,
+        )
 
 
 class RlsWriteHardeningTests(RlsHarness):
