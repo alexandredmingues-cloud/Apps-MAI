@@ -2309,7 +2309,7 @@ Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `docs/a
 | Check | Résultat | Détail |
 |---|---|---|
 | `Backend FastAPI & PostgreSQL Tests` | **success** (02:39:54Z) | job `159133090090` : **`Ran 556 tests in 110.252s`** + `Ran 4 tests in 1.400s` |
-| `Frontend Next.js Typecheck & Build`, `Frontend lint…`, `Firestore Security Rules`, `Android Release` guard, `Vercel Preview Comments` | **success** | — |
+| `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release` guard, `Vercel Preview Comments` | **success** | un seul job frontend sur cette branche — « Frontend ×2 » était faux, voir §25 |
 | `Android Kotlin Unit Tests` (`159133090523`), `Emulator` (`159133089840`) | **failure** | exit 4 à l'injection de `GOOGLE_SERVICES_JSON` = **B-003**, hors périmètre |
 | `Supabase Preview` | `skipped` | — |
 
@@ -2389,3 +2389,58 @@ Les **deux revues indépendantes requises** (08 cybersécurité, 09 QA) sont dé
 - **Aucun code, aucune migration, aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, PR #4 intouchée.**
 - **A-33 et A-35** : correctif vérifié deux fois indépendamment, revues 08/09 rendues sans P1/P2 ; statut inchangé **« traitées, en revue, non fusionnées »** jusqu'à décision humaine.
 - **A-36** (5 policies hors agence) et **A-31** (horodatages futurs) restent ouvertes.
+
+
+### 25. Cycle 00-79 — vérification du push `b0b840d` (docs, cycle 00-77) : CI verte hors B-003, une inexactitude de CI corrigée
+
+Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**, tête de la PR #86 brouillon), `eb94480` → **`b0b840d`**, `forced: false`, auteur `openhands`, `2026-12-24T02:41:51Z`, **2 fichiers documentaires +47/−4** (`STATUS.md` +3/−1, `WORK_LOG.md` +44/−3), **aucun code, aucune migration**.
+
+#### 1. CI du push `b0b840d` (8 check-runs lus par API)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (02:45:36Z) | job `159135696958` : **`Ran 556 tests in 152.315s`**, `OK (skipped=11)` + `Ran 4 tests in 1.745s` |
+| `Frontend Next.js Typecheck & Build` | **success** (02:43:06Z) | job `159135697447` |
+| `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` | **success** | jobs `159135697379`, `159135697386`, `159135721123` |
+| `Supabase Preview` | `skipped` | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` (`159135697416`), `Emulator install, launch, auth & backend calls` (`159135697777`) | **failure** | log lu : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `exit code 4` à « Inject google-services.json from secret » = **B-003**, hors périmètre |
+
+**Aucun échec lié au push.** Le compte **556** sur la branche documentaire (contre 583 sur la branche de la PR #128) est normal : les 27 tests de `0c77f89` n'y sont pas.
+
+#### 2. Affirmations du cycle 00-77 recoupées (API GitHub + logs de jobs)
+
+| Affirmation | Vérification | Verdict |
+|---|---|---|
+| `eb94480` : 2 fichiers +71/−1, `02:36:32Z`, parent `1de1542` | API `/commits/eb94480` | exact |
+| CI `eb94480` : 8 check-runs ; backend job `159133090090`, `Ran 556 tests in 110.252s` + `Ran 4 tests in 1.400s` | check-runs + log du job | exact |
+| CI `eb94480` : « Frontend ×2 » | check-runs : **un seul** job frontend (`Frontend Next.js Typecheck & Build`, `159133090520`) | **inexact — corrigé** |
+| `0c77f89` : 4 fichiers +611/−3, `02:20:47Z`, parent `83aa18d` | API `/commits/0c77f89` | exact |
+| `0c77f89` : 14 check-runs ; job `159125172162` (`Ran 583 tests in 183.226s`, `OK (skipped=11)`, + `Ran 4 tests in 1.809s`) et job `159125145989` (`Ran 583 tests in 214.866s`) | check-runs + logs des deux jobs | exact |
+| Playwright ×2 `success` : `02:28:27Z` et run `51490595168` `success` à `02:35:31Z` | check-runs `159127629116` (`02:28:27Z`) et `159131199057` (job `02:35:30Z`), run `51490595168` `updated_at` `02:35:31Z` | exact |
+| PR #128 brouillon, base `main` `03c5933`, tête `0c77f89`, `mergeable` | API `/pulls/128` : `draft=true`, `mergeable=true`, `mergeable_state=unstable` | exact |
+| 65 PR / 63 brouillons / 399 branches / 24 issues ; `main` `03c5933` | API, pagination complète | exact |
+| SQL `0041` : 19 portes `monty_current_role() = ANY` sur 18 `CREATE POLICY` | `grep` sur le SQL de `0c77f89` : 18 `CREATE POLICY`, 19 `monty_current_role() = ANY`, 20 `monty_persisted_role() = ANY` | exact |
+| Revue 08 `6489969925` à `02:32:37Z`, ACCEPTABLE 0 P1/0 P2/4 P3, commit `0c77f89` | API `/pulls/128/reviews` | exact |
+
+Aucun horodatage futur au cycle 00-77 (`STATUS` daté `02:41Z` pour un commit à `02:41:51Z`) : A-31 ne récidive pas sur ce commit.
+
+#### 3. Inexactitude corrigée
+
+**« Frontend ×2 » sur la CI de `eb94480`** (bloc 00-77 du `STATUS` et §23 ci-dessus) : la branche documentaire n'exécute **qu'un** job frontend (`Frontend Next.js Typecheck & Build`) ; `Frontend lint, typecheck and production build` ne tourne que sur la branche de la PR #128. La mention portait la ligne énumérée à **9** jobs pour un total annoncé de **8** check-runs. Corrigé à **1** job dans les deux fichiers, avec le total vérifié à **8**.
+
+**Second écart, corrigé avant ce cycle** : l'état de revue du bloc 00-77 (« revue 09 toujours attendue ») était devenu faux — la revue 09 (`6490045815`) a été rendue à **`02:42:24Z`**, verdict **FAVORABLE 0 P1 / 0 P2 / 5 P3**. Une **session parallèle** l'a corrigé dans `716cfca` (cycle 00-78, §24) **avant** ce cycle ; vérifié ici par API et **non dupliqué**.
+
+#### 4. Gouvernance — deux sessions parallèles sur la même branche (B-007)
+
+- Le push `716cfca` (cycle 00-78, session parallèle, `02:43:35Z`) a été reçu pendant ce cycle : mon premier `git push` a été rejeté (non `--force`) et la branche a été **réalignée** sur `origin` avant réécriture de ce §25. Aucun force-push, aucune perte : le contenu du cycle 00-78 est conservé tel quel, la numérotation de ce cycle passe à **00-79**.
+- Conséquence de registre : deux cycles distincts portent sur deux pushes distincts (`1de1542` au 00-78, `b0b840d` ici). Le déclencheur `mon-agent-push` reste sans filtre de branche ni de contenu (B-007) : chaque commit documentaire relance une session, et deux sessions peuvent traiter le même dépôt simultanément.
+- **Aucune fusion** : PR #128 **brouillon**, `reviewDecision` vide, **aucun `APPROVED`**, `mergeable_state=unstable` (B-003), protections de `main` **non vérifiables** (B-002 : `GET /branches/main/protection` → HTTP 403, `GET /rulesets` → `[]`), une fusion vers `main` déclenche les déploiements de production (D-2026-12-12-02). Décision de fusion **humaine**, malgré deux revues indépendantes favorables sur la tête exacte `0c77f89`.
+- **A-33 et A-35** : traitées, revues par 08 et 09, **non fusionnées, non déployées**. Observation QA non instruite : P3-3 de la revue 09 (**13 policies agence sans porte de rôle** à `0041`), à arbitrer comme défense en profondeur (A-28/A-29) si le propriétaire le souhaite.
+
+#### 5. Décisions du cycle
+
+- **Aucune correction de code** : aucun échec CI lié au push (les deux rouges sont B-003).
+- **Un seul commit documentaire** pour corriger le compte de jobs frontend et consigner ce cycle, sur la branche de la PR #86 (D-2026-12-17-02), **sans nouvelle PR** ; pas de duplication (D-2026-12-14-05).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret ; PR #4 intouchée** (`open`, `draft`, tête `aed6a5501b`, `updated_at` `2026-11-29T09:39:31Z`).
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
