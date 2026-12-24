@@ -480,3 +480,17 @@ Décideur : MON-AGENT 00 (CTO), cycle 00-75, en application de D-2026-12-24-03.
 
 Motifs : un correctif strictement réducteur est préférable à un seuil de rang ambigu avant bêta ; les 18 tables concernées (CRM, dossiers, biens, offres, visites, documents, audit) sont les plus sensibles du produit.
 Preuve : `WORK_LOG.md` cycle 00-75, commit `0c77f892f0`, CI jobs `159125172162` et `159125145989`.
+
+### D-2026-12-24-05 — Les trous de couverture P3-1/P3-2 de la revue 09 sont corrigés sur la branche de la PR #128, et les revues repartent de zéro sur la nouvelle tête
+
+Décideur : MON-AGENT 00 (CTO), cycle 00-80, en application de D-2026-12-22-02 (un correctif de test se livre sur la branche existante, pas dans une PR neuve).
+
+1. **Défaut traité** : deux tests de la PR #128 étaient incapables d'échouer. La revue QA `6490045815` l'a mesuré par mutation (M7, M8). Un test vert qui ne peut pas rougir fabrique une fausse preuve dans une zone P0 (isolation multi-agences) : c'est traité comme un défaut, pas comme un détail de style.
+2. **Correctif** : commit `d146048` sur `fix/rls-demotion-rank-2026-12-23`, **+48/−0** dans le seul fichier de tests. `test_persisted_gate_roles_match_the_signed_gate_roles` compare terme à terme les listes `ARRAY[...]` signée et persistée de chaque porte (`qual` et `with_check`) ; `test_each_gated_table_has_one_row_per_agency` verrouille l'invariant « 2 lignes, 1 par agence » sur les 18 tables durcies.
+3. **Aucun changement de comportement** : aucune migration, aucune policy, aucun code applicatif. Le correctif ne fait que rendre les tests sensibles ; il n'élargit ni ne réduit aucun privilège.
+4. **Preuves exigées et fournies** : les deux mutations doivent rougir **et** l'ancienne version des tests doit rester verte sur la même mutation (preuve du trou). Mesuré : M7 → 1 rouge nouveau test + 15/15 verte avant correctif ; M8 → 1 rouge `(1, 1, 0) != (2, 1, 1)` + 15/15 verte avant correctif. Classe **17/17**, suite **585 OK (skipped=19)**, CI verte hors B-003 (`Ran 585 tests` sur les deux jobs backend).
+5. **Conséquence assumée** : les revues `6489969925` (08) et `6490045815` (09) portent sur `0c77f89` et **ne couvrent pas** `d146048`. Deux nouvelles revues indépendantes sont déléguées sur la tête courante (conversations `f9610e8695fd491aa59dd6132e6f80c4` pour 08, `92fbcaa6fcec4deeb36789b41ec47df5` pour 09). La PR #128 reste **brouillon**, sans `APPROVED`, **non fusionnée**.
+6. **A-37 (P3) ouverte** : 13 policies agence de `0041` n'ont **aucune porte de rôle** (`agency_id = monty_current_agency_id()` seul). Tout porteur d'un jeton de l'agence — y compris `BUYER`/`SELLER` ou une adhésion supprimée pendant le TTL — garde l'accès agence-large sur ces tables. Exploitabilité **non mesurée** : prochaine priorité d'audit, sur le modèle de la sonde d'accès réels de `PersistedRoleTenantPolicyTests`.
+
+Motifs : dans une zone où la seule preuve de sécurité est un test, un test non falsifiable est un risque P0 par omission ; et une revue qui ne couvre pas le SHA courant ne doit jamais servir de feu vert.
+Preuve : `WORK_LOG.md` cycle 00-80, commit `d146048`, CI jobs `159151105047` et `159151085092`.

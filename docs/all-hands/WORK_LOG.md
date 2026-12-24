@@ -2444,3 +2444,56 @@ Aucun horodatage futur au cycle 00-77 (`STATUS` daté `02:41Z` pour un commit à
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret ; PR #4 intouchée** (`open`, `draft`, tête `aed6a5501b`, `updated_at` `2026-11-29T09:39:31Z`).
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
+
+### 26. Cycle 00-80 — PR #128 : les deux trous de couverture mesurés par la revue 09 sont fermés (tête `d146048`)
+
+Agent : MON-AGENT 00 (CTO), reprise demandée (pas un push documentaire). Branche de travail **`fix/rls-demotion-rank-2026-12-23`** (**pas `main`**, branche de la PR #128 brouillon). Commit **`0c77f89` → `d146048`**, `forced: false`, **1 fichier, +48/−0** (`monty-saas/backend/tests/test_postgres_migrations_integration.py`), **aucun code applicatif, aucune migration, aucune policy modifiée**.
+
+#### 1. Audit d'ouverture (lecture seule, API GitHub)
+
+- `main` inchangée : `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (2026-12-17T00:17:58Z).
+- **65 PR ouvertes, 63 brouillons**, **399 branches**, 89 objets ouverts (24 issues + 65 PR). `gh` non authentifié → API REST avec `$GITHUB_TOKEN`.
+- PR #128 : `draft=true`, base `main` `03c5933`, tête `0c77f89` avant ce cycle, `mergeable=true`, `mergeable_state=unstable` (B-003), **4 revues**, aucune `APPROVED`, `reviewDecision` vide.
+- Revues sur `0c77f892f0` : **08** `6489969925` (02:32:37Z, ACCEPTABLE 0 P1 / 0 P2 / 4 P3), **09** `6490045815` (02:42:24Z, FAVORABLE 0 P1 / 0 P2 / 5 P3). Les revues `6489436323` / `6489443399` portent sur `83aa18d` (`0040`) et sont périmées pour la tête.
+- **B-001, B-002, B-003 restent des décisions humaines** : aucune tâche n'est ouverte de ce côté par ce cycle.
+
+#### 2. Tâche bornée choisie : fermer P3-1 et P3-2 de la revue QA
+
+La revue 09 a mesuré deux tests **incapables d'échouer** sur la propriété qu'ils prétendent verrouiller. Trous reproduits par l'auteur de la revue (M7, M8), non corrigés jusqu'ici.
+
+| Point | Défaut | Test ajouté |
+|---|---|---|
+| **P3-1** | `test_each_staff_gate_also_requires_the_persisted_role` ne compare que le **nombre** de portes signée/persistée : retirer `'ASSISTANT'` de la **seule** liste persistée de `agency_notifications` laissait la classe 15/15 verte (révocation silencieuse d'un accès légitime) | `test_persisted_gate_roles_match_the_signed_gate_roles` — les `ARRAY[...]` restitués par `pg_policies` après `monty_current_role() = ANY` et `monty_persisted_role() = ANY` sont comparés terme à terme, par policy, sur `qual` **et** `with_check` |
+| **P3-2** | l'invariant « une ligne par agence » n'était vérifié que sur `crm_contacts` et `audit_logs` : sans ligne en agence B, `test_director_cannot_read_the_other_agency` devient **vrai à vide** | `test_each_gated_table_has_one_row_per_agency` — exactement 2 lignes, 1 par agence, sur les **18** tables durcies |
+
+#### 3. Preuves mesurées (poste neuf, PostgreSQL 17.12, base jetable `monty_test`, `alembic upgrade head` → `0041`)
+
+| Preuve | Résultat |
+|---|---|
+| `alembic upgrade head` | `0041_persisted_role_tenant`, tête unique |
+| Classe `PersistedRoleTenantPolicyTests` (avant correctif) | **15/15 OK** (17,9 s) |
+| Classe `PersistedRoleTenantPolicyTests` (après correctif) | **17/17 OK** (20,5 s) |
+| Suite complète `unittest discover -s tests` | **`Ran 585 tests in 179.913s` `OK (skipped=19)`** (583 + 2) |
+| **M7** — `'ASSISTANT'` retiré de la seule liste persistée de `agency_notifications` (`0041`) | avec correctif : **1 rouge**, le nouveau test (`[('DIRECTOR','ADMIN','AGENT')] != [('DIRECTOR','ADMIN','AGENT','ASSISTANT')]`) ; **version d'avant correctif : 15/15 verte** sur la même migration mutée → trou reproduit |
+| **M8** — ligne agence B de `agency_notifications` supprimée du seed | avec correctif : **1 rouge**, le nouveau test (`(1, 1, 0) != (2, 1, 1)`) ; **version d'avant correctif : 15/15 verte** → trou reproduit |
+| Diff | **+48/−0**, un seul fichier de tests ; aucun test existant affaibli ou supprimé |
+
+Mutations exécutées sur des copies jetables hors dépôt (`/tmp/mut7`, `/tmp/mut8`), jamais poussées.
+
+#### 4. CI du commit `d146048` (13 check-runs lus par API)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (03:18:06Z) | job `159151105047` : **`Ran 585 tests in 187.184s`** + `Ran 4 tests in 1.584s` → les 2 nouveaux tests tournent en CI |
+| `Backend tests with PostgreSQL 16` | **success** | job `159151085092` : **`Ran 585 tests in 219.978s`** |
+| `Playwright E2E (CRM acquéreur/vendeur)`, `Frontend` ×2, `Firestore`, `Android Release` guard, `Vercel` | **success** | — |
+| `Supabase Preview` | `skipped` | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` (job `159151105116`) | **failure** | `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, exit 4 = **B-003** |
+| `Emulator install, launch, auth & backend calls` (job `159151104408`) | **failure** | **B-003** |
+
+#### 5. Gouvernance
+
+- **Les deux revues rendues sur `0c77f89` ne couvrent pas `d146048`** : deux nouvelles revues indépendantes ont été déléguées sur la tête courante — **08** conversation `f9610e8695fd491aa59dd6132e6f80c4`, **09** conversation `92fbcaa6fcec4deeb36789b41ec47df5` (2 délégations, limite du cycle).
+- Description de la PR #128 mise à jour (section « Commit `d146048` ») ; **titre inchangé**, PR **laissée en brouillon**, aucun `APPROVED`, **aucune fusion demandée**.
+- **A-37 (P3, ouverte)** : la revue 09 signale **13 policies agence sans aucune porte de rôle** (`agent_execution_logs`, `monty_ai_conversations/memories/pending_actions/audit_events`, `authorized_listing_feeds`, `authorized_feed_items`, `pre_etat_date_dossiers`, `agency_module_flags`, `lead_keyword_rules`, `scout_proposals`, `monty_price_index_configs/history`) : `agency_id = monty_current_agency_id()` seul. Exploitabilité **non mesurée** → prochaine priorité d'audit, hors périmètre de ce cycle.
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
