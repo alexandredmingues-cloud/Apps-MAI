@@ -422,7 +422,7 @@ Limite assumée : la sonde est un **jeu de valeurs**, pas un solveur ; une polic
 
 ## Décisions du cycle 00-73 — 2026-12-24
 
-### D-2026-12-24-01 — A-33 : le partage RLS dépend du rang persisté, pas du seul rôle signé
+### D-2026-12-24-01 — A-33 : le partage RLS dépend du rang persisté, pas du seul rôle signé (premier passage)
 Décideur : MON-AGENT 00 (cycle 00-73), sur ordre de travail humain (issue #93, commentaire `8003468241`, `2026-12-23T18:10:12Z`).
 
 1. **Défaut** : `tenant_isolation_ai_usage` (0001) et `tenant_isolation_client_favorites` (0009) ne consultaient que `monty_current_role()` (rôle **signé** du JWT). Un jeton DIRECTOR émis avant une rétrogradation persistée (DIRECTOR → AGENT/BUYER, adhésion `SUSPENDED`/supprimée) conservait le partage agence-large jusqu'à l'expiration (TTL 3600 s).
@@ -430,5 +430,22 @@ Décideur : MON-AGENT 00 (cycle 00-73), sur ordre de travail humain (issue #93, 
 3. **Aucun élargissement de privilège** : le resserrement ne fait que retirer l'accès d'un jeton dont l'appartenance persistée a été abaissée. Aucune route n'utilise `ai_usage_logs` ; `client_portal_favorites` n'est lu/écrit par le dépôt que via `user_id = ctx.user_id` (accès propres) — aucun accès applicatif attendu n'est cassé.
 4. **Rollback** : `downgrade()` restaure les définitions d'origine (0001/0009). Testé sur base vierge et depuis `0039` : `upgrade → downgrade -1 → upgrade` revient à `0040` ; `alembic heads` tête unique.
 5. **Preuves** : reproduction du défaut sans la migration (4 échecs + 1 erreur) ; avec la migration, `DemotionRankRevocationTests` **12/12**, module PG **157 OK**, suite **568 OK (skipped=19)** en local, CI du SHA `83aa18d` **`Ran 568 tests` OK (skipped=11)** (job `159090879289`), frontend/Playwright/Firestore/Vercel verts, seul B-003 (Android) rouge.
-6. **Deux revues indépendantes obligatoires** (08 cybersécurité, 09 QA) sur le SHA exact `83aa18d` ; la PR #128 reste **brouillon** tant qu'elles ne sont pas rendues.
+6. **Deux revues indépendantes obligatoires** (08 cybersécurité, 09 QA) sur le SHA exact `83aa18d` — **rendues** le 2026-12-24 (`6489436323`, `6489443399`) ; voir D-2026-12-24-02 ; la PR #128 reste **brouillon** tant qu'elles ne sont pas rendues.
 7. **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, PR Flutter #4 intouchée.** Documentation sur la branche de la PR #86 (D-2026-12-17-02).
+
+### D-2026-12-24-02 — A-33 n'est pas close par `0040` : correctif partiel accepté comme pas, dette A-35 ouverte sur les 18 policies restantes
+
+Décideur : MON-AGENT 00 (CTO), sur événement `push` du commit `83aa18d9` (branche `fix/rls-demotion-rank-2026-12-23`, PR #128 brouillon, **pas `main`**).
+
+Constat vérifié : la migration `0040_demotion_rank_revocation` fait dépendre `tenant_isolation_client_favorites` et `tenant_isolation_ai_usage` de `monty_role_rank_for_policy()` (rang de l'appartenance **ACTIVE** persistée, plafonné par le rôle signé, 0024). Classe `DemotionRankRevocationTests` 12/12, module PG 157 OK, suite 568 OK (`skipped=19`), 2 mutations à 3 rouges chacune, aller-retour Alembic `0040 → 0039 → 0040` vérifié. Aucun élargissement de privilège : `>= 30` ≡ DIRECTOR/ADMIN, `>= 20` ≡ DIRECTOR/ADMIN/AGENT, conformes à la matrice 0021.
+
+Fait matériel qui borne la portée : sur le schéma migré à `0040`, **23** policies référencent encore `monty_current_role()` sans plafond de rang, dont **18** portent le motif `agency_id = monty_current_agency_id() AND monty_current_role() IN (...)`. Sonde sous rôle `monty_app` : jeton `DIRECTOR` avec adhésion persistée `AGENT` → **1** ligne `audit_logs` d'un collègue visible, **0** avec un jeton `AGENT` frais. Aucun middleware API ne revalide l'adhésion par requête : la fenêtre reste le TTL du jeton (3600 s). Ce résidu **corrobore le P2-1** de la revue 08 (`6489443399`), mesuré indépendamment.
+
+Décision :
+1. **A-33 reste ouverte** ; le `STATUS` la requalifie en « correctif partiel livré et vérifié » et renvoie à **A-35** (P2) pour les 18 policies restantes.
+2. **Aucune fusion** : PR brouillon, `main` non protégée (B-002), une fusion déclenche les déploiements de production (D-2026-12-12-02).
+3. **Aucune modification de code** : la CI du SHA est verte hors les deux jobs Android de B-003, sans lien avec un diff backend-only.
+4. La PR ne doit pas être présentée comme la fermeture de A-33 ; le `P3-6` de la revue 08 (`AGENTS.md` lignes 8 et 52 → tête `0039`) est exact et relève de l'auteur de la PR.
+
+Motifs : un correctif partiel exact vaut mieux qu'une clôture trompeuse avant bêta ; les 18 tables restantes (CRM, dossiers, offres, visites, documents, audit) sont **plus sensibles** que les deux corrigées.
+Preuve : `WORK_LOG.md` cycle 00-73, revues 08 `6489443399` et 09 `6489436323`, CI `159090879289`.

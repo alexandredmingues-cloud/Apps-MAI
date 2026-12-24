@@ -2030,3 +2030,71 @@ Conséquence : un jeton **DIRECTOR émis avant une rétrogradation persistée** 
 **État** : `main` **`03c5933`** inchangé ; **65 PR / 63 brouillons**, **399 branches**, **24 issues**. **Revues indépendantes 08 (`c64ba0b62a47404f94d5fd5b7a55aa8f`) et 09 (`c5ea98db161340c88f7825dbea6d32e8`) déléguées sur `83aa18d`** ; en attente au moment de la rédaction → **PR maintenue en brouillon**, non fusionnée.
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR Flutter #4 intouchée.** Documentation poussée sur la branche de la PR #86 (D-2026-12-17-02), sans nouvelle PR documentaire.
+
+### 19. Cycle 00-73 (second passage) — vérification indépendante du push `83aa18d` et résidu mesuré (A-35)
+
+Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `fix/rls-demotion-rank-2026-12-23`, **pas `main`**, `forced: false`, auteur `openhands`, `2026-12-24T01:12:40Z`. Commit **`83aa18d9fb1b9db44a3d58aba0c331a6f7c434c9`**, 3 fichiers (+277/−1) : `alembic/versions/0040_demotion_rank_revocation.{py,sql}` et la classe `DemotionRankRevocationTests` dans `tests/test_postgres_migrations_integration.py`. PR **#128** ouverte dans la minute (brouillon, base `main` `03c5933`, 1 commit). Aucune écriture sur la branche, la PR, `main`, ni sur une base distante.
+
+#### 1. CI du SHA `83aa18d` (lue par API, 14 check-runs sur deux workflows)
+
+| Check | Résultat | Job |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** — `Ran 568 tests in 167.383s`, `OK (skipped=11)` + `Ran 4 tests in 1.520s` | `159090879289` |
+| `Backend tests with PostgreSQL 16` | **success** | `159094374845` (workflow `MON-AGENT Web CRM Validation`) |
+| `Frontend Next.js Typecheck & Build` / `Frontend lint, typecheck and production build` | **success** | `159090879174` / `159094374118` |
+| `Firestore Security Rules` | **success** | `159090879188` |
+| `Android Release — Firebase stub & signing guard` | **success** | `159090878827` |
+| `Playwright E2E (CRM acquéreur/vendeur)` | **success** | `159096391687` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **failure** — étape « Inject real google-services.json when available » | `159090879146` |
+| `Emulator install, launch, auth & backend calls` | **failure** — étape « Inject google-services.json from secret (never committed) » | `159090879239` |
+| `Supabase Preview` | `skipped` | — |
+
+Les deux échecs sont **B-003** (secret `GOOGLE_SERVICES_JSON` absent du dépôt), **préexistants sur toutes les branches**, sur un diff backend-only : **aucun échec lié au push → aucune correction de code, aucun correctif poussé.**
+
+#### 2. Reproduction indépendante (poste neuf)
+
+PostgreSQL **17.12** installé pour ce cycle (rôle `monty`, base `monty_test`), venv Python 3.13, `pip install -r requirements.txt`, schéma remis à zéro puis `alembic upgrade head` → **`0040_demotion_rank_revocation`** (chaîne 0039 → 0040 sans tête multiple).
+
+| Commande | Résultat |
+|---|---|
+| `python -m unittest tests.test_postgres_migrations_integration.DemotionRankRevocationTests -v` | **Ran 12 tests in 10.819s — OK** |
+| `python -m unittest tests.test_postgres_migrations_integration` | **Ran 157 tests in 142.830s — OK** |
+| `python -m unittest discover -s tests` | **Ran 568 tests in 156.866s — OK (skipped=19)** |
+
+Les trois chiffres du message de commit (**12/12**, **157**, **568 `skipped=19`**) sont **exacts**. La CI affiche `skipped=11` au lieu de 19 : les deux mesures sont vraies, le jeu de tests ignorés diffère selon la présence de PostgreSQL et des variables `TEST_DATABASE_URL` — écart de forme, pas de fond.
+
+#### 3. Mutations (preuve que la classe discrimine le défaut)
+
+Mutation appliquée au SQL de `0040` dans une copie de travail (`/tmp/wt-83aa18d`, restaurée par `git checkout`, `git status` propre) :
+
+| Mutation | Rouges mesurés |
+|---|---|
+| (M1) `tenant_isolation_client_favorites` → `monty_current_role() IN ('DIRECTOR','ADMIN')` | **3** : `test_policies_depend_on_effective_rank_not_signed_role_only`, `test_demoted_director_token_sees_only_own_favorite` (`3 != 1`), `test_demoted_director_token_cannot_delete_a_colleagues_favorite` |
+| (M2) `tenant_isolation_ai_usage` → `monty_current_role() IN ('DIRECTOR','ADMIN','AGENT')` | **3** : `test_policies_depend_on_effective_rank_not_signed_role_only`, `test_demoted_director_token_loses_ai_usage_below_agent`, `test_deactivated_membership_revokes_ai_usage` |
+
+Cohérent avec la revue QA 09 qui, en supprimant la migration entière, mesure **5** rouges (le verrou de schéma + 2 favorites + 2 ai_usage).
+
+#### 4. Aller-retour Alembic et idempotence
+
+`alembic downgrade -1` : les deux policies reviennent au texte de `0001`/`0009` (`qual LIKE '%role_rank%'` = **f** pour les deux) — la fuite réapparaît volontairement. `alembic upgrade head` : **t** pour les deux. Aucune table, colonne ni donnée touchée ; `DROP POLICY IF EXISTS` + `CREATE POLICY` rejouables.
+
+#### 5. Ce que le correctif ferme — et ce qu'il ne ferme pas (fait matériel)
+
+Fermé, prouvé par sonde sous rôle `monty_app` avec jeton signé : jeton **`DIRECTOR`** porté par une adhésion persistée **`AGENT`** → `client_portal_favorites` = **1** (son seul favori, contre 3 avant `0040`) ; `ai_usage_logs` = **0** quand l'adhésion persistée est `BUYER` ou `SUSPENDED`. Aucun élargissement : `monty_current_role_rank()` = `LEAST(appartenance ACTIVE, rôle signé)` (0024), donc `>= 30` ≡ DIRECTOR/ADMIN et `>= 20` ≡ DIRECTOR/ADMIN/AGENT, identiques à la matrice `0021`.
+
+**Résidu mesuré — nouvelle dette A-35 (P2)** : sur le schéma migré à `0040`, **23** policies référencent encore `monty_current_role()` sans plafond de rang, dont **18** portent le motif vulnérable `agency_id = monty_current_agency_id() AND monty_current_role() IN (...)`. Sonde indépendante (même méthode que la classe) : un jeton `DIRECTOR` avec adhésion persistée `AGENT` voit **1** ligne `audit_logs` d'un collègue, alors qu'un jeton `AGENT` frais en voit **0**. Aucun middleware API ne revalide l'adhésion à chaque requête (seul le chemin RNIC le fait) : la fenêtre reste le TTL du jeton (3600 s). **A-33 ne doit donc pas être clôturée** : `0040` est un pas partiel exact.
+
+#### 6. Revues indépendantes déjà rendues sur ce SHA
+
+- **09 (QA)** `6489436323`, 2026-12-24T01:24:26Z — **FAVORABLE, 0 P1 / 0 P2 / 6 P3** ; défaut reproduit sans la migration (**5** rouges).
+- **08 (cybersécurité)** `6489443399`, 2026-12-24T01:25:22Z — **ACCEPTABLE AVEC RÉSERVES, 0 P1 / 1 P2 / 6 P3**. Le **P2-1** est le résidu de périmètre ; je le **corrobore indépendamment** (§5) : la PR ne doit pas être présentée comme la fermeture de A-33.
+- **P3-6 de la revue 08 vérifié exact** : `AGENTS.md` (racine) lignes 8 et 52 annoncent encore `0039_neutral_lead_assign` comme tête des migrations alors que la PR ajoute `0040` — à corriger par l'auteur de la PR.
+
+#### 7. Décisions du cycle
+
+- **Aucune modification de code** : rien à corriger, aucun échec CI lié au push.
+- **Aucune fusion** : PR brouillon, `main` protégée non vérifiable (B-002), et une fusion déclenche les déploiements de production (D-2026-12-12-02). `mergeable` non renseigné par l'API au moment du contrôle.
+- **A-33 reste ouverte** (D-2026-12-24-02) ; **A-35** créée (18 policies, migration `0041` à prévoir, un test par table).
+- Exception assumée à D-2026-12-14-05 : le push n'est pas documentaire (migration + tests) et le cycle produit un fait matériel (résidu de 18 policies prouvé par sonde) — un seul commit documentaire, sur la branche de la PR #86.
+
+**Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
