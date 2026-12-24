@@ -1,6 +1,6 @@
 # MON-AGENT — Registre de Pilotage Central
 
-**Date du cycle :** 2026-12-24 11:05 CET  
+**Date du cycle :** 2026-12-24 18:07 CET  
 **SHA main de référence :** `03c59332228ea8acb2fbb745ef033c55f2dc95ad`  
 **Agent :** Grok 4.7 (cycle autonome continu)  
 **Règles respectées :** Aucune fusion, aucun déploiement production, PR #4 Flutter ouverte/draft/non fusionnée, aucune suppression de fonctionnalité existante, aucun secret exposé, aucune modification de données réelles.
@@ -10,13 +10,13 @@
 Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) tri-plateforme :
 
 - **Android** : Kotlin / Jetpack Compose + Room hors-ligne + Firebase (Firestore + Auth + App Check + AI Logic) + convergence SaaS via MontySaasApiClient.
-- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0039 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet. Fix Sentry récent (B-008) pour ne pas bloquer le démarrage.
+- **Backend SaaS** : FastAPI + PostgreSQL 16 + RLS (migrations 0001 à 0039 sur main) + Redis (SlidingWindowRateLimiter + ARQ) + Stripe Checkout & Webhooks + Monty AI Core multi-moteurs + DPE ADEME + DVF + stockage objet.
 - **Frontend Web** : Next.js 15.5+ / React 19 + i18n (fr-FR, pt-PT, en-GB) + espace pro + portail public + téléchargement APK.
-- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés. Statut mergeable: CONFLICTING. PR #27 empilée dessus.
+- **Flutter** : Migration préparée sur PR #4 (ouverte, draft, non fusionnée — contrainte absolue respectée). Squelette + CI partielle. Kotlin/Firebase/Room conservés.
 
-**Évolution depuis audit précédent (2026-12-11) :** Main avancé à SHA `03c5933` (fix Sentry). Migrations main jusqu'à 0039 (neutral public lead). Nombreuses PRs sécurité RLS ouvertes (ex. #128 révocation partage après rétrogradation, #127 sonde agency-user scope). CI Monty CI a des échecs récents sur certaines PRs. ~65+ PRs ouvertes majoritairement draft. PR #4 Flutter intacte.
+**Évolution depuis audit précédent (matin du 2026-12-24 et cycle 2026-12-11) :** Main stable à `03c5933`. Activité forte sur branches de sécurité RLS (PR #128 révocation effective après rétrogradation sur 20 policies, PR #127 sonde agency+user scope, PR #126 user_id scope, etc.). ~60+ PRs ouvertes, majoritairement draft. PR #4 Flutter intacte.
 
-**Statuts globaux :** La plupart des fonctionnalités sont « partiellement fonctionnelles » ou « non vérifiées ». Preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés manquantes. Aucune déclaration de 100 %.
+**Statuts globaux :** La plupart des fonctionnalités restent « partiellement fonctionnelles » ou « non vérifiées ». Preuves E2E multi-agences complètes, tests de charge, restauration de sauvegardes et Android Release signés manquantes. Aucune déclaration de 100 %.
 
 ## 2. Inventaire des fonctionnalités (statut vérifié par code + tests connus)
 
@@ -33,9 +33,9 @@ Plateforme immobilière multi-pays (France active • Portugal isolé & prêt) t
 | Cadastre / Urbanisme | Partiellement fonctionnel | Services présents. |
 | Notaires / RNIC / Interconnexions | Partiellement fonctionnel | Routers présents. Isolation en cours. |
 | Documents / Copropriété / Espace vendeur-acquéreur | Partiellement fonctionnel | Code Android + backend. Non vérifié bout-en-bout. |
-| Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Règles Firestore détaillées. Migrations RLS jusqu'à 0039. PRs #128, #127 etc. pour durcissement révocation et scopes. |
-| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft (conflits). Parité métier non démontrée. |
-| Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser. |
+| Multi-agences isolation (RLS + Firebase rules) | Partiellement fonctionnel / En renforcement | Migrations RLS jusqu'à 0039. PRs #128 (révocation 20 policies), #127 (agency-user), #126 (user_id) pour durcissement. |
+| Flutter Android/iOS/Web | Absente / En préparation | PR #4 draft. Parité métier non démontrée. |
+| Tests Android Release / Instrumented | Partiellement fonctionnel / Défectueux récurrents | Unit tests verts. Instrumented à finaliser (secrets Firebase). |
 | Persistance CRM PostgreSQL | Partiellement fonctionnel | Démontrée. |
 | Public leads / Neutral queue | Partiellement fonctionnel | Durci (opt-in, file neutre, rate limit). |
 
@@ -58,35 +58,35 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 4. Modèles de données & Migrations
 
-- PostgreSQL : migrations jusqu'à 0039 sur main (0001 initial multi-tenant RLS → 0039 neutral public lead, signed context, role hardening, public client tenant, etc.).
+- PostgreSQL : migrations jusqu'à 0039 sur main (0001 initial multi-tenant RLS → 0039 neutral public lead, signed context, role hardening, etc.). Branches avec 0040/0041.
 - Firestore : règles complexes + tests (firestore.test.js).
 - Room Android : entities locales.
-- Statut : migrations présentes. Certification (issue #74) en cours. Non toutes validées production-like.
+- Statut : migrations présentes. Certification (issue #74) en cours.
 
 ## 5. Interfaces & Workflows
 
 - Android Compose UI.
 - Next.js frontend (pro + public).
 - Workflows GitHub : `monty-ci.yml`, `android-instrumented.yml`, `web-crm-validation.yml`.
-- Statut CI main : recent fix Sentry. Échecs sur certaines PRs. Android instrumented souvent rouge.
+- Statut CI main : stable. Échecs sur certaines PRs. Android instrumented souvent rouge (config Firebase).
 
 ## 6. Dépendances
 
-- Backend : FastAPI 0.168.0, SQLAlchemy 2.0.36, Alembic 1.14.0, Redis 5.2.1, Stripe 11.4.1, OpenAI 1.59.6, Sentry-sdk 2.78.0, etc.
+- Backend : FastAPI, SQLAlchemy, Alembic, Redis, Stripe, OpenAI, Sentry-sdk, etc.
 - Frontend : Next 15.5+, React 19, Tailwind, ESLint.
 - Android : Compose, Room, Firebase.
-- À auditer : vulnérabilités (pip-audit, npm audit). 
+- À auditer : vulnérabilités (pip-audit, npm audit).
 
 ## 7. Branches et PRs
 
-- Nombreuses PRs ouvertes (65+), majoritairement draft.
-- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**. Conflits avec main.
-- Actives notables : #128 (RLS demotion revocation), #127 (agency-user scope probe), #82/#81 leads et bêta, etc.
+- ~60+ PRs ouvertes, majoritairement draft.
+- **PR #4 Flutter** : ouverte, draft, non fusionnée — **INTACTE**.
+- Actives notables : #128 (RLS demotion revocation A-33/A-35), #127 (agency-user scope A-26), #126 (user_id A-15), #98 (diagnostic CI Firebase), etc.
 - Aucune fusion ni suppression effectuée.
 
 ## 8. Tests et résultats
 
-- Backend : unittest + pytest (élevés sur branches récentes, ex. 500+).
+- Backend : unittest + pytest (élevés sur branches récentes, 500+).
 - Frontend : typecheck + lint + build.
 - Firestore rules : tests emulator.
 - Android unit : verts. Instrumented : à surveiller.
@@ -95,7 +95,7 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 9. Risques de sécurité prioritaires
 
-1. Isolation multi-agences (RLS PostgreSQL + Firebase rules + tenant context) — renforcement en cours (PRs #128, #127).
+1. Isolation multi-agences (RLS PostgreSQL + Firebase rules + tenant context) — renforcement en cours (PRs #128, #127, #126).
 2. Stripe webhooks (signature, idempotence, isolation).
 3. Secrets / configuration production.
 4. Échecs CI Android instrumented récurrents.
@@ -119,7 +119,8 @@ Statut : code présent, tests unitaires/API partiels, isolation multi-agences à
 
 ## 11. Historique des notes
 
-- **2026-12-24 11:05 (ce cycle)** : Audit actualisé. SHA main `03c5933` (fix Sentry B-008). Migrations main à 0039. PRs sécurité RLS actives (#128 révocation après rétrogradation, #127 sonde scopes). CI avec échecs sur PRs. PR #4 intacte. Comparaison à 2026-12-11 : progression main + sécurité. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-24 18:07 (ce cycle)** : Audit actualisé. SHA main `03c5933`. PRs sécurité RLS très actives (#128 révocation 20 policies, #127/#126 sondes scopes). ~60+ PRs open draft. PR #4 intacte. Comparaison à cycle matin et 2026-12-11 : progression sécurité continue sur branches. Document mis à jour. Aucune modification métier destructive.
+- **2026-12-24 11:05** : Cycle précédent du jour.
 - **2026-12-11 14:15** : Audit. SHA `44a1286`. Migrations à 0029. 42 PRs.
 - Cycles précédents : progression continue sur branches, main stable. Flutter #4 préservée. Aucun progrès « 100 % ».
 
