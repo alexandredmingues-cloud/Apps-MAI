@@ -2340,3 +2340,52 @@ Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `docs/a
 - **A-31 (horodatages futurs) reste ouvert** : troisième occurrence depuis le cycle 00-73 ; la cause est la rédaction de l'horodatage avant la fin du cycle. Contrôle proposé : vérifier `date -u` avant commit et refuser tout horodatage postérieur à l'heure de commit.
 
 **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée utilisateur, aucun secret, PR #4 intouchée.**
+
+### 24. Cycle 00-78 — vérification du push documentaire `1de1542` (cycle 00-75) : affirmations exactes, deux corrections documentaires appliquées
+
+Agent : MON-AGENT 00 (CTO). Événement `push` `mon-agent-push`, branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**, tête de la PR #86 brouillon), `before` **`47c9d1f`** → `after` **`1de15423c91e819ac745494287a0f4855daf378d`**, `forced: false`, auteur `openhands`, `2026-12-24T02:29:34Z`, **4 fichiers documentaires +102/−2** (`BLOCKERS.md` +3, `DECISIONS.md` +16, `STATUS.md` +5/−2, `WORK_LOG.md` +78), **aucun code, aucune migration**.
+
+#### 1. CI du SHA `1de1542` (8 check-runs lus par API)
+
+| Check | Résultat | Détail |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **success** (02:32:20Z) | job `159129558856` : **`Ran 556 tests in 105.786s`**, `OK (skipped=11)` + `Ran 4 tests in 1.122s` |
+| `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release` guard, `Vercel Preview Comments` | **success** | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` (job `159129558377`) | **failure** | étape « Inject real google-services.json when available » = **B-003** |
+| `Emulator install, launch, auth & backend calls` (job `159129558326`) | **failure** | étape « Inject google-services.json from secret » = **B-003** |
+| `Supabase Preview` | `skipped` | — |
+
+**Aucun échec lié au push** : les deux rouges sont ceux de B-003, présents sur toutes les branches. Le compte **556** (et non 583) est normal sur la branche documentaire : les 27 tests ajoutés par `0c77f89` vivent sur la branche de la PR #128.
+
+#### 2. Reproduction indépendante des preuves annoncées par le cycle 00-75 (poste neuf, PostgreSQL 17.12, base vierge)
+
+| Preuve | Annoncé (00-75) | Mesuré ici |
+|---|---|---|
+| `alembic upgrade head` | `0041`, tête unique | `0041_persisted_role_tenant`, `alembic heads` = 1 |
+| Classe `PersistedRoleTenantPolicyTests` | 15/15 (20,3 s) | **15/15 OK** (19,0 s) |
+| Module `test_postgres_migrations_integration` | 172 OK (173,5 s) | **172 OK** (175,8 s) |
+| Suite `unittest discover -s tests` | 583 OK (`skipped=19`) | **`Ran 583 tests in 201.224s` `OK (skipped=19)`** |
+| M1 — `crm_contacts` remis au rôle signé | 7 rouges | **7 rouges**, noms conformes |
+| M2 — `monty_persisted_role()` → `'DIRECTOR'` | 6 rouges | **6 rouges**, noms conformes |
+| M3 — `audit_logs` remis au rôle signé | 5 rouges + 1 erreur | **5 FAIL + 1 ERROR** (`test_demoted_director_token_cannot_write_through_the_policy`), noms conformes |
+| SQL `0041` | 19 portes / 18 policies | **19** `monty_persisted_role() = ANY`, **18** `CREATE POLICY`, **18** `DROP POLICY` |
+| Fonction | `SECURITY DEFINER`, `monty_auth`, `EXECUTE` révoqué à `PUBLIC` | conforme ; `GRANT EXECUTE` à `monty_app`, `monty_service` |
+| `AGENTS.md` | `0039` → `0041` | +2/−2, lignes 8 et 52 à `0041_persisted_role_tenant` |
+
+Note de méthode : sous `pytest`, la mutation M3 apparaît comme **6 échecs** ; sous `unittest` (le runner canonique du dépôt, `python -m unittest discover -s tests`), c'est bien **5 échecs + 1 erreur**, exactement le chiffre annoncé. Aucune inexactitude.
+
+#### 3. Deux corrections appliquées
+
+1. **A-31, 4e récidive — horodatage futur** : `STATUS.md` et `BLOCKERS.md` dataient le cycle 00-75 à `2026-12-24T02:35Z` alors que son commit est de `02:29:34Z`. Remplacé par l'heure réelle (`02:29Z`). Rappel : le cycle 00-76 portait `02:52Z` pour un commit de `02:36:32Z`, corrigé au cycle 00-77.
+2. **État de revue devenu faux** : les blocs 00-76/00-77 annonçaient « revue 09 (QA) attendue ». La **revue 09** a été rendue sur `0c77f89` à **02:42:24Z** (`6490045815`, **FAVORABLE SUR LE FOND — 0 P1 / 0 P2 / 5 P3**) ; la **revue 08** l'avait été à **02:32:37Z** (`6489969925`, **ACCEPTABLE — 0 P1 / 0 P2 / 4 P3**). Mention corrigée dans les deux blocs et dans la ligne A-35.
+
+#### 4. État de la PR #128 après revues
+
+Les **deux revues indépendantes requises** (08 cybersécurité, 09 QA) sont désormais **rendues sur la tête courante `0c77f892f0`**, avec **aucun P1 ni P2** (4 P3 côté 08, 5 P3 côté 09, dont P3-1 liste persistée non comparée à la liste signée et P3-2 invariant « 2 lignes par table » non verrouillé). La PR reste **brouillon**, base `main` `03c5933`, `mergeable`, 2 commits, 6 fichiers +887/−3. **La fusion n'est pas demandée par ce cycle** : `main` protégée non vérifiable (B-002) et une fusion déclenche les déploiements de production (D-2026-12-12-02) → décision humaine.
+
+#### 5. Décisions du cycle
+
+- **Corrections appliquées** dans `STATUS.md` (nouveau bloc 00-78, blocs 00-75/00-76/00-77 corrigés, lignes A-31 et A-35) et `BLOCKERS.md` (horodatage B-004), avec ce §24 comme trace : **un seul commit**, sur la branche de la PR #86 (D-2026-12-17-02), **sans nouvelle PR**.
+- **Aucun code, aucune migration, aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, PR #4 intouchée.**
+- **A-33 et A-35** : correctif vérifié deux fois indépendamment, revues 08/09 rendues sans P1/P2 ; statut inchangé **« traitées, en revue, non fusionnées »** jusqu'à décision humaine.
+- **A-36** (5 policies hors agence) et **A-31** (horodatages futurs) restent ouvertes.
