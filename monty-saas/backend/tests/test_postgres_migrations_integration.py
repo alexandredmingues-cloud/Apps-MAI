@@ -43,7 +43,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0040_demotion_rank_revocation"
+HEAD_REVISION = "0041_persisted_role_tenant"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
@@ -1488,6 +1488,354 @@ class DemotionRankRevocationTests(RlsHarness):
                 params={"a": AGENCY_A},
             ),
             2,
+        )
+
+
+PERSISTED_ROLE_TENANT_POLICIES = {
+    "advisor_private_notes": "tenant_isolation_private_notes",
+    "agency_feature_flags": "tenant_isolation_agency_feature_flags",
+    "agency_notary_contacts": "tenant_isolation_agency_notary_contacts",
+    "agency_notifications": "tenant_isolation_agency_notifications",
+    "audit_logs": "tenant_isolation_audit_logs",
+    "buyer_dossiers": "tenant_isolation_buyer_dossiers",
+    "client_documents": "tenant_isolation_client_documents",
+    "contact_exchanges": "tenant_isolation_exchanges",
+    "crm_contacts": "tenant_isolation_crm_contacts",
+    "dvf_valuations": "tenant_isolation_dvf",
+    "follow_up_tasks": "tenant_isolation_tasks",
+    "notary_transmissions": "tenant_isolation_notary_transmissions",
+    "offers": "tenant_isolation_offers",
+    "properties": "tenant_isolation_properties",
+    "public_inbound_leads": "tenant_isolation_public_inbound_leads",
+    "seller_documents": "tenant_isolation_seller_docs",
+    "seller_dossiers": "tenant_isolation_seller_dossiers",
+    "visits": "tenant_isolation_visits",
+}
+
+# Policies hors agence qui restent adossées au rôle signé (périmètre 0041 explicite).
+SIGNED_ROLE_ONLY_POLICIES = {
+    ("properties", "public_marketplace_read_published"),
+    ("news_articles", "news_articles_read_policy"),
+    ("news_articles", "news_articles_admin_write"),
+    ("news_sources", "news_sources_read_policy"),
+    ("news_sources", "news_sources_admin_write"),
+}
+
+
+class PersistedRoleTenantPolicyTests(RlsHarness):
+    """[A-35] Le partage agence-large exige un rôle staff PERSISTÉ et ACTIF.
+
+    Les 18 policies tenant gateaient le partage sur `monty_current_role()` (rôle signé).
+    Un jeton DIRECTOR émis avant une rétrogradation persistée (DIRECTOR -> BUYER,
+    adhésion SUSPENDED) gardait la lecture agence-large jusqu'à expiration (TTL 3600 s).
+    La migration 0041 ajoute un CONJONCTIF `monty_persisted_role() = ANY (<même liste>)`
+    à chaque porte staff : le privilège est l'intersection du rôle signé et du rôle
+    persisté. Les branches portail (BUYER/SELLER, adossées à l'identité) sont inchangées.
+    """
+
+    PROP_A = "a1000000-0000-4000-8000-000000000001"
+    PROP_B = "a1000000-0000-4000-8000-000000000002"
+    CONTACT_A = "a1000000-0000-4000-8000-000000000011"
+    CONTACT_B = "a1000000-0000-4000-8000-000000000012"
+    BUYER_DOSSIER_A = "a1000000-0000-4000-8000-000000000021"
+    BUYER_DOSSIER_B = "a1000000-0000-4000-8000-000000000022"
+    SELLER_DOSSIER_A = "a1000000-0000-4000-8000-000000000031"
+    SELLER_DOSSIER_B = "a1000000-0000-4000-8000-000000000032"
+    NOTARY_A = "a1000000-0000-4000-8000-000000000041"
+    NOTARY_B = "a1000000-0000-4000-8000-000000000042"
+    OFFER_A = "a1000000-0000-4000-8000-000000000051"
+    OFFER_B = "a1000000-0000-4000-8000-000000000052"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._seed_tenant_rows()
+
+    def _seed_tenant_rows(self) -> None:
+        """Une ligne par table et par agence, propriété d'un membre de cette agence."""
+        p = {
+            "a": AGENCY_A, "b": AGENCY_B, "ua": USER_A, "ub": USER_B,
+            "pa": self.PROP_A, "pb": self.PROP_B,
+            "ca": self.CONTACT_A, "cb": self.CONTACT_B,
+            "bda": self.BUYER_DOSSIER_A, "bdb": self.BUYER_DOSSIER_B,
+            "sda": self.SELLER_DOSSIER_A, "sdb": self.SELLER_DOSSIER_B,
+            "na": self.NOTARY_A, "nb": self.NOTARY_B,
+            "oa": self.OFFER_A, "ob": self.OFFER_B,
+        }
+        statements = [
+            """
+            INSERT INTO properties
+              (id, agency_id, assigned_agent_id, seller_user_id, title, sector, property_type,
+               price_euro, surface_m2, publication_status, country_code)
+            VALUES (%(pa)s, %(a)s, %(ua)s, %(ua)s, 'Bien A', 'Lyon 3', 'Appartement', 300000, 70, 'BROUILLON', 'FR'),
+                   (%(pb)s, %(b)s, %(ub)s, %(ub)s, 'Bien B', 'Lyon 6', 'Appartement', 400000, 80, 'BROUILLON', 'FR')
+            """,
+            """
+            INSERT INTO crm_contacts
+              (id, agency_id, created_by_user_id, assigned_to_user_id, full_name, contact_type, country_code)
+            VALUES (%(ca)s, %(a)s, %(ua)s, %(ua)s, 'Contact A', 'BUYER', 'FR'),
+                   (%(cb)s, %(b)s, %(ub)s, %(ub)s, 'Contact B', 'BUYER', 'FR')
+            """,
+            """
+            INSERT INTO agency_notary_contacts (id, agency_id, office_name, created_by_user_id)
+            VALUES (%(na)s, %(a)s, 'Notaire A', %(ua)s),
+                   (%(nb)s, %(b)s, 'Notaire B', %(ub)s)
+            """,
+            """
+            INSERT INTO buyer_dossiers
+              (id, agency_id, assigned_agent_id, display_name, budget_max, portal_user_id, crm_contact_id)
+            VALUES (%(bda)s, %(a)s, %(ua)s, 'Dossier A', 250000, %(ua)s, %(ca)s),
+                   (%(bdb)s, %(b)s, %(ub)s, 'Dossier B', 250000, %(ub)s, %(cb)s)
+            """,
+            """
+            INSERT INTO seller_dossiers
+              (id, agency_id, property_id, property_kind, residence_type, seller_user_id)
+            VALUES (%(sda)s, %(a)s, %(pa)s, 'Appartement', 'Résidence / Copropriété', %(ua)s),
+                   (%(sdb)s, %(b)s, %(pb)s, 'Appartement', 'Résidence / Copropriété', %(ub)s)
+            """,
+            """
+            INSERT INTO contact_exchanges (agency_id, contact_id, author_user_id, channel, summary)
+            VALUES (%(a)s, %(ca)s, %(ua)s, 'CALL', 'Echange A'),
+                   (%(b)s, %(cb)s, %(ub)s, 'CALL', 'Echange B')
+            """,
+            """
+            INSERT INTO offers
+              (id, agency_id, property_id, advisor_user_id, asking_price, offered_price,
+               buyer_dossier_id, stage)
+            VALUES (%(oa)s, %(a)s, %(pa)s, %(ua)s, 300000, 290000, %(bda)s, 'OFFRE'),
+                   (%(ob)s, %(b)s, %(pb)s, %(ub)s, 400000, 390000, %(bdb)s, 'OFFRE')
+            """,
+            """
+            INSERT INTO visits (agency_id, property_id, advisor_user_id, buyer_dossier_id, shared_with_client)
+            VALUES (%(a)s, %(pa)s, %(ua)s, %(bda)s, false),
+                   (%(b)s, %(pb)s, %(ub)s, %(bdb)s, false)
+            """,
+            """
+            INSERT INTO notary_transmissions
+              (agency_id, dossier_ref, transmission_type, recipient_office, subject, eml_content,
+               delivery_status, notary_contact_id, property_id)
+            VALUES (%(a)s, 'DOS-A', 'OUVERTURE_DOSSIER', 'Notaire A', 'Sujet A', '<eml>A</eml>',
+                    'READY_EML_DOWNLOAD', %(na)s, %(pa)s),
+                   (%(b)s, 'DOS-B', 'OUVERTURE_DOSSIER', 'Notaire B', 'Sujet B', '<eml>B</eml>',
+                    'READY_EML_DOWNLOAD', %(nb)s, %(pb)s)
+            """,
+            """
+            INSERT INTO seller_documents (agency_id, seller_dossier_id, code, title, category)
+            VALUES (%(a)s, %(sda)s, 'DOC-A', 'Document A', 'IDENTITE'),
+                   (%(b)s, %(sdb)s, 'DOC-B', 'Document B', 'IDENTITE')
+            """,
+            """
+            INSERT INTO dvf_valuations
+              (agency_id, created_by_user_id, resolved_address, estimated_low_euro, estimated_mid_euro,
+               estimated_high_euro, raw_dvf_price_m2, adjusted_price_m2, total_adjustment_percent,
+               valuation_score, data_source, property_id)
+            VALUES (%(a)s, %(ua)s, '1 rue A, Lyon', 250000, 280000, 310000, 4000, 4100, 2, 80, 'DVF', %(pa)s),
+                   (%(b)s, %(ub)s, '2 rue B, Lyon', 350000, 380000, 410000, 4500, 4600, 2, 80, 'DVF', %(pb)s)
+            """,
+            """
+            INSERT INTO follow_up_tasks
+              (agency_id, created_by_user_id, assigned_to_user_id, title, channel, due_at, contact_id)
+            VALUES (%(a)s, %(ua)s, %(ua)s, 'Tache A', 'CALL', now() + interval '1 day', %(ca)s),
+                   (%(b)s, %(ub)s, %(ub)s, 'Tache B', 'CALL', now() + interval '1 day', %(cb)s)
+            """,
+            """
+            INSERT INTO advisor_private_notes (agency_id, entity_type, entity_id, author_user_id)
+            VALUES (%(a)s, 'CRM_CONTACT', %(ca)s, %(ua)s),
+                   (%(b)s, 'CRM_CONTACT', %(cb)s, %(ub)s)
+            """,
+            """
+            INSERT INTO agency_feature_flags (agency_id, updated_by_user_id)
+            VALUES (%(a)s, %(ua)s), (%(b)s, %(ub)s)
+            """,
+            """
+            INSERT INTO agency_notifications (agency_id, event_type, title)
+            VALUES (%(a)s, 'TEST', 'Notification A'), (%(b)s, 'TEST', 'Notification B')
+            """,
+            """
+            INSERT INTO audit_logs (agency_id, actor_role, action_type, actor_user_id)
+            VALUES (%(a)s, 'DIRECTOR', 'TEST_A', %(ua)s), (%(b)s, 'AGENT', 'TEST_B', %(ub)s)
+            """,
+            """
+            INSERT INTO client_documents (agency_id, owner_user_id, title, file_name)
+            VALUES (%(a)s, %(ua)s, 'Document A', 'doc-a.pdf'), (%(b)s, %(ub)s, 'Document B', 'doc-b.pdf')
+            """,
+            """
+            INSERT INTO public_inbound_leads (agency_id, lead_kind, email, rgpd_consent_granted, country_code)
+            VALUES (%(a)s, 'BUYER_CONCIERGE', 'lead.a@test.fr', true, 'FR'),
+                   (%(b)s, 'BUYER_CONCIERGE', 'lead.b@test.fr', true, 'FR')
+            """,
+        ]
+        for sql in statements:
+            self._execute(sql, p, as_super_admin=True)
+
+    # --- verrou de schéma ---------------------------------------------------
+    def test_inventory_of_hardened_policies_is_locked(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' "
+            "AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) LIKE %(needle)s",
+            {"needle": "%monty_persisted_role%"},
+        )
+        self.assertEqual({(table, policy) for table, policy in rows}, set(PERSISTED_ROLE_TENANT_POLICIES.items()))
+
+    def test_each_staff_gate_also_requires_the_persisted_role(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') "
+            "FROM pg_policies WHERE schemaname = 'public' AND policyname = ANY(%(p)s)",
+            {"p": list(PERSISTED_ROLE_TENANT_POLICIES.values())},
+        )
+        by_policy = {(table, policy): expr for table, policy, expr in rows}
+        for table, policy in PERSISTED_ROLE_TENANT_POLICIES.items():
+            expr = by_policy[(table, policy)]
+            self.assertIn("monty_persisted_role() = ANY", expr, f"{table}/{policy}")
+            self.assertEqual(
+                expr.count("monty_current_role() = ANY"),
+                expr.count("monty_persisted_role() = ANY"),
+                f"{table}/{policy} : toute porte de rôle staff doit porter le conjonctif persisté",
+            )
+
+    def test_policies_left_on_the_signed_role_are_the_documented_ones(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' "
+            "AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) LIKE %(needle)s "
+            "AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) NOT LIKE %(harden)s",
+            {"needle": "%monty_current_role()%", "harden": "%monty_persisted_role%"},
+        )
+        self.assertEqual({(table, policy) for table, policy in rows}, SIGNED_ROLE_ONLY_POLICIES)
+
+    # --- accès réels, une assertion par table -------------------------------
+    def test_fresh_director_reads_exactly_its_agency_row(self) -> None:
+        for table in PERSISTED_ROLE_TENANT_POLICIES:
+            self.assertEqual(
+                self._count_as(table, agency=AGENCY_A, user=USER_A, role="DIRECTOR"),
+                1,
+                f"{table} : le directeur de l'agence A doit voir sa ligne",
+            )
+
+    def test_demoted_director_token_loses_agency_wide_read(self) -> None:
+        # Jeton DIRECTOR antérieur ; adhésion persistée désormais BUYER (rang 10).
+        for table in PERSISTED_ROLE_TENANT_POLICIES:
+            self.assertEqual(
+                self._count_as(table, agency=AGENCY_A, user=USER_BUYER, role="DIRECTOR"),
+                0,
+                f"{table} : un jeton DIRECTOR rétrogradé ne doit plus lire la ligne d'un collègue",
+            )
+
+    def test_director_cannot_read_the_other_agency(self) -> None:
+        for table in PERSISTED_ROLE_TENANT_POLICIES:
+            self.assertEqual(
+                self._count_as(
+                    table,
+                    agency=AGENCY_A,
+                    user=USER_A,
+                    role="DIRECTOR",
+                    where="agency_id = %(b)s",
+                    params={"b": AGENCY_B},
+                ),
+                0,
+                f"{table} : isolation inter-agences",
+            )
+
+    def test_demoted_director_token_cannot_write_through_the_policy(self) -> None:
+        # Le USING d'une policy FOR ALL sert aussi de WITH CHECK.
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "UPDATE crm_contacts SET full_name = 'pirate' WHERE agency_id = %(a)s RETURNING 1",
+            {"a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rowcount, 0)
+        _, rowcount = self._run_as(
+            APP_ROLE,
+            "DELETE FROM audit_logs WHERE agency_id = %(a)s RETURNING 1",
+            {"a": AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_BUYER,
+            role="DIRECTOR",
+        )
+        self.assertEqual(rowcount, 0)
+
+    def test_agent_keeps_agency_read_where_the_staff_list_includes_agents(self) -> None:
+        self.assertEqual(self._count_as("crm_contacts", agency=AGENCY_A, user=USER_AGENT, role="AGENT"), 1)
+        self.assertEqual(self._count_as("properties", agency=AGENCY_A, user=USER_AGENT, role="AGENT"), 1)
+        # audit_logs est réservé à DIRECTOR/ADMIN : un agent n'y voit rien, avant comme après.
+        self.assertEqual(self._count_as("audit_logs", agency=AGENCY_A, user=USER_AGENT, role="AGENT"), 0)
+
+    def test_a35_residue_is_closed_on_audit_logs(self) -> None:
+        # Mesure A-35 : jeton DIRECTOR porté par une adhésion persistée AGENT.
+        self.assertEqual(self._count_as("audit_logs", agency=AGENCY_A, user=USER_AGENT, role="DIRECTOR"), 0)
+
+    def test_suspended_membership_revokes_agency_wide_read(self) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_AGENT},
+            as_super_admin=True,
+        )
+        self.assertEqual(self._count_as("crm_contacts", agency=AGENCY_A, user=USER_AGENT, role="DIRECTOR"), 0)
+        self.assertEqual(self._count_as("properties", agency=AGENCY_A, user=USER_AGENT, role="DIRECTOR"), 0)
+
+    def test_portal_buyer_keeps_its_own_visibility(self) -> None:
+        # La branche portail reste adossée à l'identité, pas au rôle persisté.
+        self.assertEqual(self._count_as("buyer_dossiers", agency=AGENCY_A, user=USER_A, role="BUYER"), 1)
+        self.assertEqual(self._count_as("buyer_dossiers", agency=AGENCY_A, user=USER_BUYER, role="BUYER"), 0)
+        self.assertEqual(self._count_as("client_documents", agency=AGENCY_A, user=USER_A, role="BUYER"), 1)
+
+    def test_signed_super_admin_keeps_platform_visibility(self) -> None:
+        self.assertEqual(self._count_as("crm_contacts", agency=AGENCY_A, user=USER_A, role="SUPER_ADMIN"), 2)
+        self.assertEqual(self._count_as("audit_logs", agency=AGENCY_A, user=USER_A, role="SUPER_ADMIN"), 2)
+
+    def test_persisted_role_helper_reads_only_active_membership(self) -> None:
+        rows, _ = self._run_as(
+            APP_ROLE, "SELECT monty_persisted_role()", agency=AGENCY_A, user=USER_A, role="DIRECTOR"
+        )
+        self.assertEqual(rows[0][0], "DIRECTOR")
+        rows, _ = self._run_as(
+            APP_ROLE, "SELECT monty_persisted_role()", agency=AGENCY_A, user=USER_BUYER, role="DIRECTOR"
+        )
+        self.assertEqual(rows[0][0], "BUYER")
+        # Aucune adhésion dans l'agence B pour l'utilisateur A.
+        rows, _ = self._run_as(
+            APP_ROLE, "SELECT monty_persisted_role()", agency=AGENCY_B, user=USER_A, role="DIRECTOR"
+        )
+        self.assertIsNone(rows[0][0])
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_A},
+            as_super_admin=True,
+        )
+        rows, _ = self._run_as(
+            APP_ROLE, "SELECT monty_persisted_role()", agency=AGENCY_A, user=USER_A, role="DIRECTOR"
+        )
+        self.assertIsNone(rows[0][0])
+
+    def test_helper_is_owned_by_monty_auth_and_not_public(self) -> None:
+        (owner, app_can_execute, public_can_execute) = self._fetchall(
+            "SELECT pg_get_userbyid(p.proowner), "
+            "has_function_privilege('monty_app', p.oid, 'EXECUTE'), "
+            "has_function_privilege('public', p.oid, 'EXECUTE') "
+            "FROM pg_proc p WHERE p.oid = to_regprocedure('public.monty_persisted_role()')"
+        )[0]
+        self.assertEqual(owner, "monty_auth")
+        self.assertTrue(app_can_execute)
+        self.assertFalse(public_can_execute)
+
+    def test_downgrade_restores_signed_role_only_policies_then_upgrades_back(self) -> None:
+        self._alembic("downgrade", "0040_demotion_rank_revocation")
+        rows = self._fetchall(
+            "SELECT count(*) FROM pg_policies WHERE schemaname = 'public' "
+            "AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) LIKE %(needle)s",
+            {"needle": "%monty_persisted_role%"},
+        )
+        self.assertEqual(rows[0][0], 0)
+        self.assertIsNone(self._fetchall("SELECT to_regprocedure('public.monty_persisted_role()')")[0][0])
+        self.assertEqual(
+            self._count_as("crm_contacts", agency=AGENCY_A, user=USER_BUYER, role="DIRECTOR"),
+            1,
+            "sans 0041, le jeton rétrogradé retrouve l'accès agence-large (défaut d'origine)",
+        )
+        self._alembic("upgrade", "head")
+        self.assertEqual(
+            self._count_as("crm_contacts", agency=AGENCY_A, user=USER_BUYER, role="DIRECTOR"), 0
         )
 
 
