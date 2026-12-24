@@ -5,7 +5,7 @@
 - `monty-saas/frontend` : Next.js (App Router) + TypeScript. `npm run lint`, `npx tsc --noEmit`, `npm run build`.
 - `monty-saas/backend` : FastAPI + SQLAlchemy async + Alembic + PostgreSQL (RLS). Tests : `python -m unittest discover -s tests` (pytest fonctionne aussi).
 - `app/` : application Android Kotlin + Firebase, **indépendante** du SaaS web. Ne pas mélanger les deux périmètres.
-- Migrations Alembic : `monty-saas/backend/alembic/versions` (tête actuelle : `0039_neutral_lead_assign`).
+- Migrations Alembic : `monty-saas/backend/alembic/versions` (tête actuelle : `0041_persisted_role_tenant`).
 
 ## Dépendances backend
 
@@ -49,7 +49,7 @@ Bootstrap : `scripts/init_db_roles.sql`.
 ## État de convergence (2026-12-12)
 
 - Chaîne fusionnée : #58 → #63 → #64 → #60 → #75 → #81 → #82 → #85, puis intégration finale #88.
-- Tête migrations : `0039_neutral_lead_assign`.
+- Tête migrations : `0041_persisted_role_tenant`.
 - Validation du tip `main` : 533 tests backend OK (PostgreSQL 17 + Redis réels), frontend typecheck/lint/build OK, 21/21 E2E Playwright.
 - RLS : rôle runtime `monty_app` `NOSUPERUSER`/`NOBYPASSRLS` ; ne jamais désactiver RLS pour faire passer un test.
 - Reste bloqué : #5 (migrations 0013–0018 incompatibles avec la chaîne actuelle, thèmes déjà couverts) ; #2 identité (périmètre Claude) ; #4 Flutter (brouillon).
