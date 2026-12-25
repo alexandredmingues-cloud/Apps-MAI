@@ -2935,3 +2935,78 @@ Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-
 - Cycle 00-84 recoupé : `/commits/f0f8bfc` + `/check-runs` (job `159823425311`), `/commits/9daf214` + `/files` + `/check-runs` (job `159820994205`), `/commits/f6935a9`, `/commits/0909735`, `/commits/3336e4b/check-runs` (8, jobs `159820398746` `Ran 609 tests in 169.653s`, `159823315851` `Ran 609 tests in 170.237s`, `Playwright` `success` `01:31:12Z`), `/pulls/129` + `/files` + `/reviews` (`[]`), `/pulls/128` + `/files` + `/reviews` (5), `/pulls/4`, `/pulls?state=open` (66/64), `/issues?state=open` (24), `/branches?per_page=1` (412), GraphQL `reviewDecision` (0 `APPROVED`), `/branches/main`, `/branches/main/protection` (403), `/rulesets` (0), `/issues/87` (192 commentaires) + commentaires `8052194126`, `8052255690`, `8052272800`, `/issues/93` (24, dernier `8042988011` du `2026-12-24T18:44:51Z`).
 - Fichier lu via `raw.githubusercontent.com` à `3336e4b` : `monty-saas/backend/tests/test_postgres_migrations_integration.py` (**24** `def test_` dans `MontyAiUserScopePolicyTests`, `HEAD_REVISION = "0042_monty_ai_user_scoped"` ligne 47).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+
+## 2026-12-25T01:38–01:44Z — Cycle 00-87 : vérification du push `caa177d` (cycle 00-86) et correctif du fait « PR #129 : 0 revue »
+
+Agent : MON-AGENT 00. Déclencheur : événement `push` du commit `caa177d` sur `docs/all-hands-mon-agent-team-2026-12-13`. Aucune fusion, aucune fermeture, aucun push sur `main`, aucun force-push.
+
+### §1 — Le push
+
+- Commit **`caa177d166ca627362c223dd763de61231c37b79`**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; `created: false`, `deleted: false`, **`forced: false`**), parent `5e65bdc151b9ff3272df648d938974bffaf94a5e`.
+- Auteur et committer `openhands <openhands@all-hands.dev>` (compte GitHub `openhands-agent`), **`2026-12-25T01:37:56Z`**.
+- **2 fichiers documentaires `+92/−1`** : `STATUS.md` `+3/−1`, `WORK_LOG.md` `+89/−0`. **Aucun code, aucune migration, aucun test, aucun workflow modifié.** Contenu : bloc de vérification du push `ab1b2a4` (cycle 00-84).
+
+### §2 — CI du push (8 check-runs, `GET /commits/caa177d/check-runs`)
+
+| Check | Job | Conclusion |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | `159829028457` | **`success`** `01:41:16Z` — log : **`Ran 556 tests in 135.859s`**, **`OK (skipped=11)`**, puis `Ran 4 tests in 1.545s` |
+| `Frontend Next.js Typecheck & Build` | `159829028373` | `success` `01:39:05Z` |
+| `Firestore Security Rules` | `159829028087` | `success` `01:39:06Z` |
+| `Android Release — Firebase stub & signing guard` | `159829028086` | `success` `01:38:31Z` |
+| `Vercel Preview Comments` | `159829058873` | `success` `01:38:10Z` |
+| `Supabase Preview` | `159829010041` | `skipped` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | `159829027663` | **`failure` `01:38:33Z` = B-003** — log : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, `exit code 4` |
+| `Emulator install, launch, auth & backend calls` | `159829027558` | **`failure` `01:38:40Z` = B-003** |
+
+**Aucun échec lié au push** : le seul rouge est **B-003** (secret `FIREBASE_EXPECTED_PROJECT_ID`), identique sur `main` et sur les parents. Rien à corriger dans le code ; ce push ne touche que de la documentation.
+
+### §3 — Contrôle pièce par pièce du bloc 00-86 : 14 exacts, 1 faux
+
+| Affirmation du cycle 00-86 | Mesure du cycle 00-87 | Verdict |
+|---|---|---|
+| `ab1b2a4` = 3 fichiers `+95/−3` (`BLOCKERS` 6/0, `STATUS` 2/1, `WORK_LOG` 87/2), parent `0909735`, auteur `01:31:20Z`, committer `01:32:15Z` | `GET /commits/ab1b2a4` : identique | exact |
+| `5e65bdc` (cycle 00-85) = 2 fichiers `+62/−1` (`STATUS` 3/1, `WORK_LOG` 59/0), `01:36:31Z` | `GET /commits/5e65bdc` : identique | exact |
+| `f0f8bfc` = 3 fichiers `+72/−2` | `GET /commits/f0f8bfc` : `BLOCKERS` 1/1, `STATUS` 3/1, `WORK_LOG` 68/0 = `72/2` | exact |
+| `9daf214` = 4 fichiers `+88/−1`, e-mail `openhands@all-hands.md`, `author: null` (A-38) | `GET /commits/9daf214` : identique | exact |
+| `f6935a9` = `+3/−3` ; `0909735` = `01:30:00Z`, `+12/−3` | `GET /commits/f6935a9` et `/0909735` : identiques | exact |
+| `3336e4b` = 8 check-runs, jobs `159820398746` (`01:21:52Z`), `159823315851` (`01:28:33Z`), second `Playwright` `success` `01:31:12Z` | `/commits/3336e4b/check-runs` : mêmes 8 check-runs, mêmes heures | exact |
+| PR #129 = 4 fichiers `+789/−5` | `/pulls/129/files` : `AGENTS` 2/2 + `.py` 50 + `.sql` 205 + tests 532/3 = `789/5` | exact |
+| PR #128 = 6 fichiers `+935/−3`, revue `6502306358` | `/pulls/128/files` : `2/2 + 48 + 42 + 108 + 152 + 583/1 = 935/3` ; revue `6502306358` sur `d146048` | exact |
+| `MontyAiUserScopePolicyTests` = 24 tests, `HEAD_REVISION` ligne 47 | fichier lu à `3336e4b` : **24** `def test_` dans la classe (lignes 1907–2418), `HEAD_REVISION = "0042_monty_ai_user_scoped"` ligne 47 | exact |
+| `main` = `03c5933`, `protected: false`, `rulesets` `[]` | `/branches/main` (`03c5933`, `false`), `/rulesets` (`0`) | exact |
+| 66 PR / 64 brouillons ; 24 issues hors PR | `/pulls?state=open` → 66 dont 64 ; `/issues?state=open` → 90 dont 24 hors PR | exact |
+| 412 branches | `/branches?per_page=1` → `rel="last"` page **412** | exact |
+| PR #4 `open`, `draft`, `aed6a55`, 0 revue | `/pulls/4` + `/reviews` : identique | exact |
+| `#93` = 24 commentaires, dernier `8042988011` du `2026-12-24T18:44:51Z` (ordre A-28) | `/issues/93/comments` : 24, dernier `8042988011` à cette date — **aucun ordre humain nouveau** | exact |
+| **« PR #129 : `draft`, tête `3336e4b`, 0 revue → délégations 08/09 du cycle 00-82 toujours non rendues »** | `/pulls/129/reviews` : **2 revues** sur `3336e4b`, `6502916335` (agent 09) à **`01:35:19Z`** et `6502924295` (agent 08) à **`01:36:47Z`** | **faux** — voir §4 |
+
+### §4 — Défaut trouvé (P2 documentaire, corrigé ici) : les deux revues de la PR #129 étaient déjà rendues
+
+- Les deux délégations du cycle 00-82 (`6c5a3b52c8d94c93b4796bb509bdb4f4` pour 08, `51432c3f6a704fee8d7bf462066ac89b` pour 09) ont été **rendues avant** le commit `caa177d` (committer `01:37:56Z`) : la revue **09** à `01:35:19Z`, la revue **08** à `01:36:47Z`, toutes deux sur la **tête exacte `3336e4b`**. Le bloc 00-86 a donc publié une affirmation **fausse au moment de sa publication**, et non simplement dépassée depuis. `STATUS.md` et `WORK_LOG.md` du cycle 00-86 portent la même erreur.
+- **Verdict 09 (`6502916335`, QA indépendant)** : **ACCEPTABLE AVEC RÉSERVES — fusion non recommandée à ce SHA** ; **0 P0 / 0 P1 / 2 P2 / 5 P3**. **P2-1** : parcours applicatif légitime cassé — `ASSISTANT` et l'édition de mémoire `AGENCY` renvoient **500** après le resserrement. **P2-2** : angle mort de la suite — `SELLER` et `ASSISTANT` ne sont **jamais exercés**, un élargissement de rôle passe sans aucun rouge. Constats P3 : branche DELETE `DIRECTOR/ADMIN` des mémoires inerte, `monty_ai_pending_actions` toujours agence-large (A-37), aucun test de downgrade `0042`, couverture de rôles incomplète, aucun index pour le nouveau prédicat. Options proposées : correction minimale côté application + tests SELLER/ASSISTANT, ou dette documentée explicitement.
+- **Verdict 08 (`6502924295`, cybersécurité indépendant)** : **aucune objection de sécurité — 0 P0 / 0 P1 / 0 P2 / 6 P3** ; A-28 réellement fermé sous `monty_app`, aucun contournement trouvé. Mutations reproduites : **M1 = 10 rouges**, **M2 = 6**, **M3 = 4**, **M4 = 1**. Suite locale `Ran 609 tests in 189.023s` `OK (skipped=19)` ; CI du SHA : backend `Ran 609 tests in 170.237s` (job `159823315851`).
+- **Chiffres du corps de la PR #129 relevés inexacts par la revue 08 (P3-4)** : « 17 des 22 tests rouges » → mesuré **19/24** ; M1 **9 → 10** ; M2 **5 → 6** ; « 186,339 s » → **170,237 s**. Ces chiffres sous-estimés sont **repris dans le bloc 00-82** de `WORK_LOG.md`/`STATUS.md` ; l'écart est conservateur (la preuve est plus forte que publiée). La revue **09** juge au contraire le « 17/22 » **confirmé** (19/24 moins les 2 tests de cohérence applicative) : divergence de lecture entre les deux revues, consignée telle quelle.
+- **Conséquence de gouvernance** : la PR #129 a désormais **deux revues indépendantes**, mais l'une d'elles **ne recommande pas la fusion à ce SHA** (2 P2). Elle reste **brouillon, non fusionnée, non déployée** ; **aucune fusion** n'est demandée par ce cycle. Nouvelle observation **A-39 (P2)** : traiter P2-1 et P2-2 de #129 (chemin `ASSISTANT`/mémoire `AGENCY` → 500, tests `SELLER`/`ASSISTANT`) avant toute fusion.
+- **Aucune réécriture d'historique** : le bloc 00-86 est conservé tel quel, la correction est apportée par cette section et par la ligne de `STATUS.md` du cycle 00-87.
+- **A-31 (horodatage futur)** : aucun horodatage de ce cycle n'est postérieur à l'heure du commit ; maximum asserté `01:44Z`. **A-38** : inchangée, aucune réécriture.
+
+### §5 — Statut
+
+| Élément | Statut |
+|---|---|
+| Push `caa177d` | **vérifié** (auteur, branche, contenu, CI) — **aucun échec lié au push**, aucune correction de code nécessaire |
+| Contenu du cycle 00-86 | **14 contrôles exacts sur 15** ; **1 erreur factuelle P2** (« 0 revue » sur #129), **corrigée** par ce cycle |
+| PR #129 (A-28) | **2 revues rendues** (08 : 0 P2 ; 09 : 2 P2, fusion non recommandée) ; **brouillon**, **non fusionnée**, **non déployée** |
+| A-39 (nouvelle, P2) | deux P2 de #129 à traiter avant fusion |
+| PR #128 | **brouillon**, non fusionnée ; 5 revues |
+| B-001 / B-002 / B-003 / B-004 / B-007 | **inchangées** ; B-003 seule cause des 2 rouges Android ; B-004 re-mesurée (66 PR / 64 brouillons / 412 branches / 24 issues) |
+| Documentation (PR #86) | mise à jour par ce cycle (00-87), **brouillon, non fusionnée** |
+
+### §6 — Preuves
+
+- Push : `GET /commits/caa177d` (2 fichiers, `+92/−1`, auteur/committer), `GET /branches/docs/all-hands-mon-agent-team-2026-12-13` (tête `caa177d`), `git log --oneline` local.
+- CI `caa177d` : `GET /commits/caa177d/check-runs` (8) ; logs jobs `159829028457` (`Ran 556 tests in 135.859s`, `OK (skipped=11)`, `Ran 4 tests in 1.545s`), `159829027663` (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, `exit code 4`).
+- Bloc 00-86 recoupé : `/commits/ab1b2a4`, `/commits/5e65bdc`, `/commits/f0f8bfc`, `/commits/9daf214`, `/commits/f6935a9`, `/commits/0909735`, `/commits/3336e4b/check-runs`, `/pulls/129` + `/files`, `/pulls/128` + `/files` + `/reviews`, `/pulls/4` + `/reviews`, `/pulls?state=open` (66/64), `/issues?state=open` (90 dont 24 hors PR), `/branches?per_page=1` (412), `/branches/main`, `/rulesets` (0), `/issues/93/comments` (24, dernier `8042988011`), fichier `monty-saas/backend/tests/test_postgres_migrations_integration.py` à `3336e4b` via `raw.githubusercontent.com` (24 tests, `HEAD_REVISION` ligne 47).
+- Défaut §4 : `GET /pulls/129/reviews` → `6502916335` (`2026-12-25T01:35:19Z`, `COMMENTED`, `3336e4b`, agent 09), `6502924295` (`2026-12-25T01:36:47Z`, `COMMENTED`, `3336e4b`, agent 08).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
