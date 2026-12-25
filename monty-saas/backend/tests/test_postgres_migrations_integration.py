@@ -56,6 +56,8 @@ USER_ADMIN = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 USER_AGENT = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0"
 USER_BUYER = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
 USER_BUYER2 = "b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2"
+USER_SELLER = "b3b3b3b3-b3b3-b3b3-b3b3-b3b3b3b3b3b3"
+USER_ASSISTANT = "c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3"
 
 TEST_RLS_SECRET = "monty-test-rls-context-secret-0123456789abcdef"
 os.environ["RLS_CONTEXT_SECRET"] = TEST_RLS_SECRET
@@ -1529,6 +1531,53 @@ A28_USER_SCOPED_POLICIES = {
     ),
 }
 
+# Listes de rôles EXACTES attendues dans les portes des policies A-28 (migration 0042),
+# dans l'ordre d'apparition. Toute addition ou retrait de rôle (SELLER, ASSISTANT, BUYER…)
+# doit faire rougir la suite : c'est le verrou que les mutations M5/M6 de la revue QA
+# contournaient (elles ne changeaient que `persisted == signed`).
+A28_EXPECTED_ROLE_GATES = {
+    ("monty_ai_conversations", "monty_ai_conversations_tenant_rls", "qual"): (
+        ("current", ("DIRECTOR", "ADMIN")),
+        ("persisted", ("DIRECTOR", "ADMIN")),
+    ),
+    ("monty_ai_conversations", "monty_ai_conversations_tenant_rls", "with_check"): (
+        ("current", ("DIRECTOR", "ADMIN")),
+        ("persisted", ("DIRECTOR", "ADMIN")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_select", "qual"): (
+        ("current", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("persisted", ("DIRECTOR", "ADMIN", "AGENT")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_select", "with_check"): (),
+    ("monty_ai_memories", "monty_ai_memories_tenant_insert", "qual"): (),
+    ("monty_ai_memories", "monty_ai_memories_tenant_insert", "with_check"): (
+        ("current", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("persisted", ("DIRECTOR", "ADMIN", "AGENT")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_update", "qual"): (
+        ("current", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("persisted", ("DIRECTOR", "ADMIN", "AGENT")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_update", "with_check"): (
+        ("current", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("persisted", ("DIRECTOR", "ADMIN", "AGENT")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_delete", "qual"): (
+        ("current", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("persisted", ("DIRECTOR", "ADMIN", "AGENT")),
+        ("current", ("DIRECTOR", "ADMIN")),
+        ("persisted", ("DIRECTOR", "ADMIN")),
+    ),
+    ("monty_ai_memories", "monty_ai_memories_tenant_delete", "with_check"): (),
+    ("monty_ai_audit_events", "monty_ai_audit_events_tenant_select", "qual"): (
+        ("current", ("DIRECTOR", "ADMIN")),
+        ("persisted", ("DIRECTOR", "ADMIN")),
+    ),
+    ("monty_ai_audit_events", "monty_ai_audit_events_tenant_select", "with_check"): (),
+    ("monty_ai_audit_events", "monty_ai_audit_events_tenant_insert", "qual"): (),
+    ("monty_ai_audit_events", "monty_ai_audit_events_tenant_insert", "with_check"): (),
+}
+
 _ROLE_GATE_RE = re.compile(r"monty_(current|persisted)_role\(\) = ANY \(ARRAY\[([^\]]*)\]\)")
 
 
@@ -1909,21 +1958,26 @@ class MontyAiUserScopePolicyTests(RlsHarness):
 
     La migration 0042 remplace les trois policies agence-large de 0031. Le partage (lire
     la ligne d'un autre utilisateur) exige le rôle signé ET l'adhésion ACTIVE persistée ;
-    le journal IA devient append-only. Trois utilisateurs distincts dans l'agence A : un
-    directeur, un agent et un acheteur, plus un agent dans l'agence B — de sorte qu'aucun
-    test d'isolation ne puisse être vrai à vide.
+    le journal IA devient append-only. Cinq utilisateurs distincts dans l'agence A : un
+    directeur, un agent, un acheteur, un vendeur et un assistant (les deux derniers sans
+    `AI_ASSISTANT_PRO`), plus un agent dans l'agence B — de sorte qu'aucun test d'isolation
+    ne puisse être vrai à vide et qu'aucune porte de rôle ne puisse être élargie sans rouge.
     """
 
     CONV_DIRECTOR_A = "a2800000-0000-4000-8000-000000000001"
     CONV_AGENT_A = "a2800000-0000-4000-8000-000000000002"
     CONV_BUYER_A = "a2800000-0000-4000-8000-000000000003"
     CONV_B = "a2800000-0000-4000-8000-000000000004"
+    CONV_SELLER_A = "a2800000-0000-4000-8000-000000000005"
+    CONV_ASSISTANT_A = "a2800000-0000-4000-8000-000000000006"
 
     MEM_AGENCY_A = "a2800000-0000-4000-8000-000000000011"
     MEM_AGENT_A = "a2800000-0000-4000-8000-000000000012"
     MEM_BUYER_A = "a2800000-0000-4000-8000-000000000013"
     MEM_AGENCY_B = "a2800000-0000-4000-8000-000000000014"
     MEM_AGENT_B = "a2800000-0000-4000-8000-000000000015"
+    MEM_SELLER_A = "a2800000-0000-4000-8000-000000000016"
+    MEM_ASSISTANT_A = "a2800000-0000-4000-8000-000000000017"
 
     EVT_DIRECTOR_A = "a2800000-0000-4000-8000-000000000021"
     EVT_AGENT_A = "a2800000-0000-4000-8000-000000000022"
@@ -1932,16 +1986,46 @@ class MontyAiUserScopePolicyTests(RlsHarness):
 
     def setUp(self) -> None:
         super().setUp()
+        self._seed_a28_client_and_assistant_members()
         self._seed_ai_rows()
+
+    def _seed_a28_client_and_assistant_members(self) -> None:
+        """Un vendeur et un assistant ACTIFS : deux rôles sans `AI_ASSISTANT_PRO`.
+
+        Le vendeur représente le client du portail ; l'assistant, un membre du staff qui
+        n'a pas la permission Monty AI Pro. Les deux partagent l'`agency_id` de l'agence A :
+        seule la policy peut les distinguer d'un agent.
+        """
+        self._execute(
+            """
+            INSERT INTO users (id, email, password_hash, display_name)
+            VALUES (%(seller)s, 'vendeur.a@test.fr', 'hash', 'Vendeur A'),
+                   (%(assistant)s, 'assistant.a@test.fr', 'hash', 'Assistant A')
+            """,
+            {"seller": USER_SELLER, "assistant": USER_ASSISTANT},
+            as_super_admin=True,
+        )
+        self._execute(
+            """
+            INSERT INTO agency_memberships (agency_id, user_id, role, status)
+            VALUES (%(a)s, %(seller)s, 'SELLER', 'ACTIVE'),
+                   (%(a)s, %(assistant)s, 'ASSISTANT', 'ACTIVE')
+            """,
+            {"a": AGENCY_A, "seller": USER_SELLER, "assistant": USER_ASSISTANT},
+            as_super_admin=True,
+        )
 
     def _seed_ai_rows(self) -> None:
         p = {
             "a": AGENCY_A, "b": AGENCY_B,
             "ua": USER_A, "ub": USER_B, "ug": USER_AGENT, "ubuy": USER_BUYER,
+            "usell": USER_SELLER, "uasst": USER_ASSISTANT,
             "cd": self.CONV_DIRECTOR_A, "cg": self.CONV_AGENT_A,
             "cb": self.CONV_BUYER_A, "cb2": self.CONV_B,
+            "cs": self.CONV_SELLER_A, "ca": self.CONV_ASSISTANT_A,
             "ma": self.MEM_AGENCY_A, "mg": self.MEM_AGENT_A, "mb": self.MEM_BUYER_A,
             "mb_agency": self.MEM_AGENCY_B, "mb_agent": self.MEM_AGENT_B,
+            "ms": self.MEM_SELLER_A, "masst": self.MEM_ASSISTANT_A,
             "ed": self.EVT_DIRECTOR_A, "eg": self.EVT_AGENT_A,
             "eb": self.EVT_BUYER_A, "eb2": self.EVT_B,
         }
@@ -1953,7 +2037,9 @@ class MontyAiUserScopePolicyTests(RlsHarness):
               (%(cd)s, %(a)s, %(ua)s, 'ESTIMATION', 'local', 'SYNC', 'prompt directeur A', 'reponse directeur A'),
               (%(cg)s, %(a)s, %(ug)s, 'ESTIMATION', 'local', 'SYNC', 'prompt agent A', 'reponse agent A'),
               (%(cb)s, %(a)s, %(ubuy)s, 'ESTIMATION', 'local', 'SYNC', 'prompt acheteur A', 'reponse acheteur A'),
-              (%(cb2)s, %(b)s, %(ub)s, 'ESTIMATION', 'local', 'SYNC', 'prompt agent B', 'reponse agent B')
+              (%(cb2)s, %(b)s, %(ub)s, 'ESTIMATION', 'local', 'SYNC', 'prompt agent B', 'reponse agent B'),
+              (%(cs)s, %(a)s, %(usell)s, 'ESTIMATION', 'local', 'SYNC', 'prompt vendeur A', 'reponse vendeur A'),
+              (%(ca)s, %(a)s, %(uasst)s, 'ESTIMATION', 'local', 'SYNC', 'prompt assistant A', 'reponse assistant A')
             """,
             p,
             as_super_admin=True,
@@ -1966,7 +2052,9 @@ class MontyAiUserScopePolicyTests(RlsHarness):
               (%(mg)s, %(a)s, %(ug)s, 'USER', 'Memoire agent A', 'contenu agent A'),
               (%(mb)s, %(a)s, %(ubuy)s, 'USER', 'Memoire acheteur A', 'contenu acheteur A'),
               (%(mb_agency)s, %(b)s, %(ub)s, 'AGENCY', 'Connaissance agence B', 'contenu agence B'),
-              (%(mb_agent)s, %(b)s, %(ub)s, 'USER', 'Memoire agent B', 'contenu agent B B')
+              (%(mb_agent)s, %(b)s, %(ub)s, 'USER', 'Memoire agent B', 'contenu agent B B'),
+              (%(ms)s, %(a)s, %(usell)s, 'USER', 'Memoire vendeur A', 'contenu vendeur A'),
+              (%(masst)s, %(a)s, %(uasst)s, 'USER', 'Memoire assistant A', 'contenu assistant A')
             """,
             p,
             as_super_admin=True,
@@ -2026,6 +2114,32 @@ class MontyAiUserScopePolicyTests(RlsHarness):
                     f"{table}/{policy}.{field} : chaque liste persistée doit être identique à la liste signée",
                 )
 
+    def test_a28_role_gate_lists_are_locked_exactly(self) -> None:
+        """Les listes de rôles sont verrouillées à l'identique, rôle par rôle et dans l'ordre.
+
+        `persisted == signed` ne suffit pas : ajouter SELLER (conversations) ou ASSISTANT
+        (mémoires AGENCY) aux deux portes laissait la suite verte (mutations M5/M6 de la
+        revue QA). Ici la comparaison porte sur la liste littérale attendue.
+        """
+        rows = self._fetchall(
+            "SELECT tablename, policyname, COALESCE(qual, ''), COALESCE(with_check, '') "
+            "FROM pg_policies WHERE schemaname = 'public' AND tablename = ANY(%(t)s)",
+            {"t": list(A28_USER_SCOPED_POLICIES)},
+        )
+        observed: dict[tuple[str, str, str], tuple] = {}
+        for table, policy, qual, with_check in rows:
+            for field, expression in (("qual", qual), ("with_check", with_check)):
+                observed[(table, policy, field)] = tuple(_role_gates(expression))
+        self.assertEqual(observed, A28_EXPECTED_ROLE_GATES)
+        for table, policies in A28_USER_SCOPED_POLICIES.items():
+            for policy in policies:
+                for field in ("qual", "with_check"):
+                    self.assertIn(
+                        (table, policy, field),
+                        A28_EXPECTED_ROLE_GATES,
+                        f"{table}/{policy}.{field} : porte de rôle non verrouillée",
+                    )
+
     def test_audit_events_have_no_update_nor_delete_policy(self) -> None:
         rows = self._fetchall(
             "SELECT DISTINCT cmd FROM pg_policies WHERE schemaname = 'public' "
@@ -2060,8 +2174,8 @@ class MontyAiUserScopePolicyTests(RlsHarness):
 
     def test_seed_is_not_vacuous(self) -> None:
         for table, (total_expected, in_a_expected, in_b_expected, owners_a_expected) in (
-            ("monty_ai_conversations", (4, 3, 1, 3)),
-            ("monty_ai_memories", (5, 3, 2, 2)),
+            ("monty_ai_conversations", (6, 5, 1, 5)),
+            ("monty_ai_memories", (7, 5, 2, 4)),
             ("monty_ai_audit_events", (4, 3, 1, 3)),
         ):
             (total, in_a, in_b, owners_a) = self._fetchall(
@@ -2110,7 +2224,7 @@ class MontyAiUserScopePolicyTests(RlsHarness):
 
     def test_director_reads_the_agency_conversations(self) -> None:
         self.assertEqual(
-            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 3
+            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 5
         )
         self.assertEqual(
             self._count_as(
@@ -2137,6 +2251,96 @@ class MontyAiUserScopePolicyTests(RlsHarness):
                 role="BUYER",
             ),
             0,
+        )
+
+    def test_seller_reads_only_its_own_conversation(self) -> None:
+        """Le vendeur du portail est un client : il ne voit ni l'agence ni ses collègues."""
+        self.assertEqual(
+            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_SELLER, role="SELLER"), 1
+        )
+        for colleague in (self.CONV_DIRECTOR_A, self.CONV_AGENT_A, self.CONV_BUYER_A, self.CONV_ASSISTANT_A):
+            self.assertEqual(
+                self._count_as(
+                    "monty_ai_conversations",
+                    where="id = %(i)s",
+                    params={"i": colleague},
+                    agency=AGENCY_A,
+                    user=USER_SELLER,
+                    role="SELLER",
+                ),
+                0,
+                "un vendeur ne doit lire aucune conversation de l'agence",
+            )
+
+    def test_seller_reads_only_its_own_memory_and_not_the_agency_scope(self) -> None:
+        self.assertEqual(
+            self._count_as("monty_ai_memories", agency=AGENCY_A, user=USER_SELLER, role="SELLER"), 1
+        )
+        self.assertEqual(
+            self._count_as(
+                "monty_ai_memories",
+                where="scope = 'AGENCY'",
+                agency=AGENCY_A,
+                user=USER_SELLER,
+                role="SELLER",
+            ),
+            0,
+            "un vendeur ne lit jamais la connaissance interne de l'agence",
+        )
+        for colleague in (self.MEM_AGENT_A, self.MEM_BUYER_A, self.MEM_ASSISTANT_A):
+            self.assertEqual(
+                self._count_as(
+                    "monty_ai_memories",
+                    where="id = %(i)s",
+                    params={"i": colleague},
+                    agency=AGENCY_A,
+                    user=USER_SELLER,
+                    role="SELLER",
+                ),
+                0,
+            )
+
+    def test_assistant_reads_its_own_rows_but_no_agency_memory(self) -> None:
+        """L'assistant est du staff, mais sans `AI_ASSISTANT_PRO` : pas de partage d'agence."""
+        self.assertEqual(
+            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_ASSISTANT, role="ASSISTANT"), 1
+        )
+        self.assertEqual(
+            self._count_as(
+                "monty_ai_conversations",
+                where="id = %(i)s",
+                params={"i": self.CONV_DIRECTOR_A},
+                agency=AGENCY_A,
+                user=USER_ASSISTANT,
+                role="ASSISTANT",
+            ),
+            0,
+        )
+        self.assertEqual(
+            self._count_as("monty_ai_memories", agency=AGENCY_A, user=USER_ASSISTANT, role="ASSISTANT"), 1
+        )
+        self.assertEqual(
+            self._count_as(
+                "monty_ai_memories",
+                where="scope = 'AGENCY'",
+                agency=AGENCY_A,
+                user=USER_ASSISTANT,
+                role="ASSISTANT",
+            ),
+            0,
+            "un assistant ne lit pas les mémoires AGENCY",
+        )
+        self.assertEqual(
+            self._count_as(
+                "monty_ai_memories",
+                where="id = %(i)s",
+                params={"i": self.MEM_AGENT_A},
+                agency=AGENCY_A,
+                user=USER_ASSISTANT,
+                role="ASSISTANT",
+            ),
+            0,
+            "un assistant ne lit pas la mémoire personnelle d'un collègue",
         )
 
     def test_agent_reads_agency_memory_but_not_a_colleagues_user_memory(self) -> None:
@@ -2298,6 +2502,81 @@ class MontyAiUserScopePolicyTests(RlsHarness):
                 user=USER_BUYER,
                 role="BUYER",
             )
+
+    def test_seller_cannot_write_nor_update_an_agency_memory(self) -> None:
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                """
+                INSERT INTO monty_ai_memories (agency_id, user_id, scope, title, content)
+                VALUES (%(a)s, %(u)s, 'AGENCY', 'Titre vendeur', 'Contenu vendeur')
+                """,
+                {"a": AGENCY_A, "u": USER_SELLER},
+                agency=AGENCY_A,
+                user=USER_SELLER,
+                role="SELLER",
+            )
+        _, updated = self._run_as(
+            APP_ROLE,
+            "UPDATE monty_ai_memories SET content = 'corrige' WHERE id = %(i)s",
+            {"i": self.MEM_AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_SELLER,
+            role="SELLER",
+        )
+        self.assertEqual(updated, 0)
+        self.assertEqual(
+            self._fetchall(
+                "SELECT content FROM monty_ai_memories WHERE id = %(i)s", {"i": self.MEM_AGENCY_A}
+            )[0][0],
+            "contenu agence A",
+        )
+
+    def test_assistant_cannot_write_nor_update_an_agency_memory(self) -> None:
+        """Sans `AI_ASSISTANT_PRO`, l'assistant ne partage pas la connaissance de l'agence."""
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            self._run_as(
+                APP_ROLE,
+                """
+                INSERT INTO monty_ai_memories (agency_id, user_id, scope, title, content)
+                VALUES (%(a)s, %(u)s, 'AGENCY', 'Titre assistant', 'Contenu assistant')
+                """,
+                {"a": AGENCY_A, "u": USER_ASSISTANT},
+                agency=AGENCY_A,
+                user=USER_ASSISTANT,
+                role="ASSISTANT",
+            )
+        _, updated = self._run_as(
+            APP_ROLE,
+            "UPDATE monty_ai_memories SET content = 'corrige' WHERE id = %(i)s",
+            {"i": self.MEM_AGENCY_A},
+            agency=AGENCY_A,
+            user=USER_ASSISTANT,
+            role="ASSISTANT",
+        )
+        self.assertEqual(updated, 0)
+        self.assertEqual(
+            self._fetchall(
+                "SELECT content FROM monty_ai_memories WHERE id = %(i)s", {"i": self.MEM_AGENCY_A}
+            )[0][0],
+            "contenu agence A",
+        )
+
+    def test_seller_and_assistant_can_write_their_own_user_memory(self) -> None:
+        for user, role in ((USER_SELLER, "SELLER"), (USER_ASSISTANT, "ASSISTANT")):
+            _, rowcount = self._run_as(
+                APP_ROLE,
+                """
+                INSERT INTO monty_ai_memories (agency_id, user_id, scope, title, content)
+                VALUES (%(a)s, %(u)s, 'USER', 'Titre personnel', 'Contenu personnel')
+                """,
+                {"a": AGENCY_A, "u": user},
+                agency=AGENCY_A,
+                user=user,
+                role=role,
+                commit=True,
+            )
+            self.assertEqual(rowcount, 1, f"{role} doit pouvoir écrire sa mémoire personnelle")
 
     def test_agent_can_write_an_agency_memory(self) -> None:
         _, rowcount = self._run_as(
