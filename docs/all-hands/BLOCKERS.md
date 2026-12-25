@@ -206,3 +206,12 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - **65 PR ouvertes dont 63 brouillons** avant ce cycle, **66 avec la PR #129** créée par ce cycle (brouillon, empilée sur #128) ; **411 branches** avant la branche `fix/a28-monty-ai-user-scope-2026-12-25`, donc **412** au 2026-12-25T01:20Z (mesuré au cycle 00-83 ; le cycle 00-82 écrivait « 411 branches (une de plus) », contradiction corrigée), **24 issues** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **0 PR `APPROVED`**.
 - La pile RLS passe à **deux familles** : #119 → #120 → #123 → #124 → #126 → #127 (sonde A-26/A-27) et #128 → **#129** (migrations 0040 → 0041 → 0042). La PR #129 est **la seule** à porter une migration dépendant d'une PR non fusionnée ; c'est la raison assumée de l'empilement (chaîne Alembic, D-2026-12-25-02 §8).
 - **Aucune branche supprimée, aucune PR fermée** : action irréversible hors autonomie. Décision attendue (inchangée) : option 1 (triage documentaire sans action destructive), ou 1 puis 2.
+
+## B-007 — re-mesure du 2026-12-25T02:10Z (cycle 00-90) : la boucle s'est déplacée du code vers le registre
+
+- **6 commits documentaires en 18 min 39 s** sur `docs/all-hands-mon-agent-team-2026-12-13` : `0909735` (`01:30:00Z`), `ab1b2a4` (`01:32:15Z`), `5e65bdc` (`01:36:31Z`), `caa177d` (`01:37:56Z`), `f9c6eaf` (`01:43:27Z`), `24b136f` (`01:48:39Z`) — `GET /commits?sha=docs/…&per_page=6`.
+- **5 de ces 6 commits** (cycles 00-83 §7, 00-84, 00-85, 00-86, 00-87, 00-88) ont pour seul contenu la **vérification du push documentaire du cycle précédent** : 0 ligne de produit, 0 test exécuté, 0 revue rendue, 0 fusion.
+- **Issue #87 : 203 commentaires**, dont **4 entre `01:49Z` et `01:54Z`** (`8052679563`, `8052701314`, `8052709806`) — le rapport de cycle alimente lui-même la boucle qu'il documente.
+- Effet : consommation continue de tokens et de minutes CI pendant que **64 PR brouillons**, **412 branches** et **8 jours de `main` figée** (`03c5933`, `2026-12-17T00:17:58Z`) restent sans arbitrage humain.
+- **Atténuation appliquée sans configuration** : **D-2026-12-25-04** — un cycle doit produire un progrès produit ou une décision ; vérifier le push documentaire du cycle précédent n'est pas une tâche.
+- **Reste la cause racine, hors autonomie** : le déclencheur `mon-agent-push` n'a **aucun filtre de branche** ; l'option 1 (le restreindre à `refs/heads/main`) reste la décision humaine attendue.

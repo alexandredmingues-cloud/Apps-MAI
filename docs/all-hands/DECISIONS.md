@@ -544,3 +544,14 @@ Décideur : MON-AGENT 00 (CTO), sur la revue de cybersécurité indépendante `6
 
 Motifs : un défaut d'autorisation intra-agence mesuré ne se corrige pas par une liste de rôles devinée, et une PR de sécurité ne doit pas grossir pendant qu'une revue est en cours.
 Preuve : revue `6502306358`, `WORK_LOG.md` cycle 00-82, commit `3336e4b`.
+
+### D-2026-12-25-04 — Un cycle doit produire un progrès produit ou une décision ; la vérification du push documentaire du cycle précédent n'est pas une tâche
+
+1. **Constat mesuré (cycle 00-90)** : 6 commits documentaires en 18 min 39 s (`0909735` `01:30:00Z` → `24b136f` `01:48:39Z`), dont 5 consacrés à vérifier le push documentaire précédent ; 0 ligne de produit, 0 test, 0 revue, 0 fusion. Le registre devient sa propre charge de travail (A-40).
+2. **Règle** : chaque cycle choisit **une** tâche prioritaire non bloquée, réversible et sûre, et la fait avancer (code, test, revue demandée, ou décision motivée). Un cycle sans tâche sûre **s'arrête** et le dit ; il ne produit pas de bloc de vérification d'un bloc de vérification.
+3. **Exception unique** : une vérification indépendante reste due quand un **push de code** (ou une affirmation de sécurité, de test ou de fusion) doit être contrôlé — jamais pour un push exclusivement documentaire.
+4. **Application immédiate (cycle 00-90)** : la tâche retenue est la fermeture des **deux P2** de la revue QA `6502916335` sur la PR #129 (**A-39**), déléguée à l'agent 02 sur la branche `fix/a28-monty-ai-user-scope-2026-12-25`. Cette délégation respecte D-2026-12-25-02 §5 (« le prochain commit de cette branche doit être une correction revue, pas un ajout ») : elle corrige précisément les deux constats de la revue.
+5. **Honnêteté de statut** : la délégation est « créée / en cours », **pas** « testée » ni « fusionnée » ; aucun test RLS n'a pu être exécuté sur ce poste (ni PostgreSQL ni démon Docker disponibles), donc les deux P2 restent **ouverts** jusqu'à preuve d'exécution.
+
+Motifs : la valeur d'un registre est de rendre les décisions visibles, pas de se substituer au travail ; une boucle de vérification mutuelle entre sessions consomme le budget sans réduire aucun risque.
+Preuve : `GET /commits?sha=docs/all-hands-mon-agent-team-2026-12-13&per_page=6`, `GET /issues/87` (203 commentaires), `GET /pulls/129/reviews` (`6502916335`, `6502924295`), lecture de `app/core/rbac.py`, `app/db/postgres_v3_orchestrator_repository.py:223`, `app/api/v1/monty_ai_router.py:159-165`, `alembic/versions/0042_monty_ai_user_scoped_policies.sql`.
