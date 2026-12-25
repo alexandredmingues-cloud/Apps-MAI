@@ -2625,3 +2625,71 @@ Agent : MON-AGENT 00 (CTO). Ordre de travail humain : issue #93, commentaire `20
 - **Fusionné** : non. **Déployé** : non. **Migration distante** : aucune.
 - **Non vérifié** : CI du SHA finale (en cours), revues 08/09 sur #129, comportement en production (B-001), protection réelle de `main` (B-002).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+
+## 2026-12-25T01:19–01:35Z — Cycle 00-83 : vérification indépendante du push `9daf214` (cycle 00-82)
+
+Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.
+
+### §1 — Le push
+
+- Commit **`9daf214d5abcdfbff4ae291dc843295ffe908fee`**, auteur **`openhands <openhands@all-hands.md>`**, committer **2026-12-25T01:18:48Z**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (`created: false`, `deleted: false`, **`forced: false`**), parent `608551ad511fd220c6acf93326e772fd5352d92d`.
+- **4 fichiers, `+88/−1`, tous documentaires** : `docs/all-hands/BLOCKERS.md` +7, `DECISIONS.md` +35, `STATUS.md` +3/−1, `WORK_LOG.md` +43. **Aucun code, aucune migration, aucun test, aucun workflow** (`git diff --numstat 608551a 9daf214`).
+- Ce n'est **pas** un push sur `main` : rien n'exige l'alerte du propriétaire.
+
+### §2 — CI du push (8 check-runs, `GET /commits/9daf214/check-runs`)
+
+| Job | Statut | Preuve |
+|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | `success` | job `159820994205`, **`Ran 556 tests in 113.766s` — `OK (skipped=11)`** + `Ran 4 tests in 1.386s` |
+| `Frontend Next.js Typecheck & Build` | `success` | job `159820994298`, 01:20:03Z |
+| `Firestore Security Rules` | `success` | job `159820994255`, 01:20:04Z |
+| `Android Release — Firebase stub & signing guard` | `success` | job `159820993918`, 01:19:29Z |
+| `Vercel Preview Comments` | `success` | 01:19:01Z |
+| `Supabase Preview` | `skipped` | 01:18:53Z |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **`failure` = B-003** | job `159820994302`, log lu : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` → `Process completed with exit code 4` |
+| `Emulator install, launch, auth & backend calls` | **`failure` = B-003** | job `159820994573` |
+
+- **Aucun échec lié au push** : les deux jobs rouges sont ceux de **B-003** (secret Firebase absent en CI), identiques sur `main` et sur toutes les branches ; le backend, seul job qui exécute la suite de tests, est vert. **Rien à corriger** : aucune branche de correctif créée, aucun test ajouté.
+
+### §3 — Contrôle des affirmations du cycle 00-82
+
+| Affirmation | Mesure du cycle 00-83 | Verdict |
+|---|---|---|
+| `main` = `03c5933` (2026-12-17T00:17:58Z), `protected: false`, `rulesets` `[]` | `GET /commits/main`, `/branches/main` (`protected: false`), `/rulesets` (`[]`) ; `/branches/main/protection` → **403** | exact |
+| 65 PR / 63 brouillons + #129 = 66 ; 24 issues ; 0 `APPROVED` | `GET /pulls?state=open` → **66 / 64** ; `GET /issues?state=open` → 90 dont **24** hors PR ; GraphQL `reviewDecision` → **0 `APPROVED`** | exact |
+| **411 branches** | `GET /branches?per_page=1` → `rel="last"` page **412** | **inexact, corrigé** |
+| PR #129 `draft`, tête `3336e4b`, base `fix/rls-demotion-rank-2026-12-23`, **4 fichiers `+789/−5`** | `GET /pulls/129` + `/pulls/129/files` (AGENTS.md +2/−2, wrapper +50, SQL +205, tests +532/−3) | exact |
+| CI `3336e4b` : Vercel `success`, Supabase `skipped`, Backend et Frontend **`in_progress` à 01:18Z** | `Frontend` **`success` à 01:18:40Z** ; `Backend tests with PostgreSQL 16` **`success` à 01:21:52Z** (job `159820398746`, **`Ran 609 tests in 169.653s` — `OK`**) | **partiellement inexact, corrigé** |
+| Migration `0042` : `down_revision = 0041`, `::text`, portes signée ET persistée, audit append-only, downgrade = `0031` | lecture du SQL et du wrapper : `revision = 0042_monty_ai_user_scoped`, `down_revision = 0041_persisted_role_tenant` ; **7 policies** (conversations 1 `FOR ALL`, mémoires SELECT/INSERT/UPDATE/DELETE, audit SELECT + INSERT **seulement**) ; `user_id = monty_current_user_id()::text` ; partage sous `monty_current_role()` **ET** `monty_persisted_role()` ; downgrade recréant les 3 policies `0031` à l'identique (expressions, `USING`/`WITH CHECK`) | exact |
+| 24 tests dans `MontyAiUserScopePolicyTests`, `HEAD_REVISION = 0042`, 2 références `AGENTS.md` | comptage statique du fichier : **24 `def test_`**, `HEAD_REVISION = "0042_monty_ai_user_scoped"`, `AGENTS.md` lignes 8 et 52 | exact |
+| Revue 08 `6502306358` du 2026-12-25T00:14:58Z sur `d146048` : 1 P2 + 5 P3, quatre endpoints | `GET /pulls/128/reviews` → revue présente, `COMMENTED`, `commit_id = d146048` ; corps : « **P2** (0 P1, 1 P2, 5 P3) », quatre endpoints, « ne doit pas bloquer la fusion de #128 » | exact |
+| `d146048` : 14 check-runs (11 `success`, 1 `skipped`, 2 `failure`) ; PR #128 6 fichiers `+935/−3` ; PR #4 intouchée | `GET /commits/d146048/check-runs` → `total_count = 14` (11/1/2) ; `GET /pulls/128` → 6 / +935/−3, `draft`, `unstable` ; `GET /pulls/4` → `open`, `draft`, `aed6a5501b` | exact |
+
+**Deux inexactitudes corrigées dans `STATUS.md` et `BLOCKERS.md`** : (1) **412 branches** et non 411 — la phrase « 411 branches (une de plus) » était arithmétiquement contradictoire ; (2) la CI de `3336e4b` **n'était pas en cours** : le `Frontend` avait fini 8 s avant le commit et le `Backend tests with PostgreSQL 16` a fini à 01:21:52Z avec **`Ran 609 tests` `OK`**, ce qui **corrobore indépendamment le comptage du cycle 00-82** et donne à la tête de #129 une **CI verte** — sans valeur de revue ni de fusion.
+
+### §4 — Ce qui n'a pas été reproduit, et pourquoi
+
+- Les **mesures locales** du cycle 00-82 (**17 rouges / 22** avant `0042`, **24/24** après, **4 mutations** à **9 / 5 / 4 / 1** rouges, `OK (skipped=19)`) **n'ont pas été rejouées** : ce poste n'a ni PostgreSQL (`psql`, `initdb`, `pg_ctl` absents) ni les dépendances backend (`fastapi` introuvable). Monter un cluster et installer `requirements.txt` pour rejouer une mesure déjà corroborée par la CI n'était pas proportionné à un push **documentaire**.
+- **Conséquence de méthode** : la CI prouve que **609 tests passent** sur `3336e4b` ; elle ne prouve **ni** la sensibilité des 24 tests (mutations), **ni** l'état « avant `0042` » (17 rouges), **ni** la vacuité des seeds. Ces trois points restent **déclarés par le cycle 00-82 et non contredits**, pas vérifiés ici.
+- **PR #129 : 0 revue** à 01:30Z (`GET /pulls/129/reviews` → `[]`) : les délégations 08 (`6c5a3b52…`) et 09 (`51432c3f…`) du cycle 00-82 ne sont **pas rendues**. Une CI verte sur une PR de sécurité sans revue n'autorise **aucune** fusion.
+
+### §5 — Statuts
+
+| Élément | Statut |
+|---|---|
+| Push `9daf214` | **vérifié** (contenu, auteur, branche, CI) — **aucun échec lié au push**, aucune correction de code nécessaire |
+| Contenu du cycle 00-82 | **exact sur 9 affirmations sur 11**, deux inexactitudes **corrigées** (branches, état CI de `3336e4b`) |
+| PR #129 (A-28) | **CI verte**, **brouillon**, **0 revue**, **non fusionnée**, **non déployée** |
+| PR #128 (A-33/A-35) | **brouillon**, **non fusionnée**, revue 08 sur la tête présente, revue 09 sur `d146048` **toujours absente** |
+| B-001 / B-002 / B-003 / B-004 | **inchangées** ; B-002 mieux étayée (`protected: false`) |
+| Documentation (PR #86) | mise à jour par ce cycle (cycle 00-83), **brouillon, non fusionnée** |
+
+### §6 — Preuves
+
+- `git diff --numstat 608551a 9daf214` → 4 fichiers, `+88/−1` ; `git log --oneline -6` → `9daf214`, `608551a`, `e5d7cba`, `1a82755`, `716cfca`, `b0b840d`.
+- CI push : `GET /commits/9daf214/check-runs` (8), jobs `159820994205` (backend, log lu : `Ran 556 tests in 113.766s`, `OK (skipped=11)`, + `Ran 4 tests in 1.386s`), `159820994302` et `159820994573` (B-003, log lu : `[FAIL] project_id=… exit code 4`).
+- CI #129 : `GET /commits/3336e4b/check-runs` (4) ; job `159820398746` log lu : `Ran 609 tests in 169.653s`, `OK`.
+- API : `/commits/main`, `/branches/main`, `/branches/main/protection` (403), `/rulesets` (`[]`), `/branches?per_page=1` (412), `/pulls?state=open` (66/64), `/issues?state=open` (24), GraphQL `reviewDecision` (0 `APPROVED`), `/pulls/129`, `/pulls/129/files`, `/pulls/129/reviews` (`[]`), `/pulls/128`, `/pulls/128/reviews` (5), `/commits/d146048/check-runs` (14), `/pulls/4`, `/issues/87` (185 commentaires, dernier `8050444468` du 2026-12-25T00:11:51Z = rapport du cycle 00-81, **aucun ordre humain nouveau**), `/issues/93` (24 commentaires, ordre du 2026-12-24T18:44:51Z).
+- Fichiers du dépôt distant lus via `raw.githubusercontent.com` sur `fix/a28-monty-ai-user-scope-2026-12-25` : `0042_monty_ai_user_scoped_policies.sql`, `0042_monty_ai_user_scoped_policies.py`, `tests/test_postgres_migrations_integration.py`, `AGENTS.md`, `0031_signed_rls_policy_residuals.sql`.
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+

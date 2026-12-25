@@ -197,6 +197,6 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 
 ## B-004 — re-mesure du 2026-12-25T01:18Z (cycle 00-82)
 
-- **65 PR ouvertes dont 63 brouillons** avant ce cycle, **66 avec la PR #129** créée par ce cycle (brouillon, empilée sur #128) ; **411 branches** (une de plus, `fix/a28-monty-ai-user-scope-2026-12-25`), **24 issues** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **0 PR `APPROVED`**.
+- **65 PR ouvertes dont 63 brouillons** avant ce cycle, **66 avec la PR #129** créée par ce cycle (brouillon, empilée sur #128) ; **411 branches** avant la branche `fix/a28-monty-ai-user-scope-2026-12-25`, donc **412** au 2026-12-25T01:20Z (mesuré au cycle 00-83 ; le cycle 00-82 écrivait « 411 branches (une de plus) », contradiction corrigée), **24 issues** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **0 PR `APPROVED`**.
 - La pile RLS passe à **deux familles** : #119 → #120 → #123 → #124 → #126 → #127 (sonde A-26/A-27) et #128 → **#129** (migrations 0040 → 0041 → 0042). La PR #129 est **la seule** à porter une migration dépendant d'une PR non fusionnée ; c'est la raison assumée de l'empilement (chaîne Alembic, D-2026-12-25-02 §8).
 - **Aucune branche supprimée, aucune PR fermée** : action irréversible hors autonomie. Décision attendue (inchangée) : option 1 (triage documentaire sans action destructive), ou 1 puis 2.
