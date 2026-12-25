@@ -207,7 +207,7 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - La pile RLS passe à **deux familles** : #119 → #120 → #123 → #124 → #126 → #127 (sonde A-26/A-27) et #128 → **#129** (migrations 0040 → 0041 → 0042). La PR #129 est **la seule** à porter une migration dépendant d'une PR non fusionnée ; c'est la raison assumée de l'empilement (chaîne Alembic, D-2026-12-25-02 §8).
 - **Aucune branche supprimée, aucune PR fermée** : action irréversible hors autonomie. Décision attendue (inchangée) : option 1 (triage documentaire sans action destructive), ou 1 puis 2.
 
-## B-007 — re-mesure du 2026-12-25T02:10Z (cycle 00-90) : la boucle s'est déplacée du code vers le registre
+## B-007 — re-mesure du 2026-12-25T02:05Z (cycle 00-90) : la boucle s'est déplacée du code vers le registre
 
 - **6 commits documentaires en 18 min 39 s** sur `docs/all-hands-mon-agent-team-2026-12-13` : `0909735` (`01:30:00Z`), `ab1b2a4` (`01:32:15Z`), `5e65bdc` (`01:36:31Z`), `caa177d` (`01:37:56Z`), `f9c6eaf` (`01:43:27Z`), `24b136f` (`01:48:39Z`) — `GET /commits?sha=docs/…&per_page=6`.
 - **5 de ces 6 commits** (cycles 00-83 §7, 00-84, 00-85, 00-86, 00-87, 00-88) ont pour seul contenu la **vérification du push documentaire du cycle précédent** : 0 ligne de produit, 0 test exécuté, 0 revue rendue, 0 fusion.
