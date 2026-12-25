@@ -2497,3 +2497,88 @@ Mutations exécutées sur des copies jetables hors dépôt (`/tmp/mut7`, `/tmp/m
 - Description de la PR #128 mise à jour (section « Commit `d146048` ») ; **titre inchangé**, PR **laissée en brouillon**, aucun `APPROVED`, **aucune fusion demandée**.
 - **A-37 (P3, ouverte)** : la revue 09 signale **13 policies agence sans aucune porte de rôle** (`agent_execution_logs`, `monty_ai_conversations/memories/pending_actions/audit_events`, `authorized_listing_feeds`, `authorized_feed_items`, `pre_etat_date_dossiers`, `agency_module_flags`, `lead_keyword_rules`, `scout_proposals`, `monty_price_index_configs/history`) : `agency_id = monty_current_agency_id()` seul. Exploitabilité **non mesurée** → prochaine priorité d'audit, hors périmètre de ce cycle.
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+
+## 2026-12-25T00:00–00:06Z — Cycle 00-81 : audit d'ouverture + mesure de l'exploitabilité de A-37
+
+Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). **Aucune fusion, aucune fermeture, aucun push sur `main`.** La mesure A-37 est une sonde **hors dépôt** (`/tmp/probe_a37.py`, `/tmp/probe_a37_write.py`), **non commitée** ; le seul commit du cycle est documentaire.
+
+### 1. Audit d'ouverture (lecture seule, API REST GitHub)
+
+| Élément | Mesure | Preuve |
+|---|---|---|
+| `main` | **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`**, 2026-12-17T00:17:58Z, **inchangée depuis 8 jours** | `GET /repos/.../commits/main` |
+| PR ouvertes | **65**, dont **63 brouillons** (non-brouillons : #1, #30) | `GET /pulls?state=open` |
+| Branches | **411** (+12 vs les 399 du cycle 00-80) | `GET /branches?per_page=1` → `rel="last"` page 411 |
+| Issues ouvertes | **24** | `GET /issues?state=open` (89 = 65 PR + 24 issues) |
+| Protection `main` | **HTTP 403** « Resource not accessible by integration » ; `GET /rulesets` → **`[]`** = **B-002** inchangée | 2 appels API |
+| PR #4 (Flutter) | `open`, `draft`, tête `aed6a5501b`, `updated_at` 2026-11-29T09:39:31Z — **intouchée** | `GET /pulls/4` |
+| PR #128 | tête **`d146048`** (inchangée), base `03c5933`, `draft=true`, `mergeable=true`/`unstable`, **6 fichiers `+935/−3`**, 3 commits | `GET /pulls/128` |
+| CI `d146048` | **14 check-runs** : 11 `success`, `Supabase Preview` `skipped`, **2 `failure`** = `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` = **B-003** | `GET /commits/d146048/check-runs` |
+| Revues #128 | **4, toutes `COMMENTED`** : `6489436323` (01:24:26Z), `6489443399` (01:25:22Z), `6489969925` (02:32:37Z, sur `0c77f89`), `6490045815` (02:42:24Z, sur `0c77f89`) → **aucune revue sur `d146048`** | `GET /pulls/128/reviews` |
+| Conversations de revue déléguées au cycle 00-80 | `GET /api/v1/app-conversations/{id}` renvoie **la page SPA HTML**, pas du JSON → **statut non vérifiable** ; **aucun commentaire de revue publié** depuis 02:42:24Z | appels API + `GET /pulls/128/reviews` |
+
+**Correction factuelle** : le cycle 00-80 annonçait « **13** check-runs » pour `d146048` ; l'API rend **`total_count = 14`** (dont 1 `skipped`). Corrigé dans `STATUS.md`.
+
+### 2. Tâche bornée : mesure de A-37 (13 policies agence sans porte de rôle)
+
+**Défaut visé** (ouvert au cycle 00-80 par la revue 09, exploitabilité non mesurée) : 13 policies de `0031_signed_rls_policy_residuals.sql` se réduisent à `USING (agency_id = monty_current_agency_id()) WITH CHECK (agency_id = monty_current_agency_id())`, sans aucune porte de rôle, alors que `0041` en durcit 18 autres. Tables : `agent_execution_logs`, `scout_proposals`, `pre_etat_date_dossiers`, `authorized_listing_feeds`, `authorized_feed_items`, `monty_ai_memories`, `monty_ai_conversations`, `monty_ai_pending_actions`, `monty_ai_audit_events`, `agency_module_flags`, `lead_keyword_rules`, `monty_price_index_configs`, `monty_price_index_history`.
+
+**Protocole** : poste neuf (PostgreSQL **17.12** installé pour ce cycle), base jetable `monty_test` (schéma vidé), `alembic upgrade head` → **`0041_persisted_role_tenant`** (tête unique, exit 0), secret HMAC provisionné par `SET ROLE monty_auth; SELECT monty_set_rls_context_secret(...)`, jetons signés par `app.core.security.create_access_token` (même secret), exécution sous `SET SESSION AUTHORIZATION monty_app` + `set_config('app.rls_context_token', ...)`. Une ligne par table dans l'agence A, propriété du directeur ; l'agence B sert de contrôle inter-agences.
+
+**Lecture — lignes visibles par identité**
+
+| Table | DIRECTOR ACTIVE | **BUYER ACTIVE (agence métier)** | **DIRECTOR sans adhésion** | BUYER agence B |
+|---|---|---|---|---|
+| 13 tables non durcies | 1 | **1 (13/13)** | **1 (13/13)** | 0 |
+| `crm_contacts` | 1 | **0** | **0** | 0 |
+| `properties` | 1 | **0** | **0** | 0 |
+| `audit_logs` | 1 | **0** | **0** | 0 |
+| `agency_notifications` | 1 | **0** | **0** | 0 |
+
+**Écriture — `rowcount` par identité**
+
+| Instruction | BUYER ACTIVE | DIRECTOR sans adhésion |
+|---|---|---|
+| `UPDATE agency_module_flags SET module_key='PIRATE'` | **1** | **1** |
+| `DELETE FROM lead_keyword_rules` | **1** | 0 *(ligne déjà supprimée par la sonde précédente)* |
+| `INSERT INTO monty_ai_memories` | **1** | **1** |
+| `UPDATE monty_price_index_history SET estimated_market_value=1` | **1** | **1** |
+| `UPDATE scout_proposals SET message_draft='PIRATE'` | **1** | **1** |
+
+**Lecture des résultats**
+1. **Confidentialité intra-agence** : un rôle **portail** (`BUYER`) membre d'une agence métier lit l'agence entière sur 13 tables, y compris `monty_ai_conversations` (`sanitized_prompt`, `response_text`), `monty_ai_memories`, `monty_ai_pending_actions`, `monty_ai_audit_events` et `agent_execution_logs`.
+2. **Révocation incomplète** : un jeton `DIRECTOR` dont l'adhésion a été **supprimée** conserve lecture **et** écriture sur ces 13 tables jusqu'à l'expiration du jeton (TTL 3600 s) — c'est exactement le défaut A-33, fermé sur 18 tables par `0040`/`0041`, **ouvert sur ces 13**.
+3. **Intégrité** : les policies étant `FOR ALL`, `USING` vaut `WITH CHECK` ; un `BUYER` peut donc modifier les drapeaux de modules, supprimer les règles de mots-clés, réécrire l'historique d'index de prix et les propositions de prospection de l'agence.
+4. **Isolation inter-agences intacte** : un `BUYER` de l'agence B ne lit **rien** de l'agence A → le défaut n'est **pas** une fuite entre tenants, il est **intra-agence**.
+5. **Atteignabilité API (mesurée par lecture de code, non par appel HTTP)** : `agency_memberships_role_check` et `agency_invites_role_check` autorisent `BUYER`/`SELLER` dans une agence métier ; `app/api/v1/monty_ai_router.py` expose `list_monty_ai_conversations` (l. 86), `list_monty_ai_memories` (l. 115), `upsert_monty_ai_memory` (l. 135), `delete_monty_ai_memory` (l. 167), `list_monty_ai_pending_actions` (l. 183) avec `get_current_tenant` **seul**, sans `require_permission`. La RLS est donc la **dernière** ligne de défense sur ces routes, et elle ne filtre pas le rôle.
+
+**Conclusion** : **A-37 passe de P3 à P2 mesuré** — confidentialité **et** intégrité intra-agence, **pas** de fuite inter-agences. Ce n'est pas un blocage P0 de la bêta, mais la revendication de D-2026-12-24-04 (« le privilège effectif est l'intersection du rôle signé et du rôle persisté ») **ne couvre que 18 des 31 policies agence**.
+
+### 3. Ce qui n'a pas été fait, et pourquoi
+
+- **Aucune migration `0042`** : la correction exige de choisir, table par table, quels rôles lisent et écrivent (`monty_ai_*`, `agency_module_flags`, `lead_keyword_rules`, `authorized_listing_feeds`, `pre_etat_date_dossiers` n'ont pas la même sensibilité). C'est un arbitrage métier/sécurité, pas une décision d'implémentation unilatérale ; l'écrire à l'aveugle risquerait de **retirer** un accès légitime (assistants, agents) ou d'en **ajouter** un.
+- **Aucun commit sur la branche de la PR #128** : ajouter une migration à une tête qui n'a **aucune revue** aurait encore décalé les revues et empilé un 8e niveau (A-17).
+- **Aucun test ajouté au dépôt** : la sonde n'est pas falsifiable en l'état (elle mesure, elle n'assertionne pas) ; la transformer en test de non-régression suppose la matrice de rôles, donc la décision du point précédent.
+
+### 4. Délégation (1 sur 2 autorisées)
+
+- **Agent 08 (cybersécurité indépendant)** — conversation **`99f64b757c3d45269931f5b996cfab96`**, créée **2026-12-25T00:05:52Z**, statut **`WORKING`**. Mission autoportante : reproduire ou infirmer la mesure sur `d146048`, établir l'atteignabilité par l'API réelle, proposer la **matrice de rôles par table** (lecture/écriture), rendre un verdict de gravité et dire si le défaut doit bloquer la fusion de #128. Limites rappelées : aucun push, aucun commit, aucune migration, aucune policy modifiée, PR #4 intouchée.
+- **Verdict non rendu à 00:06Z** — aucun résultat ne peut être revendiqué.
+
+### 5. Statuts
+
+| Élément | Statut |
+|---|---|
+| A-37 (13 policies agence sans porte de rôle) | **mesurée** (P2, intra-agence, lecture + écriture) — **non corrigée**, **non testée en régression**, **non fusionnée** |
+| PR #128 (A-33 + A-35) | **traitée, testée (585 OK), CI verte hors B-003, non fusionnée**, **aucune revue sur la tête `d146048`** |
+| PR #86 (documentation) | mise à jour par ce cycle, **brouillon, non fusionnée** |
+| B-001 / B-002 / B-003 | **inchangées**, hors de portée d'un agent |
+| Matrice de rôles A-37 | **déléguée** (agent 08), non rendue |
+
+### 6. Preuves
+
+- Sonde lecture : `/tmp/probe_a37.py` (hors dépôt) — 4 identités × 17 tables, sorties reproduites au §2.
+- Sonde écriture : `/tmp/probe_a37_write.py` (hors dépôt) — 2 identités × 5 instructions.
+- `alembic upgrade head` : `0041_persisted_role_tenant` (exit 0) sur base vidée.
+- API : `GET /pulls/128`, `/pulls/128/reviews`, `/commits/d146048/check-runs` (`total_count=14`), `/branches?per_page=1` (411), `/issues/87/comments` (dernier `8018985366`, 2026-12-24T03:24:10Z).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
