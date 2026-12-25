@@ -326,6 +326,163 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
 
 
 @unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test PostgreSQL réel ignoré.")
+class MontyAiMemoryScopeApplicationTests(unittest.IsolatedAsyncioTestCase):
+    """[A-28 / P2-1] Le choix de scope mémoire ne provoque jamais un 500 d'isolation RLS.
+
+    Le repository accordait le scope AGENCY sur `PROPERTY_READ` : un ASSISTANT (rôle sans
+    `AI_ASSISTANT_PRO`) tentait un INSERT AGENCY refusé par la policy 0042, et une édition
+    de mémoire AGENCY sans scope explicite réécrivait le scope en USER (refus WITH CHECK).
+    Les deux parcours doivent désormais aboutir ou renvoyer 403, jamais 500 — et jamais en
+    élargissant la lecture.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        _upgrade_and_provision_rls_secret()
+
+    async def _agency_with_members(self, auth: PostgresAuthRepository, label: str, *roles: str):
+        suffix = uuid.uuid4().hex[:10]
+        director = await auth.register_agency_director(
+            agency_name=f"Agence {label} {suffix}",
+            email=f"{label.lower()}.{suffix}@monty-test.fr",
+            password="MontySecurePassword2026!",
+            display_name=f"Directeur {label}",
+            city="Lyon",
+            settings=load_settings(),
+        )
+        members: dict[str, str] = {}
+        for role in roles:
+            user_id = str(uuid.uuid4())
+            self._insert_active_member(
+                director.agency_id, user_id, role, f"{role.lower()}.{suffix}@monty-test.fr"
+            )
+            members[role] = user_id
+        return director, members
+
+    def _insert_active_member(self, agency_id: str, user_id: str, role: str, email: str) -> None:
+        dsn = _sync_url().replace("postgresql+psycopg://", "postgresql://", 1)
+        with psycopg.connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO users (id, email, password_hash, display_name) VALUES (%s, %s, 'hash', %s)",
+                    (user_id, email, role),
+                )
+                cur.execute(
+                    "INSERT INTO agency_memberships (agency_id, user_id, role, status) "
+                    "VALUES (%s, %s, %s, 'ACTIVE')",
+                    (agency_id, user_id, role),
+                )
+            conn.commit()
+
+    async def test_assistant_writing_an_agency_memory_gets_a_user_scoped_memory(self) -> None:
+        """Le frontend envoie `memScope='AGENCY'` par défaut : l'assistant retombe en USER."""
+        from app.api.v1.monty_ai_router import UpsertMemoryRequest, upsert_monty_ai_memory
+
+        engine = create_async_engine(normalize_async_pg_url(_TEST_DB_URL), pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            agency, members = await self._agency_with_members(
+                PostgresAuthRepository(sf), "MemAssistant", "ASSISTANT"
+            )
+            ctx = TenantContext(
+                user_id=members["ASSISTANT"], agency_id=agency.agency_id, role=MontyRole.ASSISTANT
+            )
+            created = await upsert_monty_ai_memory(
+                UpsertMemoryRequest(scope="AGENCY", title="Note agence", content="Contenu assistant"),
+                ctx,
+                sf,
+            )
+            self.assertEqual(created["scope"], "USER")
+            self.assertEqual(created["user_id"], members["ASSISTANT"])
+            async with tenant_db_session(sf, ctx) as session:
+                persisted = (
+                    await session.execute(
+                        text("SELECT scope FROM monty_ai_memories WHERE id = CAST(:id AS uuid)"),
+                        {"id": created["id"]},
+                    )
+                ).scalar_one()
+            self.assertEqual(persisted, "USER")
+        finally:
+            await engine.dispose()
+
+    async def test_agent_editing_an_agency_memory_keeps_the_persisted_scope(self) -> None:
+        """Sans scope explicite (défaut USER), la mémoire AGENCY d'un collègue reste AGENCY."""
+        from app.api.v1.monty_ai_router import UpsertMemoryRequest, upsert_monty_ai_memory
+        from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
+
+        engine = create_async_engine(normalize_async_pg_url(_TEST_DB_URL), pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            agency, members = await self._agency_with_members(
+                PostgresAuthRepository(sf), "MemAgency", "AGENT"
+            )
+            ctx_director = TenantContext(
+                user_id=agency.user_id, agency_id=agency.agency_id, role=MontyRole.DIRECTOR
+            )
+            ctx_agent = TenantContext(
+                user_id=members["AGENT"], agency_id=agency.agency_id, role=MontyRole.AGENT
+            )
+            repo = PostgresV3OrchestratorRepository(sf)
+            shared = await repo.upsert_memory(
+                ctx_director, scope="AGENCY", title="Connaissance agence", content="version 1"
+            )
+            self.assertEqual(shared.scope, "AGENCY")
+
+            updated = await upsert_monty_ai_memory(
+                UpsertMemoryRequest(memory_id=shared.id, title="Connaissance agence", content="version 2"),
+                ctx_agent,
+                sf,
+            )
+            self.assertEqual(updated["scope"], "AGENCY")
+            self.assertEqual(updated["content"], "version 2")
+            self.assertEqual(updated["user_id"], agency.user_id)
+        finally:
+            await engine.dispose()
+
+    async def test_demoted_agent_token_gets_403_instead_of_500(self) -> None:
+        """Jeton AGENT, adhésion persistée ASSISTANT : refus RLS traduit en 403 explicite."""
+        from fastapi import HTTPException
+
+        from app.api.v1.monty_ai_router import (
+            _is_rls_privilege_error,
+            UpsertMemoryRequest,
+            upsert_monty_ai_memory,
+        )
+
+        engine = create_async_engine(normalize_async_pg_url(_TEST_DB_URL), pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            agency, members = await self._agency_with_members(
+                PostgresAuthRepository(sf), "MemDemoted", "ASSISTANT"
+            )
+            ctx = TenantContext(
+                user_id=members["ASSISTANT"], agency_id=agency.agency_id, role=MontyRole.AGENT
+            )
+            with self.assertRaises(HTTPException) as caught:
+                await upsert_monty_ai_memory(
+                    UpsertMemoryRequest(scope="AGENCY", title="Note agence", content="Contenu rétrogradé"),
+                    ctx,
+                    sf,
+                )
+            self.assertEqual(caught.exception.status_code, 403)
+            self.assertIn("RLS", caught.exception.detail)
+            self.assertTrue(
+                _is_rls_privilege_error(caught.exception.__cause__),
+                "l'exception d'origine doit être reconnue comme un refus de privilège (SQLSTATE 42501)",
+            )
+            async with tenant_db_session(sf, ctx) as session:
+                rows = (
+                    await session.execute(
+                        text("SELECT count(*) FROM monty_ai_memories WHERE agency_id = CAST(:a AS uuid)"),
+                        {"a": agency.agency_id},
+                    )
+                ).scalar_one()
+            self.assertEqual(rows, 0, "aucune mémoire ne doit être écrite par un jeton rétrogradé")
+        finally:
+            await engine.dispose()
+
+
+@unittest.skipUnless(_TEST_DB_URL, "TEST_DATABASE_URL non défini : test PostgreSQL réel ignoré.")
 class PostgresBuyerMatchNotificationTests(unittest.IsolatedAsyncioTestCase):
     """P0-1 : en mode PostgreSQL, la création d'un acquéreur émet BUYER_MATCH_FOUND."""
 

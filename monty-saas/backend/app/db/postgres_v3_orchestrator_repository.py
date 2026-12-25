@@ -220,7 +220,7 @@ class PostgresV3OrchestratorRepository:
         clean_content = redact_direct_pii_for_ai(InputSanitizer.sanitize_text(content, 2000))
         if not clean_title or not clean_content:
             raise ValueError("Titre et contenu mémoire obligatoires.")
-        norm_scope = "AGENCY" if scope.upper() == "AGENCY" and ctx.has_permission(Permission.PROPERTY_READ) else "USER"
+        norm_scope = "AGENCY" if scope.upper() == "AGENCY" and ctx.has_permission(Permission.AI_ASSISTANT_PRO) else "USER"
         ret_date = date.today() + timedelta(days=365)
 
         async with self._open_tenant_session(ctx) as session:
@@ -232,14 +232,19 @@ class PostgresV3OrchestratorRepository:
                     )
                 ).mappings().first()
                 if existing is not None:
-                    if str(existing["scope"]) == "USER" and str(existing["user_id"]) != ctx.user_id:
+                    persisted_scope = str(existing["scope"])
+                    if persisted_scope == "USER" and str(existing["user_id"]) != ctx.user_id:
                         raise PermissionError("Mémoire personnelle appartenant à un autre utilisateur.")
+                    if persisted_scope == "AGENCY" and not ctx.has_permission(Permission.AI_ASSISTANT_PRO):
+                        raise PermissionError("Mémoire d'agence réservée au staff Monty AI Pro.")
+                    # Le scope persisté fait foi : réécrire une mémoire AGENCY en USER
+                    # déclencherait un refus WITH CHECK de la policy 0042 (SQLSTATE 42501).
                     row = (
                         await session.execute(
                             self._text(
                                 """
                                 UPDATE monty_ai_memories
-                                SET scope = :scope, title = :title, content = :content,
+                                SET title = :title, content = :content,
                                     source_ref = :source_ref, updated_at = now()
                                 WHERE id = CAST(:mid AS uuid)
                                 RETURNING id, agency_id, user_id, scope, title, content,
@@ -248,7 +253,6 @@ class PostgresV3OrchestratorRepository:
                             ),
                             {
                                 "mid": memory_id,
-                                "scope": norm_scope,
                                 "title": clean_title,
                                 "content": clean_content,
                                 "source_ref": InputSanitizer.sanitize_text(source_ref, 120),
