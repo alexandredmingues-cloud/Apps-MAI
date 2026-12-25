@@ -25,6 +25,35 @@ def _use_pg(sf: Any, ctx: TenantContext) -> bool:
     return use_postgres_tenant_store(sf, ctx.agency_id)
 
 
+_RLS_MEMORY_DENIED_DETAIL = (
+    "Écriture refusée par l'isolation RLS de Monty AI : votre rôle ne dispose pas du "
+    "privilège requis pour ce périmètre de mémoire (mémoire d'agence réservée au staff "
+    "Monty AI Pro, ou rôle signé différent du rôle persisté)."
+)
+
+
+def _is_rls_privilege_error(exc: BaseException) -> bool:
+    """Détecte un refus RLS (SQLSTATE 42501) à travers SQLAlchemy, asyncpg ou psycopg."""
+    try:
+        from psycopg.errors import InsufficientPrivilege as _InsufficientPrivilege
+    except Exception:  # psycopg absent (déploiement asyncpg seul) : on se rabat sur le code SQLSTATE
+        _InsufficientPrivilege = None  # type: ignore[assignment]
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if _InsufficientPrivilege is not None and isinstance(current, _InsufficientPrivilege):
+            return True
+        if getattr(current, "sqlstate", None) == "42501":
+            return True
+        if getattr(current, "pgcode", None) == "42501":
+            return True
+        if getattr(current, "code", None) == "42501":
+            return True
+        current = getattr(current, "orig", None) or current.__cause__ or current.__context__
+    return False
+
+
 class MontyAIChatRequest(BaseModel):
     prompt: str = Field(min_length=2, max_length=4000)
     task_type: MontyAITaskType = MontyAITaskType.CONVERSATION
@@ -160,6 +189,12 @@ async def upsert_monty_ai_memory(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        if _is_rls_privilege_error(exc):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=_RLS_MEMORY_DENIED_DETAIL
+            ) from exc
+        raise
     return m.__dict__
 
 
@@ -176,6 +211,12 @@ async def delete_monty_ai_memory(
             removed = monty_ai_core.memory_manager.delete_memory(ctx, memory_id)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except Exception as exc:
+        if _is_rls_privilege_error(exc):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=_RLS_MEMORY_DENIED_DETAIL
+            ) from exc
+        raise
     return {"removed": removed, "memory_id": memory_id}
 
 

@@ -627,7 +627,7 @@ class AIMemoryManager:
         clean_content = redact_direct_pii_for_ai(InputSanitizer.sanitize_text(content, 2000))
         if not clean_title or not clean_content:
             raise ValueError("Titre et contenu mémoire obligatoires.")
-        norm_scope = "AGENCY" if scope.upper() == "AGENCY" and ctx.has_permission(Permission.PROPERTY_READ) else "USER"
+        norm_scope = "AGENCY" if scope.upper() == "AGENCY" and ctx.has_permission(Permission.AI_ASSISTANT_PRO) else "USER"
         now = datetime.now(timezone.utc).isoformat()
         ret = (date.today() + timedelta(days=365)).isoformat()
         if memory_id and memory_id in self._entries:
@@ -635,9 +635,10 @@ class AIMemoryManager:
             ctx.assert_same_agency(existing.agency_id)
             if existing.scope == "USER" and existing.user_id != ctx.user_id:
                 raise PermissionError("Mémoire personnelle appartenant à un autre utilisateur.")
+            if existing.scope == "AGENCY" and not ctx.has_permission(Permission.AI_ASSISTANT_PRO):
+                raise PermissionError("Mémoire d'agence réservée au staff Monty AI Pro.")
             existing.title = clean_title
             existing.content = clean_content
-            existing.scope = norm_scope
             existing.updated_at = now
             return existing
         entry = AIMemoryEntry(
