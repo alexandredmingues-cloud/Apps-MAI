@@ -2626,7 +2626,7 @@ Agent : MON-AGENT 00 (CTO). Ordre de travail humain : issue #93, commentaire `20
 - **Non vérifié** : CI du SHA finale (en cours), revues 08/09 sur #129, comportement en production (B-001), protection réelle de `main` (B-002).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune donnée réelle, aucun secret, PR #4 intouchée.**
 
-## 2026-12-25T01:19–01:35Z — Cycle 00-83 : vérification indépendante du push `9daf214` (cycle 00-82)
+## 2026-12-25T01:19–01:24Z — Cycle 00-83 : vérification indépendante du push `9daf214` (cycle 00-82)
 
 Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.
 
@@ -2671,7 +2671,7 @@ Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-
 
 - Les **mesures locales** du cycle 00-82 (**17 rouges / 22** avant `0042`, **24/24** après, **4 mutations** à **9 / 5 / 4 / 1** rouges, `OK (skipped=19)`) **n'ont pas été rejouées** : ce poste n'a ni PostgreSQL (`psql`, `initdb`, `pg_ctl` absents) ni les dépendances backend (`fastapi` introuvable). Monter un cluster et installer `requirements.txt` pour rejouer une mesure déjà corroborée par la CI n'était pas proportionné à un push **documentaire**.
 - **Conséquence de méthode** : la CI prouve que **609 tests passent** sur `3336e4b` ; elle ne prouve **ni** la sensibilité des 24 tests (mutations), **ni** l'état « avant `0042` » (17 rouges), **ni** la vacuité des seeds. Ces trois points restent **déclarés par le cycle 00-82 et non contredits**, pas vérifiés ici.
-- **PR #129 : 0 revue** à 01:30Z (`GET /pulls/129/reviews` → `[]`) : les délégations 08 (`6c5a3b52…`) et 09 (`51432c3f…`) du cycle 00-82 ne sont **pas rendues**. Une CI verte sur une PR de sécurité sans revue n'autorise **aucune** fusion.
+- **PR #129 : 0 revue** à 01:23Z (`GET /pulls/129/reviews` → `[]`) : les délégations 08 (`6c5a3b52…`) et 09 (`51432c3f…`) du cycle 00-82 ne sont **pas rendues**. Une CI verte sur une PR de sécurité sans revue n'autorise **aucune** fusion.
 
 ### §5 — Statuts
 
