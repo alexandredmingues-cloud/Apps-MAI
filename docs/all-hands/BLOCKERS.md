@@ -195,6 +195,12 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - Branche documentaire : **PR #86** toujours `open`, **brouillon**, tête `0e0d6c1` (`00:40:39Z`), 8 fichiers. Trois commits s'y sont ajoutés en 5 minutes (`a3b87e5`, `0e0d6c1`, présent commit) : la boucle documentaire B-007 continue à chaque webhook `push` de la branche elle-même.
 - Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
 
+## B-004 — re-mesure du 2026-12-25T01:31Z (cycle 00-84)
+
+- **66 PR ouvertes dont 64 brouillons**, **412 branches**, **24 issues**, **0 PR `APPROVED`** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement), `protected: false`, `rulesets` `[]`, `protection` **403**.
+- Aucun mouvement de backlog pendant les cycles 00-82 → 00-84 (deux PR/commits documentaires, une branche déjà comptée). La dette reste **entière** : 64 brouillons empilés, dont la pile RLS #119 → #120 → #123 → #124 → #126 → #127 et #128 → #129.
+- **Aucune branche supprimée, aucune PR fermée** (action irréversible hors autonomie). Décision attendue (inchangée) : option 1 (triage documentaire sans action destructive), ou 1 puis 2.
+
 ## B-004 — re-mesure du 2026-12-25T01:18Z (cycle 00-82)
 
 - **65 PR ouvertes dont 63 brouillons** avant ce cycle, **66 avec la PR #129** créée par ce cycle (brouillon, empilée sur #128) ; **411 branches** avant la branche `fix/a28-monty-ai-user-scope-2026-12-25`, donc **412** au 2026-12-25T01:20Z (mesuré au cycle 00-83 ; le cycle 00-82 écrivait « 411 branches (une de plus) », contradiction corrigée), **24 issues** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **0 PR `APPROVED`**.
