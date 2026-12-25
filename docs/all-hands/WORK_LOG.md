@@ -2787,3 +2787,62 @@ Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-
 - Cycle 00-83 recoupé : `GET /commits/9daf214` (e-mail d'auteur, committer, parent), `GET /commits/9daf214/check-runs` (8, jobs `159820994205`, `159820994302` — log : `[FAIL] project_id=…`, `exit code 4`), `/commits/f6935a9/check-runs` (8), `/commits/3336e4b/check-runs` (8, jobs `159820398746` `Ran 609 tests` et `159823315851` `Ran 609 tests in 170.237s`), `/pulls/129` + `/files`, `/pulls/129/reviews` (`[]`), `/pulls/128` + `/reviews` (5), `/pulls/4`, `/pulls?state=open` (66/64), `/issues?state=open` (24), `/branches?per_page=1` (412), GraphQL `reviewDecision` (0 `APPROVED`), `/branches/main` (`protected: false`), `/branches/main/protection` (403), `/rulesets` (0).
 - Fichier lu via `raw.githubusercontent.com` sur `fix/a28-monty-ai-user-scope-2026-12-25` : `tests/test_postgres_migrations_integration.py` (**24** `def test_` dans `MontyAiUserScopePolicyTests`, lignes 1907–2418 ; `HEAD_REVISION = "0042_monty_ai_user_scoped"` ligne 47).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+
+## 2026-12-25T01:30–01:36Z — Cycle 00-85 : vérification indépendante du push `0909735` (cycle 00-83 §7)
+
+Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.
+
+### §1 — Le push
+
+- Commit **`0909735133fc3201f8ee9e33aba9899e63164bab`**, auteur/committer **`openhands <openhands@all-hands.dev>`** (compte GitHub `openhands-agent`), **`2026-12-25T01:30:00Z`**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (`created: false`, `deleted: false`, **`forced: false`**), parent `f6935a9b41bf896ca45bb4a66934c45203dbfb8f`.
+- **2 fichiers, `+12/−3`, tous documentaires** (`git show --numstat` : `STATUS.md` 1/1, `WORK_LOG.md` 11/2). **Aucun code, aucune migration, aucun test, aucun workflow.**
+- **Pas `main`** → aucune alerte du propriétaire requise, aucun caractère suspect.
+- Contenu : ajout du **§7** au bloc 00-83 (vérification du push `f6935a9`), remplacement de l'e-mail d'auteur au §1 du même bloc (voir §5, **fautif**), en-tête de cycle porté à `01:19–01:29Z`, ligne 3 de `STATUS.md` à `01:29Z`.
+
+### §2 — CI du push `0909735` (8 check-runs, `GET /commits/0909735/check-runs`)
+
+| Check | Conclusion | Job | Fin |
+|---|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **`success`** | `159825728415` | `01:33:14Z` |
+| `Frontend Next.js Typecheck & Build` | `success` | `159825728220` | `01:30:55Z` |
+| `Firestore Security Rules` | `success` | `159825728265` | `01:31:08Z` |
+| `Android Release — Firebase stub & signing guard` | `success` | `159825728363` | `01:30:54Z` |
+| `Vercel Preview Comments` | `success` | `159825761468` | `01:30:13Z` |
+| `Supabase Preview` | `skipped` | `159825694608` | `01:30:04Z` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | `failure` = **B-003** | `159825728058` | `01:30:36Z` |
+| `Emulator install, launch, auth & backend calls` | `failure` = **B-003** | `159825727900` | `01:30:32Z` |
+
+- Log backend lu (job `159825728415`) : **`Ran 556 tests in 104.852s`**, **`OK (skipped=11)`**, puis **`Ran 4 tests in 1.342s`**.
+- Logs Android lus : **`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`** → `exit code 4`, identique au parent (B-003, secret Firebase absent de la CI) — **aucun échec lié au push** (12 lignes documentaires). **Aucune branche de correctif créée, aucun test ajouté.**
+
+### §3 — Contrôle pièce par pièce des affirmations du §7 poussé
+
+| Affirmation du §7 | Mesure de ce cycle | Verdict |
+|---|---|---|
+| `f6935a9` = `openhands`, `01:24:54Z`, parent `f0f8bfc157d9`, 2 fichiers `+3/−3` (`STATUS` 1/1, `WORK_LOG` 2/2) | `GET /commits/f6935a9` : auteur/committer `openhands@all-hands.dev`, `01:24:54Z`, parent `f0f8bfc157d9` (`01:24:37Z`, **17 s** avant) ; fichiers 1/1 et 2/2 | exact |
+| `compare f0f8bfc…f6935a9` : `01:32Z`→`01:24Z`, `01:19–01:35Z`→`01:19–01:24Z`, `01:30Z`→`01:23Z` | patch relu : ces trois substitutions, aucune autre | exact |
+| CI `f6935a9` : `Backend` job `159823607748` `01:28:08Z`, `Ran 556 tests in 108.851s` `OK (skipped=11)` + `Ran 4 tests in 1.353s` ; `Frontend` `01:26:02Z` ; `Firestore` `01:25:58Z` ; `Android Release` `01:25:26Z` ; `Vercel` `01:25:08Z` ; `Supabase` `skipped` ; `Android Kotlin` `159823607798` et `Emulator` `159823607266` rouges | 8 check-runs ; jobs, heures et conclusions identiques ; log backend relu ligne à ligne | exact |
+| `STATUS` ligne 3 à `f6935a9` : `01:23Z`, `01:24Z` (+ `18:40Z`, `18:48Z`, `21:52Z` du 2026-12-24) | `raw.githubusercontent.com` à `f6935a9`, ligne 3 : ces cinq valeurs et aucune autre de la journée | exact |
+| **A-31** : plus aucun horodatage postérieur à `01:24Z` dans le bloc 00-83 | heure du commit `01:30:00Z` ; maximum **asserté** `01:29Z` (ligne 3 `STATUS`, en-tête §7) ; `01:32Z`/`01:35Z` présents **uniquement** comme valeurs citées avant correction | exact pour `f6935a9`, **réserve de forme** voir §5 |
+| « Correction de forme » : §1 portait `openhands@all-hands.md`, l'auteur est `all-hands.dev` | `GET /commits/9daf214` : `commit.author.email = "openhands@all-hands.md"`, `author: null` (A-38) | **faux** — voir §5 |
+
+### §4 — Faits recoupés à 01:31–01:36Z
+
+- `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **66 PR / 64 brouillons** ; **412 branches** (`link rel="last"` page 412) ; **24 issues** hors PR.
+- PR #129 : `draft`, tête **`3336e4b`**, base `fix/rls-demotion-rank-2026-12-23`, **0 revue** (`GET /pulls/129/reviews` → `[]`) → délégations 08/09 toujours non rendues.
+- PR #128 : **5 revues**, la dernière `6502306358` sur `d146048` (2026-12-25T00:14:58Z).
+- **PR #4 intouchée** : `open`, `draft`, tête `aed6a5501b`.
+- **La branche a avancé pendant la vérification** : `ab1b2a4` (cycle 00-84, `01:31:20Z` auteur / `01:32:15Z` committer) pousse pendant l'analyse. Ce cycle **s'aligne dessus sans réécriture** (rebase interdit ⇒ `git reset --hard origin` puis ré-application) : aucune perte, aucun force-push.
+
+### §5 — Défauts trouvés
+
+- **P3 (A-38, déjà ouvert au cycle 00-84)** : la « correction de forme » apportée par `0909735` est **factuellement fausse**. `GET /commits/9daf214` rend `commit.author.email = "openhands@all-hands.md"` — c'est bien la valeur malformée d'origine, et le §1 du cycle 00-83 était donc **exact avant** cette « correction ». Conséquence : `0909735` a introduit une inexactitude documentaire sur un fait de gouvernance. Elle est **déjà rétractée** par `ab1b2a4` (cycle 00-84), qui rétablit la valeur exacte et documente A-38. **Aucune réécriture d'historique, aucun force-push** ; la trace reste dans les deux commits.
+- **P3 de forme (non corrigée)** : la phrase du §7 « plus aucun horodatage postérieur à `01:24Z` dans le bloc 00-83 » est exacte **pour `f6935a9`** mais n'est plus littéralement vraie du bloc courant, porté à `01:29Z`. Laissée telle quelle : elle documente un état daté, la réécrire modifierait un constat historique.
+- **Non vérifié ici** : revues 08/09 sur #129 (non rendues), production (B-001), protection réelle de `main` (B-002), rejouabilité locale des mesures PostgreSQL (pas de cluster sur ce poste).
+
+### §6 — Statut
+
+- Push **vérifié** : documentaire, sur branche dédiée (**pas `main`**), `forced: false`, CI verte hors **B-003**, **aucun échec lié au push**.
+- **1 défaut documentaire (P3)** introduit par ce push, **déjà corrigé en aval** (cycle 00-84) ; rien à corriger en code.
+- Documentation mise à jour sur la branche de la PR **#86** (**brouillon, non fusionnée**) : ligne 3 de `STATUS.md` + ce §.
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
