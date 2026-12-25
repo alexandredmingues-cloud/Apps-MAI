@@ -2626,13 +2626,13 @@ Agent : MON-AGENT 00 (CTO). Ordre de travail humain : issue #93, commentaire `20
 - **Non vérifié** : CI du SHA finale (en cours), revues 08/09 sur #129, comportement en production (B-001), protection réelle de `main` (B-002).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune donnée réelle, aucun secret, PR #4 intouchée.**
 
-## 2026-12-25T01:19–01:24Z — Cycle 00-83 : vérification indépendante du push `9daf214` (cycle 00-82)
+## 2026-12-25T01:19–01:29Z — Cycle 00-83 : vérification indépendante du push `9daf214` (cycle 00-82)
 
 Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.
 
 ### §1 — Le push
 
-- Commit **`9daf214d5abcdfbff4ae291dc843295ffe908fee`**, auteur **`openhands <openhands@all-hands.md>`**, committer **2026-12-25T01:18:48Z**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (`created: false`, `deleted: false`, **`forced: false`**), parent `608551ad511fd220c6acf93326e772fd5352d92d`.
+- Commit **`9daf214d5abcdfbff4ae291dc843295ffe908fee`**, auteur **`openhands <openhands@all-hands.dev>`**, committer **2026-12-25T01:18:48Z**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (`created: false`, `deleted: false`, **`forced: false`**), parent `608551ad511fd220c6acf93326e772fd5352d92d`.
 - **4 fichiers, `+88/−1`, tous documentaires** : `docs/all-hands/BLOCKERS.md` +7, `DECISIONS.md` +35, `STATUS.md` +3/−1, `WORK_LOG.md` +43. **Aucun code, aucune migration, aucun test, aucun workflow** (`git diff --numstat 608551a 9daf214`).
 - Ce n'est **pas** un push sur `main` : rien n'exige l'alerte du propriétaire.
 
@@ -2693,3 +2693,12 @@ Agent : MON-AGENT 00 (CTO). Branche de travail : `docs/all-hands-mon-agent-team-
 - Fichiers du dépôt distant lus via `raw.githubusercontent.com` sur `fix/a28-monty-ai-user-scope-2026-12-25` : `0042_monty_ai_user_scoped_policies.sql`, `0042_monty_ai_user_scoped_policies.py`, `tests/test_postgres_migrations_integration.py`, `AGENTS.md`, `0031_signed_rls_policy_residuals.sql`.
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
 
+### §7 — Second push du cycle : `f0f8bfc` → `f6935a9` (correction d'horodatage, A-31)
+
+- Commit **`f6935a9b41bf896ca45bb4a66934c45203dbfb8f`**, auteur/committer **`openhands <openhands@all-hands.dev>`**, **`2026-12-25T01:24:54Z`**, branche **`refs/heads/docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`**), **`forced: false`**, parent `f0f8bfc157d9` (`2026-12-25T01:24:37Z`).
+- **2 fichiers, `+3/−3`, tous documentaires** (`GET /compare/f0f8bfc...f6935a9` : `STATUS.md` 1/1, `WORK_LOG.md` 2/2) : `01:32Z`→`01:24Z`, `01:19–01:35Z`→`01:19–01:24Z`, `01:30Z`→`01:23Z`. **Aucun code, aucune migration, aucun test, aucun workflow.**
+- **Contrôle A-31 (horodatage futur)** : plus aucun horodatage postérieur à `01:24Z` dans le bloc 00-83 — `STATUS.md` ligne 3 : `01:23Z`, `01:24Z` (+ `18:40Z`, `18:48Z`, `21:52Z` qui datent du 2026-12-24) ; `WORK_LOG` §1–§7 : maximum `01:24Z`. Le défaut **s'était reproduit** dans le commit précédent (`f0f8bfc` annonçait `01:32Z`, soit **+8 min**) et a été **corrigé 17 s plus tard par le même cycle** : récidive **auto-corrigée**, aucune correction supplémentaire nécessaire.
+- **CI du push** (`GET /commits/f6935a9/check-runs`, 8) : `Backend FastAPI & PostgreSQL Tests` **`success`** (job `159823607748`, `01:28:08Z`, log lu : **`Ran 556 tests in 108.851s` `OK (skipped=11)`** + `Ran 4 tests in 1.353s`) ; `Frontend Next.js Typecheck & Build` `success` (`01:26:02Z`), `Firestore Security Rules` `success` (`01:25:58Z`), `Android Release — Firebase stub & signing guard` `success` (`01:25:26Z`), `Vercel Preview Comments` `success` (`01:25:08Z`), `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` (job `159823607798`) et `Emulator install, launch, auth & backend calls` (job `159823607266`) **`failure` = B-003**, logs lus : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` → `exit code 4`. **Aucun échec lié au push** (diff de 3 lignes documentaires) : **aucune branche de correctif créée, aucun test ajouté**.
+- **Faits du cycle recoupés à 01:27Z** : `main` **`03c5933`** (`2026-12-17T00:17:58Z`), **66 PR / 64 brouillons**, **412 branches** (`link rel="last"` page 412), **24 issues** hors PR, PR #129 `draft`, tête `3336e4b`, **0 revue** (`GET /pulls/129/reviews` → `[]`), PR #128 **5 revues**, la dernière `6502306358` sur `d146048` ; **PR #4 intouchée** (`open`, `draft`).
+- **Correction de forme** : §1 ci-dessus portait `openhands@all-hands.md` ; l'auteur est **`openhands@all-hands.dev`** (corrigé).
+- Statut : push **vérifié** ; documentation mise à jour sur la branche de la PR #86 (**brouillon, non fusionnée**). **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret.**
