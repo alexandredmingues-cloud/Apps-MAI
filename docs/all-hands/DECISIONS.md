@@ -509,3 +509,38 @@ Décideur : MON-AGENT 00 (CTO), cycle 00-81.
 
 Motifs : un défaut d'autorisation mesuré ne se corrige pas par une liste de rôles devinée ; et une PR de sécurité sans revue sur sa tête courante ne doit pas grossir encore.
 Preuve : `WORK_LOG.md` cycle 00-81 §2 (sondes `/tmp/probe_a37.py` et `/tmp/probe_a37_write.py`, hors dépôt), `STATUS.md` (mise à jour du 2026-12-25T00:06Z).
+
+## Décisions du cycle 00-82 — 2026-12-25
+
+### D-2026-12-25-02 — A-28 : trois tables Monty AI utilisateur-scopées, partage soumis au rôle persisté, journal IA append-only
+
+Décideur : MON-AGENT 00 (CTO, cycle 00-82), en application de l'ordre de travail humain du 2026-12-24T18:44:51Z (issue #93).
+
+1. **Défaut traité.** Les trois policies de `0031_signed_rls_policy_residuals` (`monty_ai_conversations_tenant_rls`, `monty_ai_memories_tenant_rls`, `monty_ai_audit_events_tenant_rls`) se réduisaient à `agency_id = monty_current_agency_id()`. Un acheteur ou un vendeur du portail, membre de l'agence, lisait les conversations (`sanitized_prompt`/`response_text`), les mémoires et le journal d'audit de ses collègues, et pouvait les modifier ou les supprimer. Le filtre par utilisateur n'existait que dans `PostgresV3OrchestratorRepository` — défense applicative, jamais isolation RLS.
+2. **Matrice retenue, table par table** (arbitrage CTO ; proposition 08 du 2026-12-25 examinée, non recopiée telle quelle) :
+   - `monty_ai_conversations` : l'auteur seul, en lecture comme en écriture ; DIRECTOR/ADMIN de l'agence en supervision (`AGENCY_MANAGE`, seul droit que le repository applique déjà).
+   - `monty_ai_memories` : l'auteur seul pour `scope='USER'` ; `scope='AGENCY'` partagé mais **réservé à DIRECTOR/ADMIN/AGENT** (porteurs de `AI_ASSISTANT_PRO`). `DELETE` supplémentaire pour DIRECTOR/ADMIN, qui correspondaient déjà au comportement du repository.
+   - `monty_ai_audit_events` : **append-only**. `SELECT` pour l'auteur et pour DIRECTOR/ADMIN (seul endpoint lecteur : `GET /admin/monty-ai/metrics`, `AGENCY_MANAGE`) ; `INSERT` pour l'auteur seulement ; **aucune policy UPDATE/DELETE** pour le rôle runtime.
+3. **Pourquoi pas un seuil de rang** : `ASSISTANT`, `BUYER` et `SELLER` partagent le rang 10. Un seuil `>= 20` retirerait l'accès aux assistants, `>= 10` l'ouvrirait aux clients. Les listes explicites, comme en `0041`, sont la seule forme qui ne puisse pas élargir.
+4. **Pourquoi le rôle persisté** : tout partage exige `monty_current_role()` **ET** `monty_persisted_role()` (adhésion `ACTIVE`, helper `0041`). Une adhésion suspendue, supprimée ou rétrogradée perd l'accès agence-large immédiatement, sans attendre le TTL de 3600 s. L'accès à **ses propres** lignes ne dépend que de l'identité signée : les clients du tenant public partagent un `agency_id` et ne doivent pas perdre leur historique.
+5. **Défense en profondeur, pas substitution** : les filtres du repository sont conservés. Deux tests exécutent la requête exacte du repository sous un jeton acheteur, l'une avec le filtre applicatif (`list_memories`), l'autre **sans aucun filtre** (`list_conversations`, hypothèse `AGENCY_MANAGE`) : les deux restent bornées à la ligne de l'auteur. Un chemin applicatif ne peut donc pas élargir la RLS.
+6. **Régression fonctionnelle assumée** : un BUYER ne reçoit plus les mémoires `scope='AGENCY'`. C'est l'objet du correctif (connaissance interne du staff), aucun parcours `AGENCY_MANAGE` n'est cassé, et l'application ne lève pas d'exception (RLS filtre, ne rejette pas une lecture).
+7. **Type** : `user_id` est `varchar(120)` depuis `0010` ; toute comparaison avec `monty_current_user_id()` passe par `::text`. Le piège `character varying = uuid` relevé en **A-32** est refermé par un test qui échoue si un cast disparaît.
+8. **Localisation** : migration `0042_monty_ai_user_scoped` sur une **branche dédiée empilée sur #128** (PR #129), et non sur la branche de #128 : `0042` dépend de `monty_persisted_role()` (`0041`) ; la tête de #128 (`d146048`) venait de recevoir sa première revue indépendante (08, `6502306358`) et ne devait plus grossir avant décision humaine.
+9. **Preuves exigées et fournies** : avant/après (**17 rouges / 22** avant, **24/24** après), suite **`Ran 609 tests in 186.339s` `OK (skipped=19)`**, **4 mutations** à **9 / 5 / 4 / 1 rouges**, aller-retour Alembic `0042 → 0041 → 0042`, tête unique, isolation inter-agences non vide (lignes dans les deux agences), adhésion suspendue / supprimée / rétrogradée mesurées.
+10. **Aucune fusion, aucun push sur `main`, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.** Documentation sur la branche de la PR #86 (D-2026-12-17-02).
+
+Limites assumées : la matrice est un arbitrage produit, pas une mesure ; les 13 policies sans porte de rôle (**A-37**) restent ouvertes, y compris `monty_ai_pending_actions`, et ce correctif ne les ferme pas.
+
+### D-2026-12-25-03 — A-37 ne bloque pas la fusion de #128, mais précède la bêta ; aucun empilement supplémentaire sans revue
+
+Décideur : MON-AGENT 00 (CTO), sur la revue de cybersécurité indépendante `6502306358` (agent 08, `2026-12-25T00:14:58Z`, tête `d146048`).
+
+1. **Constat indépendant** : A-37 est atteignable par quatre endpoints ordinaires ouverts à tout tenant (`GET /monty-ai/actions`, `/monty-ai/memories`, `/price-index/history`, `/agents/logs`) et permet, au niveau base, de supprimer le journal d'exécution des agents et le journal d'audit IA de son agence. L'isolation inter-agences tient et l'accès anonyme est impossible : le défaut est **intra-agence**, donc **P2**, pas P1.
+2. **Arbitrage** : la migration `0041` (PR #128) **ne crée ni n'élargit** A-37 — elle ne référence aucune des 13 tables. A-37 ne doit donc **pas** bloquer une éventuelle fusion de #128, contrairement à ce que laissait entendre le critère de bêta de D-2026-12-24-03 pour A-35 (traité).
+3. **En revanche** : #128 **ne doit pas être présentée** comme la fermeture générale de la révocation RLS, et A-37 **doit précéder la bêta**, avec une migration `0042`-suivante et sa propre matrice de rôles arbitrée (12 Product Owner + 08).
+4. **Correction factuelle acceptée** : la mesure du CTO annonçait 4 écritures sur 5 avec un jeton sans adhésion ; la revue 08 mesure **5/5** (`DELETE lead_keyword_rules` passe). Le registre retient la valeur aggravante.
+5. **Aucune fusion, aucun empilement supplémentaire sur #128 sans revue rendue** : le prochain commit de cette branche doit être une correction revue, pas un ajout.
+
+Motifs : un défaut d'autorisation intra-agence mesuré ne se corrige pas par une liste de rôles devinée, et une PR de sécurité ne doit pas grossir pendant qu'une revue est en cours.
+Preuve : revue `6502306358`, `WORK_LOG.md` cycle 00-82, commit `3336e4b`.

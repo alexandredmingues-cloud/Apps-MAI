@@ -33,6 +33,7 @@ Décision attendue : option 1 et/ou 2, avec les logs ou la confirmation des vari
 - Preuve : `GET /branches/main/protection` → HTTP 403 « Resource not accessible by integration » ; `GET /rulesets` → `[]`.
 - Impact : impossible de prouver qu'une revue et une CI sont obligatoires avant fusion ; 8 fusions ont eu lieu dans `main` le 2026-12-12 entre 23:25Z et 23:48Z.
 - Dépendance : issue #66 ouverte.
+- **Re-mesure du 2026-12-25T01:18Z (cycle 00-82)** : une **seconde voie** confirme l'absence de protection, sans réponse 403. `GET /repos/.../branches/main` renvoie `"protected": false` (champ du document de branche, lisible avec le jeton d'agent), et `GET /rulesets` renvoie toujours `[]`. `GET /branches/main/protection` reste en 403 « Resource not accessible by integration ». Conclusion inchangée et mieux étayée : **aucune règle de protection n'est active sur `main`** ; 8 fusions y ont eu lieu le 2026-12-12 sans revue vérifiable. Décision humaine toujours attendue (options 1 à 3).
 
 Options :
 1. **Humain confirme la configuration réelle dans GitHub Settings** (capture ou description) — avantages : rapide, sans risque ; inconvénients : preuve non machine-vérifiable.
@@ -193,3 +194,9 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - **issue #87 : 159 commentaires** (dernier `2026-12-23T00:40:46Z`), **issue #93 : 22 commentaires** (`2026-12-22T18:29:58Z`). La valeur « 152 commentaires » du bloc 00-68 était exacte à `00:30Z`, périmée depuis.
 - Branche documentaire : **PR #86** toujours `open`, **brouillon**, tête `0e0d6c1` (`00:40:39Z`), 8 fichiers. Trois commits s'y sont ajoutés en 5 minutes (`a3b87e5`, `0e0d6c1`, présent commit) : la boucle documentaire B-007 continue à chaque webhook `push` de la branche elle-même.
 - Décision attendue (inchangée) : autorisation de l'option 1 (triage documentaire sans action destructive), ou de 1 puis 2 (fermeture des PR obsolètes après validation humaine).
+
+## B-004 — re-mesure du 2026-12-25T01:18Z (cycle 00-82)
+
+- **65 PR ouvertes dont 63 brouillons** avant ce cycle, **66 avec la PR #129** créée par ce cycle (brouillon, empilée sur #128) ; **411 branches** (une de plus, `fix/a28-monty-ai-user-scope-2026-12-25`), **24 issues** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **8 jours** sans mouvement) ; **0 PR `APPROVED`**.
+- La pile RLS passe à **deux familles** : #119 → #120 → #123 → #124 → #126 → #127 (sonde A-26/A-27) et #128 → **#129** (migrations 0040 → 0041 → 0042). La PR #129 est **la seule** à porter une migration dépendant d'une PR non fusionnée ; c'est la raison assumée de l'empilement (chaîne Alembic, D-2026-12-25-02 §8).
+- **Aucune branche supprimée, aucune PR fermée** : action irréversible hors autonomie. Décision attendue (inchangée) : option 1 (triage documentaire sans action destructive), ou 1 puis 2.

@@ -2582,3 +2582,46 @@ Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-tea
 - `alembic upgrade head` : `0041_persisted_role_tenant` (exit 0) sur base vidée.
 - API : `GET /pulls/128`, `/pulls/128/reviews`, `/commits/d146048/check-runs` (`total_count=14`), `/branches?per_page=1` (411), `/issues/87/comments` (dernier `8018985366`, 2026-12-24T03:24:10Z).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée.**
+
+## 2026-12-25T01:02–01:18Z — Cycle 00-82 : A-28 traitée (migration 0042, PR #129 empilée sur #128)
+
+Agent : MON-AGENT 00 (CTO). Ordre de travail humain : issue #93, commentaire `2026-12-24T18:44:51Z`. Branche de travail : `fix/a28-monty-ai-user-scope-2026-12-25` (depuis `d146048`, tête de la PR #128). Documentation sur `docs/all-hands-mon-agent-team-2026-12-13` (PR #86). Aucune fusion, aucun push sur `main`.
+
+### §1 — Audit d'ouverture (lecture seule, API REST avec `$GITHUB_TOKEN`, `gh` non authentifié)
+
+- `main` = **`03c5933`** (`2026-12-17T00:17:58Z`) ; `GET /branches/main` → **`protected: false`** (nouvelle preuve pour B-002, en plus du 403 sur `/protection`) ; `/rulesets` → `[]`.
+- **65 PR ouvertes / 63 brouillons / 411 branches / 24 issues / 0 `APPROVED`** ; PR #4 `open`, `draft`, tête `aed6a5501b` (intouchée).
+- PR #128 : tête `d146048`, `draft`, base `03c5933`, `mergeable_state=unstable`, **14 check-runs** (11 `success`, `Supabase Preview` `skipped`, 2 `failure` = B-003 Android).
+- **Fait nouveau** : une revue de cybersécurité **08** a été rendue sur la tête `d146048` à **`2026-12-25T00:14:58Z`** (`6502306358`, `COMMENTED`) — la PR #128 a donc bien une revue indépendante sur sa tête courante. La QA 09 sur `d146048` n'a **pas** été rendue.
+- Déploiements : dernier `main - monty-saas-api` = `8617630109` sur `03c5933`, `failure` (**B-001 inchangé**).
+- **Ordre de travail humain trouvé dans l'issue #93** (`2026-12-24T18:44:51Z`) : corriger **A-28** (isolation utilisateur des données Monty AI), responsable 02 + 06, revue 08 + 09, **empilé sur #128**, PR brouillon, aucun déploiement.
+
+### §2 — Ce qui a été réalisé
+
+- Migration additive **`0042_monty_ai_user_scoped`** (`alembic/versions/0042_monty_ai_user_scoped_policies.sql` + wrapper Python) : remplace les trois policies agence-large de `0031` sur `monty_ai_conversations`, `monty_ai_memories` (4 policies par commande) et `monty_ai_audit_events` (SELECT + INSERT seulement, append-only). Tout partage exige `monty_current_role()` **ET** `monty_persisted_role()` (adhésion `ACTIVE`, `0041`) ; `user_id` comparé via `::text`.
+- **Downgrade réel** vers l'état `0031`, documenté comme **rouvrant A-28** (pas de restauration de sécurité simulée).
+- **24 tests PostgreSQL sous `monty_app`** dans `MontyAiUserScopePolicyTests` (`tests/test_postgres_migrations_integration.py`) : inventaire des policies verrouillé, une porte d'identité par policy, comparaison `::text` verrouillée, journal append-only, accès réels par rôle en lecture **et** en écriture, adhésion suspendue / supprimée / rétrogradée, isolation inter-agences non vide, et deux tests qui exécutent les requêtes du repository sous un jeton acheteur (avec et sans filtre applicatif).
+- `HEAD_REVISION` des tests et les deux références de tête de `AGENTS.md` passent à `0042_monty_ai_user_scoped`.
+
+### §3 — Preuves (PostgreSQL **17.12** jetable, base `monty_test`, port 55432, `alembic upgrade head`)
+
+- **Avant `0042`** (tête `0041`, fichiers `0042` mis de côté) : **17 des 22 tests d'accès rouges** — acheteur lisant 3 conversations de l'agence, agent lisant celle de son collègue, journal IA supprimable, `scope='AGENCY'` lisible par un acheteur.
+- **Après `0042`** : classe **24/24 OK** (20,4 s).
+- Suite backend complète : **`Ran 609 tests in 186.339s` — `OK (skipped=19)`** (585 avant ce cycle + 24).
+- **4 mutations** appliquées à la migration, chacune détectée : **M1** (conversations rendues agence-large) → **9 rouges** ; **M2** (`user_id = self` retiré du SELECT des mémoires) → **5 rouges** ; **M3** (porte persistée retirée du SELECT d'audit) → **4 rouges** ; **M4** (`scope='AGENCY'` ouvert à tout rôle à l'INSERT) → **1 rouge**. SQL restauré à l'identique après chaque mesure (`diff` vide).
+- **Aller-retour Alembic** vérifié sur base vidée : `upgrade head` → `0042` ; `downgrade 0041` → les 3 policies `*_tenant_rls` de `0031` reviennent ; `upgrade head` → `0042` ; `alembic heads` = **tête unique**.
+- Deux faux pas corrigés en cours de route et assumés : (1) un test de cohérence exécuté via le DSN **superutilisateur** ne prouvait rien (RLS contournée) — il a été remplacé par l'exécution des requêtes du repository **sous `monty_app`** ; (2) deux assertions de seed étaient fausses (nombre de propriétaires par table) — corrigées.
+
+### §4 — CI et revues
+
+- CI du SHA **`3336e4b`** (`Vercel Preview Comments` `success`, `Supabase Preview` `skipped`, `Backend tests with PostgreSQL 16` et `Frontend lint, typecheck and production build` **`in_progress`** à 01:18Z) : **aucune CI verte revendiquée** dans ce cycle.
+- Revues indépendantes **déléguées** sur ce SHA : **08** cybersécurité (`6c5a3b52c8d94c93b4796bb509bdb4f4`) et **09** QA (`51432c3f6a704fee8d7bf462066ac89b`), `WORKING` à 01:18Z. Aucun verdict rendu.
+- Revue 08 déjà rendue sur **#128** (`6502306358`) : **1 P2** (A-37 atteignable par 4 endpoints) + 5 P3, et **correction aggravante** de la mesure du cycle 00-81 (5/5 écritures et non 4/5 avec un jeton sans adhésion).
+
+### §5 — Statuts
+
+- **Réalisé** : migration `0042`, 24 tests, mise à jour d'`AGENTS.md`, branche poussée, PR #129 (brouillon), documentation, rapport d'issue.
+- **Testé** : 24/24 + suite 609 `OK (skipped=19)` + 4 mutations + aller-retour Alembic, sur PostgreSQL 17.12 local jetable.
+- **Fusionné** : non. **Déployé** : non. **Migration distante** : aucune.
+- **Non vérifié** : CI du SHA finale (en cours), revues 08/09 sur #129, comportement en production (B-001), protection réelle de `main` (B-002).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune donnée réelle, aucun secret, PR #4 intouchée.**
