@@ -44,7 +44,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0042_monty_ai_user_scoped"
+HEAD_REVISION = "0043_agency_policy_role_gates"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
@@ -1515,6 +1515,22 @@ PERSISTED_ROLE_TENANT_POLICIES = {
     "visits": "tenant_isolation_visits",
 }
 
+# [A-37] Les 10 tables restées agence-large jusqu'à 0043 sont resserrées par une porte de
+# rôle et verrouillées par leur propre suite (tests/test_postgres_a37_agency_scope.py).
+# Elles sortent donc de l'inventaire A-35 ci-dessus, qui garde son périmètre de 18 tables.
+A37_AGENCY_GATED_TABLES = (
+    "agency_module_flags",
+    "agent_execution_logs",
+    "authorized_feed_items",
+    "authorized_listing_feeds",
+    "lead_keyword_rules",
+    "monty_ai_pending_actions",
+    "monty_price_index_configs",
+    "monty_price_index_history",
+    "pre_etat_date_dossiers",
+    "scout_proposals",
+)
+
 # [A-28] Policies utilisateur-scopées de 0042 : le partage exige le rôle signé ET persisté.
 # Elles ne relèvent pas de l'inventaire A-35 ci-dessus (autre forme, autres tables).
 A28_USER_SCOPED_POLICIES = {
@@ -1749,8 +1765,12 @@ class PersistedRoleTenantPolicyTests(RlsHarness):
         rows = self._fetchall(
             "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' "
             "AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) LIKE %(needle)s "
-            "AND tablename <> ALL(%(a28)s)",
-            {"needle": "%monty_persisted_role%", "a28": list(A28_USER_SCOPED_POLICIES)},
+            "AND tablename <> ALL(%(a28)s) AND tablename <> ALL(%(a37)s)",
+            {
+                "needle": "%monty_persisted_role%",
+                "a28": list(A28_USER_SCOPED_POLICIES),
+                "a37": list(A37_AGENCY_GATED_TABLES),
+            },
         )
         self.assertEqual({(table, policy) for table, policy in rows}, set(PERSISTED_ROLE_TENANT_POLICIES.items()))
 
