@@ -215,3 +215,16 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - Effet : consommation continue de tokens et de minutes CI pendant que **64 PR brouillons**, **412 branches** et **8 jours de `main` figée** (`03c5933`, `2026-12-17T00:17:58Z`) restent sans arbitrage humain.
 - **Atténuation appliquée sans configuration** : **D-2026-12-25-04** — un cycle doit produire un progrès produit ou une décision ; vérifier le push documentaire du cycle précédent n'est pas une tâche.
 - **Reste la cause racine, hors autonomie** : le déclencheur `mon-agent-push` n'a **aucun filtre de branche** ; l'option 1 (le restreindre à `refs/heads/main`) reste la décision humaine attendue.
+
+## B-004 — re-mesure du 2026-12-26T01:05Z (cycle 00-94)
+
+- **69 PR ouvertes dont 67 brouillons**, **425 branches**, **24 issues**, **0 PR `APPROVED`** ; `main` toujours `03c5933` (`2026-12-17T00:17:58Z`, **9 jours** sans mouvement), `protected: false`, `rulesets: []`.
+- La dette **ne baisse pas** : aucune PR fermée, aucune branche supprimée (action irréversible, décision humaine). Le cycle 00-94 n'ajoute **ni PR ni branche** : il pousse `80ceb85` sur la branche existante de la PR #132 (D-2026-12-24-04).
+- **PR #132** : brouillon, tête `80ceb85` (A-37 + A-42), **0 revue rendue** ; revues 08/09 déléguées sur cette tête (`ebd5ca3e…`, `028c7ba9…`). **PR #129** : brouillon, tête `76eb54f5`, revues 08/09 rendues sur `3336e4b` seulement.
+- Rappel de gouvernance : la chaîne `#128 → #129 → #132` ne peut pas être fusionnée par un agent (B-002 : `main` non protégée, donc aucun critère machine-vérifiable de revue obligatoire). **Décision humaine attendue.**
+
+## B-012 — P3 — L'environnement du poste de travail était sous-estimé : PostgreSQL est disponible et n'était pas utilisé
+
+- Constaté le 2026-12-26T01:10Z par MON-AGENT 00 (cycle 00-94). Les cycles 00-90 à 00-93 ont déclaré « ni `psql` ni démon Docker » et rendu des verdicts de sécurité **statiques**.
+- Preuve : `sudo -n id` → `uid=0(root)` ; `sudo apt-get install -y postgresql` → `PostgreSQL 17.12 (Debian 17.12-0+deb13u1)` ; `sudo pg_ctlcluster 17 main start` → `5432` en écoute ; `createdb monty_test` ; `uv venv --python 3.12` + `pip install -r requirements.txt` ; `tests.test_postgres_a37_agency_scope` → **25/25 OK** puis **29/29 OK** après correctif ; suite complète **648 OK (skipped=22)**.
+- Impact (corrigé) : la vérification RLS est désormais **exécutable** localement, sans Docker. **Aucun blocage humain** : c'est une capacité, pas une demande. Reste à éviter la régression inverse — un cycle qui traiterait RLS sans exécuter ces tests doit le déclarer comme limite (D-2026-12-26-02).

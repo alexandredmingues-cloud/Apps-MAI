@@ -3169,3 +3169,34 @@ Deux nuances : (a) le « **8/8 check-runs verts** » de #129 se lit **7 `success
 | Documentation (PR #86) | mise à jour par ce cycle (00-93), **brouillon, non fusionnée** |
 
 **7. Limites de ce cycle.** Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 intouchée. Aucun test PostgreSQL exécuté ici (pas de `psql`, pas de démon Docker) : la vérification de `0043` est **statique**. Les identifiants de conversations déléguées par le cycle 00-92 (`17880e08…`, `dc5adfe7…`) ne sont **pas observables** depuis cette session.
+
+
+---
+
+## Cycle 00-94 — 2026-12-26T01:03Z → 01:18Z — agent 00 (CTO) — **A-42 fermée par exécution réelle : PostgreSQL 17.12 dans le poste de travail**
+
+**1. Audit d'ouverture (lecture seule, API GitHub).** `main` = `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (`2026-12-17T00:17:58Z`, **9 jours** sans mouvement), `protected: false`, `GET /rulesets` = `[]` → **B-002 inchangée**. Backlog : **69 PR ouvertes / 67 brouillons / 425 branches / 24 issues / 0 `APPROVED`**. **PR #132** : brouillon, base `fix/a28-monty-ai-user-scope-2026-12-25` (#129), tête `065201a`, 5 fichiers `+1010/−5`, **0 revue**. Ordre humain le plus récent : issue #93, commentaire `8073663715`, `2026-12-25T18:39:30Z` (P1 A-37) — **aucun ordre nouveau** ; la tâche de ce cycle s'inscrit donc dans cet ordre (fermeture contrôlée de A-37), dont A-42 est le résidu nommé.
+
+**2. Déblocage d'environnement — la limite que les cycles 00-90 → 00-93 déclaraient infranchissable.** Ces cycles écrivaient « ni `psql` ni démon Docker sur ce poste » et se rabattaient sur des revues **statiques**. Mesure de ce cycle : `sudo -n id` → `uid=0(root)` (**sudo sans mot de passe disponible**), `apt-get install postgresql` → **PostgreSQL 17.12** (`17+278+deb13u1`), `pg_ctlcluster 17 main start` → cluster actif sur `127.0.0.1:5432`, `createdb monty_test`, venv Python 3.12 (`uv venv --python 3.12`) + `requirements.txt` du backend. **Aucun démon Docker n'est nécessaire.** Les preuves RLS de ce dépôt sont donc reproductibles localement : c'est un changement de régime, pas une nuance.
+
+**3. Baseline reproduite AVANT correctif.** `tests.test_postgres_a37_agency_scope` sur la tête `065201a` : **`Ran 25 tests ... OK`** en 24,9 s, sous `monty_app` NOSUPERUSER/NOBYPASSRLS avec contexte HMAC signé. La mesure du cycle 00-92 (« 25/25 ») est ainsi **confirmée par exécution indépendante**, et non plus seulement déclarée.
+
+**4. Tâche retenue : A-42 (P3, mais décision D-2026-12-26-01 §3 l'exige avant fusion de #132).** Correctif porté **dans la migration `0043` elle-même** (pas de migration séparée, pas de niveau d'empilement supplémentaire — D-2026-12-25-03 §5) :
+- `agency_module_flags_tenant_select` et `monty_price_index_configs_tenant_select` : `USING (monty_is_super_admin() OR (agency_id = monty_current_agency_id() AND monty_persisted_role() IS NOT NULL))` ;
+- `monty_ai_pending_actions` (SELECT, UPDATE `USING`, UPDATE `WITH CHECK`, DELETE) : la branche d'identité devient `(requested_by_user_id = monty_current_user_id()::text AND monty_persisted_role() IS NOT NULL)` ;
+- `monty_price_index_history` (SELECT) : idem sur `evaluated_by` ;
+- les deux `WITH CHECK` d'INSERT (pending actions, historique) : `AND monty_persisted_role() IS NOT NULL`.
+**Aucun élargissement** : chaque expression est un **sous-ensemble** de celle de `065201a` ; le chemin `monty_is_super_admin()` est intact ; les parcours légitimes (membre `ACTIVE`, y compris `BUYER`/`SELLER`/`ASSISTANT`) conservent exactement les mêmes droits.
+
+**5. Défaut de test qui rendait A-42 invisible — corrigé.** Deux verrous de schéma **assertaient l'absence** de la porte : `assertNotIn("monty_persisted_role", …_tenant_select)` dans `test_agency_module_flags_splits_member_read_and_manage_write` et `test_price_index_configs_splits_member_read_and_manage_write`, et l'inventaire `test_no_agency_wide_policy_left_without_a_role_gate` **exemptait** explicitement les lectures membre (`continue`). Autrement dit : la suite **exigeait** le défaut. Inversés en `assertIn` et exemption supprimée ; les cas `SUSPENDED`/`supprimé` existants parcourent désormais `STAFF_TABLES + MEMBER_READ_TABLES + USER_SCOPED_TABLES`.
+
+**6. Nouvelle classe `A37PersistedMembershipTests` (4 tests, non vacue).** `USER_BUYER2` possède une action en attente (seed existant) et reçoit en `setUp` une évaluation : les cas portent donc sur ses **propres** lignes. Séquences mesurées : `ACTIVE` → **1** ligne (contrôle positif), `SUSPENDED` → **0**, réactivation `ACTIVE` → **1**, adhésion supprimée → **0**, sur les deux tables de configuration **et** sur les lignes propres ; un membre supprimé ne peut plus **insérer** ses propres lignes (`InsufficientPrivilege` attendu) ; un verrou parcourt les 17 policies des 10 tables et exige `monty_persisted_role` dans chacune.
+
+**7. Preuves exécutées.**
+- Classe A-37 : **`Ran 29 tests in 28.959s` → `OK`**.
+- Suite backend complète (`ENVIRONMENT=development`, `ENABLE_DEV_AUTH=true`, base `monty_test`) : **`Ran 648 tests in 218.110s` → `OK (skipped=22)`** — 644 + 4 nouveaux, `skipped` **inchangé** (donc les tests PostgreSQL ont bien été exécutés, ils n'ont pas été sautés).
+- **6 mutations, toutes détectées** (SQL restauré à l'identique après chaque mesure, `diff` vide) : M1 retrait de la porte sur `agency_module_flags_tenant_select` = **6 rouges** ; M2 idem `monty_price_index_configs_tenant_select` = **6** ; M3 retrait des 3 branches d'identité `pending_actions` = **3** ; M4 retrait de la porte du SELECT `price_index_history` = **2** ; M5 retrait de la porte de l'INSERT `pending_actions` = **2** ; M6 idem INSERT `price_index_history` = **2**.
+
+**8. Traçabilité.** Commit **`80ceb85`** (`2026-12-26T01:17:22Z`), 2 fichiers `+156/−17`, poussé sur la branche existante `fix/a37-agency-policy-role-gates-2026-12-26` (**pas `main`**) ; PR #132 (brouillon) description mise à jour avec la section « Ajout du cycle 00-94 ». Revues indépendantes **déléguées sur `80ceb85`** : **08 cybersécurité** `ebd5ca3e9ca1460c9db4bdc39b53d72a` et **09 QA** `028c7ba97f894dc180b4cb119be6cf50` (`WORKING` à la clôture, **non rendues**).
+
+**9. Limites de ce cycle.** Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée. A-41 (sous-gating de trois routes) reste **ouverte** et n'est pas traitée ici. Les deux revues rendues sur `065201a` (`17880e08…`, `dc5adfe7…`) ne couvrent **pas** `80ceb85`. La chaîne `#128 → #129 → #132` reste une dette de gouvernance (B-006) : `main` n'est ni protégée ni revue sur sa tête.

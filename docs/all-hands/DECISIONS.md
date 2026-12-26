@@ -568,3 +568,17 @@ Décision :
 
 Statut : règle écrite ; **A-42 ouvert**, correctif non écrit à la clôture du cycle 00-93.
 Preuve : `alembic/versions/0043_agency_policy_role_gates.sql` (lignes 58-73, 91-106), `alembic/versions/0041_persisted_role_tenant_policies.sql` (lignes 35-44), `alembic/versions/0023_signed_rls_context_port.sql` (lignes 240-246), `tests/test_postgres_a37_agency_scope.py` (lignes 43-47, 454-499).
+
+### D-2026-12-26-02 — Une revue « statique » n'est pas une preuve : le poste de travail doit offrir PostgreSQL, et un verrou de schéma n'asserte jamais l'absence d'une porte de sécurité
+
+Contexte : cycle 00-94. Les cycles 00-90 à 00-93 ont conclu sur des constats RLS **sans exécuter** un seul test PostgreSQL, en déclarant « ni `psql` ni démon Docker sur ce poste ». Mesure de ce cycle : `sudo -n id` rend `uid=0(root)` ; `sudo apt-get install -y postgresql` installe **PostgreSQL 17.12** ; `pg_ctlcluster 17 main start` suffit ; aucune couche Docker n'est nécessaire. La classe A-37 a alors été exécutée pour de vrai (**25/25** avant correctif, **29/29** après, suite **648 OK**), et six mutations ont été mesurées.
+
+Décide :
+1. **Une affirmation de sécurité, de test ou de fusion non exécutée est enregistrée comme « non vérifiée »**, jamais comme « vérifiée ». « Lu » et « exécuté » sont deux statuts distincts.
+2. **Le poste de travail doit offrir PostgreSQL** (`sudo apt-get install -y postgresql`, cluster local, base `monty_test`, venv backend). Un cycle qui traite RLS, migrations ou isolation multi-tenant **sans** exécuter ces tests doit le déclarer comme une **limite du cycle**, pas comme un résultat.
+3. **Un verrou de schéma ne doit jamais asserter l'absence d'une porte de sécurité.** Les deux `assertNotIn("monty_persisted_role", …_tenant_select)` de `tests/test_postgres_a37_agency_scope.py`, et l'exemption `MEMBER_READ_TABLES` de l'inventaire global, **exigeaient** le défaut A-42 : ils sont inversés en `assertIn` et l'exemption est supprimée. Règle : un test de schéma décrit la **cible de sécurité**, pas l'état observé au moment où il a été écrit.
+4. **Toute porte d'autorisation livrée doit être couverte par une mutation** : retirer la porte doit faire échouer au moins un test. Les 6 portes ajoutées ce cycle sont couvertes (6/6/3/2/2/2 rouges).
+5. **Aucune clôture de A-42 sur la seule lecture du SQL** : le correctif est porté dans `0043` (PR #132) et vérifié par exécution ; les revues 08 et 09 restent dues sur la tête `80ceb85`.
+
+Motifs : trois cycles ont produit des conclusions de sécurité non reproductibles alors que l'outil était disponible ; et une suite de tests peut verrouiller un défaut aussi sûrement qu'une régression.
+Preuve : `WORK_LOG.md` cycle 00-94 §2, §5, §7 ; `alembic/versions/0043_agency_policy_role_gates.sql` ; `tests/test_postgres_a37_agency_scope.py` (classes `A37PersistedMembershipTests`, `A37PolicyInventoryTests`) ; commit `80ceb85`.
