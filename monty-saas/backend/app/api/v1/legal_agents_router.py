@@ -18,6 +18,7 @@ from app.api.v1.deps import (
 )
 from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
+from app.core.rls_errors import is_rls_privilege_error
 from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
 from app.domain.ai_agents_service import (
     AGENTS_CATALOG,
@@ -34,6 +35,12 @@ from app.domain.pre_etat_date import (
 )
 
 legal_agents_router = APIRouter(tags=["Pré-État Daté, 11 Agents IA, DVF Sync & WhatsApp"])
+
+_AGENT_LOG_DENIED_DETAIL = (
+    "Exécution refusée par l'isolation RLS : le journal d'exécution ne peut être écrit "
+    "que pour votre propre compte, avec une adhésion active."
+)
+
 
 _agents_service = MontyAgentsGovernanceService()
 _dvf_sync_service = DvfSyncService()
@@ -251,7 +258,14 @@ async def run_autonomous_agent(
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
     if repo is not None:
-        log = await repo.record_agent_log(ctx, log)
+        try:
+            log = await repo.record_agent_log(ctx, log)
+        except Exception as exc:
+            if not is_rls_privilege_error(exc):
+                raise
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=_AGENT_LOG_DENIED_DETAIL
+            ) from exc
     return log.__dict__
 
 

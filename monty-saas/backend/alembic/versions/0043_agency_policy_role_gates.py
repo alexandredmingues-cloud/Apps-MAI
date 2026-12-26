@@ -35,6 +35,7 @@ CREATE POLICY monty_price_index_configs_tenant_rls ON public.monty_price_index_c
   WITH CHECK (agency_id = public.monty_current_agency_id());
 
 DROP POLICY IF EXISTS tenant_isolation_agent_logs ON public.agent_execution_logs;
+DROP POLICY IF EXISTS agent_execution_logs_tenant_insert_own ON public.agent_execution_logs;
 CREATE POLICY tenant_isolation_agent_logs ON public.agent_execution_logs
   FOR ALL
   USING (agency_id = public.monty_current_agency_id())

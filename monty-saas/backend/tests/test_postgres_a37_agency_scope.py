@@ -224,12 +224,15 @@ class A37PolicyInventoryTests(A37AgencyScopeHarness):
             "FROM pg_policies WHERE schemaname='public' AND tablename = ANY(%(t)s)",
             {"t": list(ALL_TABLES)},
         )
-        self.assertEqual(len(rows), 17, "10 tables A-37 : 6 policies uniques + 2 + 2 + 4 + 3")
+        self.assertEqual(
+            len(rows),
+            18,
+            "10 tables A-37 : 7 policies uniques + 2 + 2 + 4 + 3 (l'INSERT d'identité de "
+            "agent_execution_logs s'ajoute à sa policy FOR ALL)",
+        )
         for tablename, policyname, expression in rows:
             self.assertTrue(
-                "monty_persisted_role" in expression
-                or "monty_current_user_id" in expression
-                or "monty_is_super_admin" in expression.split("OR")[0],
+                "monty_persisted_role" in expression or "monty_current_user_id" in expression,
                 f"{tablename}.{policyname} ne porte ni rôle persisté ni identité : {expression}",
             )
 
@@ -588,6 +591,25 @@ class A37PersistedMembershipTests(A37AgencyScopeHarness):
         # Son action déjà persistée reste supervisable par le staff, mais lui ne la voit plus.
         self.assertEqual(self._visible("monty_ai_pending_actions", **member), 0)
 
+    def test_own_pending_action_update_and_delete_require_an_active_membership(self) -> None:
+        """P2 revue QA 09 : les portes UPDATE et DELETE n'étaient verrouillées par aucun test."""
+        member = self._buyer(USER_BUYER2)
+        update = (
+            "UPDATE monty_ai_pending_actions SET status = 'APPROVED' "
+            "WHERE requested_by_user_id = %(u)s"
+        )
+        delete = "DELETE FROM monty_ai_pending_actions WHERE requested_by_user_id = %(u)s"
+        params = {"u": USER_BUYER2}
+        self.assertEqual(self._attempt(update, params, **member), 1, "ACTIVE : il met à jour sa propre action")
+        self._set_status(USER_BUYER2, "SUSPENDED")
+        self.assertEqual(self._attempt(update, params, **member), 0, "SUSPENDED : plus de mise à jour")
+        self.assertEqual(self._attempt(delete, params, **member), 0, "SUSPENDED : plus de suppression")
+        self._set_status(USER_BUYER2, "ACTIVE")
+        self.assertEqual(self._attempt(update, params, **member), 1, "réactivation : mise à jour rendue")
+        self._remove(USER_BUYER2)
+        self.assertEqual(self._attempt(update, params, **member), 0, "adhésion supprimée : plus de mise à jour")
+        self.assertEqual(self._attempt(delete, params, **member), 0, "adhésion supprimée : plus de suppression")
+
     def test_every_tenant_policy_of_the_ten_tables_gates_on_persisted_membership(self) -> None:
         rows = self._fetchall(
             "SELECT tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') "
@@ -601,6 +623,87 @@ class A37PersistedMembershipTests(A37AgencyScopeHarness):
                     expression,
                     f"{tablename}.{policyname} ne vérifie aucune adhésion persistée (A-42)",
                 )
+
+
+class A37AgentLogWriteTests(A37AgencyScopeHarness):
+    """P2 revue 08 : `POST /agents/run` journalise l'exécution de l'appelant.
+
+    `run_agent` accepte `AI_ASSISTANT_CLIENT`, que `app/core/rbac.py` accorde à BUYER et
+    SELLER : sans branche d'identité sur l'INSERT de `agent_execution_logs`, ce parcours
+    légitime levait 42501 et la route répondait 500 (1 ligne écrite à 0042, refus à 0043).
+    """
+
+    LOG_INSERT = (
+        "INSERT INTO agent_execution_logs "
+        "(agency_id, actor_user_id, agent_id, model_used, sanitized_input, output_summary) "
+        "VALUES (CAST(%(a)s AS uuid), CAST(%(u)s AS uuid), 'monty-scout', 'gpt', 'in', 'ok')"
+    )
+
+    def _write(self, actor: str, **identity) -> int:
+        return self._attempt(self.LOG_INSERT, {"a": AGENCY_A, "u": actor}, **identity)
+
+    def test_every_active_member_writes_its_own_execution_log(self) -> None:
+        for role, user in (
+            ("BUYER", USER_BUYER),
+            ("SELLER", USER_SELLER),
+            ("DIRECTOR", USER_A),
+            ("AGENT", USER_AGENT),
+        ):
+            with self.subTest(role=role):
+                self.assertEqual(self._write(user, **self._staff(role, user)), 1, f"{role} écrit sa propre ligne")
+
+    def test_a_member_cannot_write_a_log_for_another_actor_or_agency(self) -> None:
+        member = self._buyer(USER_BUYER)
+        self._assert_denied(self.LOG_INSERT, {"a": AGENCY_A, "u": USER_A}, **member)
+        self._assert_denied(self.LOG_INSERT, {"a": AGENCY_B, "u": USER_BUYER}, **member)
+
+    def test_a_suspended_or_removed_member_cannot_write_a_log(self) -> None:
+        member = self._buyer(USER_BUYER2)
+        self.assertEqual(self._write(USER_BUYER2, **member), 1, "contrôle positif : adhésion ACTIVE")
+        self._execute(
+            "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_BUYER2},
+            as_super_admin=True,
+        )
+        self._assert_denied(self.LOG_INSERT, {"a": AGENCY_A, "u": USER_BUYER2}, **member)
+        self._execute(
+            "DELETE FROM agency_memberships WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": USER_BUYER2},
+            as_super_admin=True,
+        )
+        self._assert_denied(self.LOG_INSERT, {"a": AGENCY_A, "u": USER_BUYER2}, **member)
+
+    def test_a_member_still_cannot_read_the_agency_execution_logs(self) -> None:
+        member = self._buyer(USER_BUYER)
+        self.assertEqual(self._write(USER_BUYER, **member), 1)
+        self.assertEqual(self._visible("agent_execution_logs", **member), 0, "la lecture reste staff")
+        self.assertEqual(
+            self._attempt(
+                "UPDATE agent_execution_logs SET output_summary = 'x' WHERE actor_user_id = %(u)s",
+                {"u": USER_BUYER},
+                **member,
+            ),
+            0,
+            "son journal est append-only",
+        )
+        self.assertEqual(
+            self._attempt("DELETE FROM agent_execution_logs WHERE actor_user_id = %(u)s", {"u": USER_BUYER}, **member),
+            0,
+            "son journal est append-only",
+        )
+
+    def test_agent_execution_logs_has_an_identity_insert_policy(self) -> None:
+        rows = self._fetchall(
+            "SELECT policyname, cmd, coalesce(with_check, '') FROM pg_policies "
+            "WHERE schemaname='public' AND tablename='agent_execution_logs' ORDER BY policyname"
+        )
+        policies = {row[0]: (row[1], row[2]) for row in rows}
+        self.assertEqual(set(policies), {"tenant_isolation_agent_logs", "agent_execution_logs_tenant_insert_own"})
+        self.assertEqual(policies["agent_execution_logs_tenant_insert_own"][0], "INSERT")
+        expression = policies["agent_execution_logs_tenant_insert_own"][1]
+        self.assertIn("actor_user_id", expression)
+        self.assertIn("monty_current_user_id", expression)
+        self.assertIn("monty_persisted_role", expression)
 
 
 class A37CrossTenantAndFailClosedTests(A37AgencyScopeHarness):

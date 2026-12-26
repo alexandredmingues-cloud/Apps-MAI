@@ -15,16 +15,22 @@
 --
 -- Matrice appliquée (justifiée par les routes et le RBAC de `app/core/rbac.py`) :
 --   * agency_module_flags, monty_price_index_configs
---       - SELECT : tout membre dont l'adhésion est ACTIVE. `list_module_flags` s'exécute
---         TOUJOURS sous un contexte BUYER (app/db/postgres_v3_orchestrator_repository.py,
---         `read_ctx`) et `/price-index/evaluate` lit la configuration pour tout membre
---         authentifié : un filtre de rôle sur la lecture casserait ces parcours légitimes.
---         En revanche `monty_current_agency_id()` n'est qu'un claim SIGNÉ : la lecture
---         exige donc une adhésion persistée ACTIVE (`monty_persisted_role() IS NOT NULL`),
---         sinon un jeton encore valide lit ces deux tables après suspension ou suppression
---         de l'adhésion (A-42, décision D-2026-12-26-01).
+--       - SELECT : tout membre dont l'adhésion est ACTIVE, quel que soit son rôle, parce que
+--         `/price-index/evaluate` et la route d'administration des drapeaux lisent la
+--         configuration pour tout membre authentifié : un filtre de rôle casserait ces
+--         parcours légitimes.
+--         `monty_current_agency_id()` n'est qu'un claim SIGNÉ : la lecture exige donc une
+--         adhésion persistée ACTIVE (`monty_persisted_role() IS NOT NULL`), sinon un jeton
+--         encore valide lit ces deux tables après suspension ou suppression de l'adhésion
+--         (A-42, décision D-2026-12-26-01).
+--         Chemin SANS `ctx` (`get_active_module_flags` → `list_module_flags(agency_id)`) :
+--         le contexte synthétique porte `sub='public-reader'`, que `monty_verified_rls_payload`
+--         rejette (UUID attendu) → contexte ANONYME → 0 ligne, donc les valeurs par défaut.
+--         Comportement PRÉ-EXISTANT (identique à 0042), non introduit ni corrigé ici.
 --       - INSERT/UPDATE/DELETE : DIRECTOR/ADMIN (seuls porteurs de AGENCY_MANAGE).
---   * agent_execution_logs : DIRECTOR/ADMIN/AGENT (données d'exploitation des agents IA).
+--   * agent_execution_logs : lecture et supervision DIRECTOR/ADMIN/AGENT (données
+--     d'exploitation des agents IA) ; INSERT de SA PROPRE ligne par tout membre ACTIVE
+--     (`POST /agents/run` journalise l'exécution de l'appelant, cf. section 4).
 --   * authorized_listing_feeds, authorized_feed_items, lead_keyword_rules,
 --     pre_etat_date_dossiers, scout_proposals : DIRECTOR/ADMIN/AGENT/ASSISTANT
 --     (routes `/leads/keywords` CRM_READ, `/pre-etat-date` PROPERTY_WRITE,
@@ -128,9 +134,17 @@ CREATE POLICY monty_price_index_configs_tenant_write ON public.monty_price_index
   );
 
 -- -----------------------------------------------------------------------------
--- 4. agent_execution_logs — DIRECTOR/ADMIN/AGENT.
+-- 4. agent_execution_logs — lecture et supervision DIRECTOR/ADMIN/AGENT,
+--    écriture de SA PROPRE ligne par tout membre ACTIVE.
+--    `POST /agents/run` est ouvert à tout tenant authentifié et `run_agent` accepte
+--    `AI_ASSISTANT_CLIENT`, que `app/core/rbac.py` accorde à BUYER et SELLER : le journal
+--    de l'exécution est donc écrit par un membre portail. Sans la branche d'identité
+--    ci-dessous, cet INSERT lève 42501 et la route répond 500 (régression mesurée à
+--    0043 : 1 ligne à 0042, refus au head). La branche n'ouvre rien : elle épingle
+--    `agency_id` ET `actor_user_id` à l'appelant, et exige une adhésion ACTIVE.
 -- -----------------------------------------------------------------------------
 DROP POLICY IF EXISTS tenant_isolation_agent_logs ON public.agent_execution_logs;
+DROP POLICY IF EXISTS agent_execution_logs_tenant_insert_own ON public.agent_execution_logs;
 CREATE POLICY tenant_isolation_agent_logs ON public.agent_execution_logs
   FOR ALL
   USING (
@@ -148,6 +162,14 @@ CREATE POLICY tenant_isolation_agent_logs ON public.agent_execution_logs
       AND public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
       AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
     )
+  );
+
+CREATE POLICY agent_execution_logs_tenant_insert_own ON public.agent_execution_logs
+  FOR INSERT
+  WITH CHECK (
+    agency_id = public.monty_current_agency_id()
+    AND actor_user_id = public.monty_current_user_id()
+    AND public.monty_persisted_role() IS NOT NULL
   );
 
 -- -----------------------------------------------------------------------------
