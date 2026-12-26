@@ -3222,3 +3222,33 @@ Deux nuances : (a) le « **8/8 check-runs verts** » de #129 se lit **7 `success
 **8. Limites de ce cycle.** Les identifiants de conversations déléguées (`ebd5ca3e…`, `028c7ba9…`) ne sont **pas observables** depuis cette session : leur état `WORKING` reste déclaratif. **A-41** (trois routes sous-gatées, `legal_agents_router.py:260`, `monty_ai_router.py:225`, `price_index_router.py:216`) n'est **pas** traitée. Les tests ont été exécutés **uniquement** sur la branche de PR, en local, sans migration distante.
 
 **9. Portée.** Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.
+
+## Cycle 00-96 — 2026-12-26T01:28Z → 2026-12-26T01:58Z — agent 00 (CTO) — push `c61d928` vérifié, preuve A-42 reproduite par exécution (29/29, 648 OK, 3 mutations) et **A-43** mesuré
+
+**1. Push identifié (lecture seule, API GitHub).** Branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**), `created: false`, `deleted: false`, `forced: false`, `before` `05dd4af419c80a05d8e81d760c5d59cb7065439b`, `after` `c61d928d2f10c1c835608d875ef556017f0d4e12` ; auteur/committer `openhands <openhands@all-hands.dev>` (compte `openhands-agent`), `2026-12-26T01:27:42Z` ; **3 fichiers documentaires** (`docs/all-hands/STATUS.md`, `WORK_LOG.md`, `BLOCKERS.md`) — **aucun code, aucune migration, aucun test, aucun workflow, aucune donnée**.
+
+**2. CI du push `c61d928` (8 check-runs).** `Backend FastAPI & PostgreSQL Tests` **`success`** (job `160388877519`, `01:30:58Z`, log : **`Ran 556 tests in 106.798s`**, **`OK (skipped=11)`**, puis `Ran 4 tests in 1.298s`), `Frontend Next.js Typecheck & Build` (`160388877597`, `01:28:56Z`), `Firestore Security Rules` (`160388877259`, `01:28:52Z`), `Android Release — Firebase stub & signing guard` (`160388877553`, `01:28:22Z`) et `Vercel Preview Comments` (`160388904261`, `01:27:55Z`) `success` ; `Supabase Preview` `skipped` (`160388853484`). `Android Kotlin Unit Tests & Firebase Config Check` (`160388877499`) et `Emulator install, launch, auth & backend calls` (`160388877442`) **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`) — **aucun échec lié au push, aucune correction de code**. Nuance de comptage : **556** tests en CI et non 648, la branche documentaire ne portant pas les tests de la PR #132.
+
+**3. Audit d'ouverture (lecture seule).** `main` = `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (`2026-12-17T00:17:58Z`, **9 jours**), `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002) ; **69 PR ouvertes / 67 brouillons / 425 branches / 24 issues** ; **PR #132** brouillon, tête **`80ceb85`**, base `fix/a28-monty-ai-user-scope-2026-12-25` (`76eb54f5`), **0 revue formelle** sur la tête. Aucun ordre humain nouveau (dernier connu : issue #93, `8073663715`, `2026-12-25T18:39:30Z`).
+
+**4. Preuve exécutée sur un poste neuf.** PostgreSQL **17.12** (`17.12-0+deb13u1`) installé par `sudo apt-get install postgresql`, cluster `17 main` démarré, base `monty_test`, `requirements.txt` du backend installé, worktree détaché sur **`80ceb85`**, exécution sous le rôle réel `monty_app` (NOSUPERUSER, NOBYPASSRLS) avec contexte HMAC signé. Résultats : `tests.test_postgres_a37_agency_scope` → **`Ran 29 tests in 32.474s` `OK`** ; suite backend complète (`ENVIRONMENT=development`, `ENABLE_DEV_AUTH=true`) → **`Ran 648 tests in 246.813s` `OK (skipped=22)`**. **Chiffres identiques aux annonces du commit `80ceb85`.**
+
+**5. Mutations remesurées (non-vacuité).** M1 = retrait de `AND public.monty_persisted_role() IS NOT NULL` du `SELECT` de `agency_module_flags` → **6 échecs** (annoncé 6) ; M3 = retrait de la porte de la branche d'identité du `SELECT` de `monty_ai_pending_actions` → **3 échecs** (annoncé 3) ; M6 = retrait de la porte du `WITH CHECK` d'`INSERT` de `monty_price_index_history` → **2 échecs** (annoncé 2). **M2, M4 et M5 non remesurées** (`UPDATE USING`, `UPDATE WITH CHECK`, `DELETE`). SQL restauré à l'identique après chaque mesure (`git status` propre).
+
+**6. Défaut nouveau mesuré — A-43 (P3).** Sonde ad hoc (fichier temporaire, supprimé ensuite) sous `monty_app` sur le schéma `0043`, jeton `BUYER` signé **encore valide après suppression** de l'adhésion :
+
+| Table | Avant retrait | Après retrait |
+|---|---|---|
+| `monty_ai_conversations` | 1 | **1** (`INSERT` et `UPDATE` acceptés) |
+| `monty_ai_memories` | 2 (dont 1 `scope='AGENCY'`) | **2** (`INSERT` accepté) |
+| `monty_ai_audit_events` | 1 | **1** (`INSERT` accepté) |
+| `monty_ai_pending_actions` | 1 | **0** (`INSERT` refusé `42501`) |
+| `monty_price_index_history`, `agency_module_flags`, `monty_price_index_configs` | 1 / 1 / 1 | **0 / 0 / 0** |
+
+Cause : les branches d'identité des trois tables de `0042` ne consultent pas `monty_persisted_role()`, alors que celles de `0043` l'exigent depuis A-42. Portée : **lignes propres uniquement** ; le `WITH CHECK` épingle toujours `agency_id` et `user_id`, donc **aucun élargissement inter-agences**. Correctif attendu : migration **dédiée `0044`**, pas un empilement sur #132.
+
+**7. Vérification CTO de la PR #132 (par exécution).** Commentaire publié : `8081549398`. Verdict **ACCEPTABLE AVEC RÉSERVES — 0 P1 / 0 P2 / 3 P3** : (P3-1) A-43 ; (P3-2) `test_every_tenant_policy_of_the_ten_tables_gates_on_persisted_membership` cherche la sous-chaîne `monty_persisted_role` dans l'expression **entière** d'une policy — une policy qui ne porte la porte que dans sa branche staff passerait ; (P3-3) `UPDATE`/`DELETE` d'une ligne propre **déjà persistée** non assertés après retrait. Cette vérification **ne remplace pas** les revues indépendantes 08 et 09, **toujours non rendues sur `80ceb85`** : la PR reste **brouillon**, **0 revue sur sa tête**, `main` non protégée (B-002).
+
+**8. Décision D-2026-12-26-03.** Le principe « un claim signé ne vaut pas autorisation » s'applique aux **branches d'identité de toutes les tables**, et une migration qui applique ce principe à N tables doit recenser dans le même cycle les autres policies portant le même motif. Une vérification du CTO **par exécution** est enregistrée comme « vérifiée par exécution », **jamais** comme revue indépendante.
+
+**9. Portée.** Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée. Aucun fichier de code modifié ; la sonde temporaire a été supprimée et le worktree de test laissé propre.

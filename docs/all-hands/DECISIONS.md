@@ -582,3 +582,17 @@ Décide :
 
 Motifs : trois cycles ont produit des conclusions de sécurité non reproductibles alors que l'outil était disponible ; et une suite de tests peut verrouiller un défaut aussi sûrement qu'une régression.
 Preuve : `WORK_LOG.md` cycle 00-94 §2, §5, §7 ; `alembic/versions/0043_agency_policy_role_gates.sql` ; `tests/test_postgres_a37_agency_scope.py` (classes `A37PersistedMembershipTests`, `A37PolicyInventoryTests`) ; commit `80ceb85`.
+
+### D-2026-12-26-03 — Un claim signé ne vaut pas autorisation, y compris sur les branches d'identité ; une vérification du CTO n'est pas une revue indépendante
+
+Contexte : cycle 00-96. Le correctif A-42 (`80ceb85`) a fermé les branches d'identité de `monty_ai_pending_actions` et `monty_price_index_history` (migration `0043`), mais une sonde exécutée sous `monty_app` sur le schéma `0043` montre que les trois tables Monty AI de `0042` (`monty_ai_conversations`, `monty_ai_memories`, `monty_ai_audit_events`) conservent, après suppression de l'adhésion, la lecture et l'écriture des lignes propres d'un jeton encore valide : 1 conversation, 2 mémoires (dont une `scope='AGENCY'`), 1 événement d'audit, `INSERT` accepté sur les trois tables, `UPDATE` accepté sur la conversation — alors que les quatre tables de `0043` retombent à zéro. Parallèlement, la vérification du CTO par exécution a été publiée sur la PR #132 (`8081549398`) sans que les revues indépendantes 08/09 soient rendues.
+
+Décide :
+1. **Toute branche d'identité d'une policy d'accès tenant exige une adhésion persistée ACTIVE**, au même titre que les portes de rôle staff : `user_id = monty_current_user_id()` ou `requested_by_user_id`/`evaluated_by` sans `monty_persisted_role() IS NOT NULL` est un défaut, pas un choix.
+2. **Une migration qui applique ce principe à N tables doit recenser dans le même cycle toutes les autres policies portant le même motif** et consigner les tables non couvertes (ici A-43), plutôt que de laisser la même faille subsister deux tables plus loin.
+3. **Le correctif d'A-43 passe par une migration dédiée `0044`**, pas par un empilement supplémentaire sur la PR #132 qui compte déjà deux niveaux.
+4. **Une vérification du CTO par exécution est enregistrée comme « vérifiée par exécution »**, jamais comme revue indépendante : les revues 08 (cybersécurité) et 09 (QA) restent dues sur la tête courante avant toute fusion.
+5. **Un cycle doit produire une mesure ou une décision** (rappel D-2026-12-25-04) : la vérification du push documentaire du cycle précédent n'est pas, à elle seule, une tâche.
+
+Motifs : la faille mesurée est réelle mais de moindre privilège (lignes propres, aucun élargissement inter-agences), donc P3 ; en revanche l'asymétrie entre `0042` et `0043` montre qu'un correctif local ne suffit pas et que le principe doit être énoncé une fois pour toutes.
+Preuves : `WORK_LOG.md` cycle 00-96 §4, §5, §6 ; commentaire PR #132 `8081549398` ; `monty-saas/backend/alembic/versions/0042_monty_ai_user_scoped_policies.sql` (branches d'identité) ; `0043_agency_policy_role_gates.sql` (portes ajoutées).
