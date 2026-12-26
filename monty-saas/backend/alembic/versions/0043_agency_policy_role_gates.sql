@@ -15,10 +15,14 @@
 --
 -- Matrice appliquée (justifiée par les routes et le RBAC de `app/core/rbac.py`) :
 --   * agency_module_flags, monty_price_index_configs
---       - SELECT : tout membre de l'agence. `list_module_flags` s'exécute TOUJOURS sous un
---         contexte BUYER (app/db/postgres_v3_orchestrator_repository.py, `read_ctx`) et
---         `/price-index/evaluate` lit la configuration pour tout membre authentifié :
---         un filtre de rôle sur la lecture casserait ces parcours légitimes.
+--       - SELECT : tout membre dont l'adhésion est ACTIVE. `list_module_flags` s'exécute
+--         TOUJOURS sous un contexte BUYER (app/db/postgres_v3_orchestrator_repository.py,
+--         `read_ctx`) et `/price-index/evaluate` lit la configuration pour tout membre
+--         authentifié : un filtre de rôle sur la lecture casserait ces parcours légitimes.
+--         En revanche `monty_current_agency_id()` n'est qu'un claim SIGNÉ : la lecture
+--         exige donc une adhésion persistée ACTIVE (`monty_persisted_role() IS NOT NULL`),
+--         sinon un jeton encore valide lit ces deux tables après suspension ou suppression
+--         de l'adhésion (A-42, décision D-2026-12-26-01).
 --       - INSERT/UPDATE/DELETE : DIRECTOR/ADMIN (seuls porteurs de AGENCY_MANAGE).
 --   * agent_execution_logs : DIRECTOR/ADMIN/AGENT (données d'exploitation des agents IA).
 --   * authorized_listing_feeds, authorized_feed_items, lead_keyword_rules,
@@ -28,10 +32,13 @@
 --   * monty_ai_pending_actions : portée utilisateur, comme les tables de 0042.
 --       `requested_by_user_id` (varchar(120), sans FK — cf. A-32) est comparé en ::text.
 --       Lecture/écriture de ses propres lignes, ou supervision DIRECTOR/ADMIN/AGENT.
+--       La branche d'identité exige elle aussi une adhésion ACTIVE : un membre retiré ne
+--       conserve pas l'accès à ses propres lignes (A-42).
 --   * monty_price_index_history : portée utilisateur sur `evaluated_by`.
 --       `/price-index/evaluate` est ouvert à tout membre authentifié et journalise
 --       l'évaluation du demandeur : INSERT de sa propre ligne, SELECT de ses propres
 --       lignes, DELETE réservé au staff. Aucun UPDATE (journal append-only).
+--       Même exigence d'adhésion ACTIVE sur la branche d'identité (A-42).
 --
 -- Migration additive et idempotente : aucune table, colonne, donnée ni privilège modifié ;
 -- seules les policies nommées ci-dessous sont redéfinies.
@@ -59,7 +66,10 @@ CREATE POLICY agency_module_flags_tenant_select ON public.agency_module_flags
   FOR SELECT
   USING (
     public.monty_is_super_admin()
-    OR agency_id = public.monty_current_agency_id()
+    OR (
+      agency_id = public.monty_current_agency_id()
+      AND public.monty_persisted_role() IS NOT NULL
+    )
   );
 
 CREATE POLICY agency_module_flags_tenant_write ON public.agency_module_flags
@@ -92,7 +102,10 @@ CREATE POLICY monty_price_index_configs_tenant_select ON public.monty_price_inde
   FOR SELECT
   USING (
     public.monty_is_super_admin()
-    OR agency_id = public.monty_current_agency_id()
+    OR (
+      agency_id = public.monty_current_agency_id()
+      AND public.monty_persisted_role() IS NOT NULL
+    )
   );
 
 CREATE POLICY monty_price_index_configs_tenant_write ON public.monty_price_index_configs
@@ -265,7 +278,10 @@ CREATE POLICY monty_ai_pending_actions_tenant_select ON public.monty_ai_pending_
     OR (
       agency_id = public.monty_current_agency_id()
       AND (
-        requested_by_user_id = public.monty_current_user_id()::text
+        (
+          requested_by_user_id = public.monty_current_user_id()::text
+          AND public.monty_persisted_role() IS NOT NULL
+        )
         OR (
           public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
           AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
@@ -281,6 +297,7 @@ CREATE POLICY monty_ai_pending_actions_tenant_insert ON public.monty_ai_pending_
     OR (
       agency_id = public.monty_current_agency_id()
       AND requested_by_user_id = public.monty_current_user_id()::text
+      AND public.monty_persisted_role() IS NOT NULL
     )
   );
 
@@ -291,7 +308,10 @@ CREATE POLICY monty_ai_pending_actions_tenant_update ON public.monty_ai_pending_
     OR (
       agency_id = public.monty_current_agency_id()
       AND (
-        requested_by_user_id = public.monty_current_user_id()::text
+        (
+          requested_by_user_id = public.monty_current_user_id()::text
+          AND public.monty_persisted_role() IS NOT NULL
+        )
         OR (
           public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
           AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
@@ -304,7 +324,10 @@ CREATE POLICY monty_ai_pending_actions_tenant_update ON public.monty_ai_pending_
     OR (
       agency_id = public.monty_current_agency_id()
       AND (
-        requested_by_user_id = public.monty_current_user_id()::text
+        (
+          requested_by_user_id = public.monty_current_user_id()::text
+          AND public.monty_persisted_role() IS NOT NULL
+        )
         OR (
           public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
           AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
@@ -320,7 +343,10 @@ CREATE POLICY monty_ai_pending_actions_tenant_delete ON public.monty_ai_pending_
     OR (
       agency_id = public.monty_current_agency_id()
       AND (
-        requested_by_user_id = public.monty_current_user_id()::text
+        (
+          requested_by_user_id = public.monty_current_user_id()::text
+          AND public.monty_persisted_role() IS NOT NULL
+        )
         OR (
           public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
           AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
@@ -345,7 +371,10 @@ CREATE POLICY monty_price_index_history_tenant_select ON public.monty_price_inde
     OR (
       agency_id = public.monty_current_agency_id()
       AND (
-        evaluated_by = public.monty_current_user_id()::text
+        (
+          evaluated_by = public.monty_current_user_id()::text
+          AND public.monty_persisted_role() IS NOT NULL
+        )
         OR (
           public.monty_current_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
           AND public.monty_persisted_role() = ANY (ARRAY['DIRECTOR'::text, 'ADMIN'::text, 'AGENT'::text])
@@ -361,6 +390,7 @@ CREATE POLICY monty_price_index_history_tenant_insert ON public.monty_price_inde
     OR (
       agency_id = public.monty_current_agency_id()
       AND evaluated_by = public.monty_current_user_id()::text
+      AND public.monty_persisted_role() IS NOT NULL
     )
   );
 

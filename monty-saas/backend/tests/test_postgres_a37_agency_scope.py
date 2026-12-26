@@ -200,7 +200,7 @@ class A37PolicyInventoryTests(A37AgencyScopeHarness):
         )
         names = {row[0]: (row[1], row[2] or "", row[3] or "") for row in rows}
         self.assertEqual(set(names), {"agency_module_flags_tenant_select", "agency_module_flags_tenant_write"})
-        self.assertNotIn("monty_persisted_role", names["agency_module_flags_tenant_select"][1])
+        self.assertIn("monty_persisted_role", names["agency_module_flags_tenant_select"][1])
         self.assertIn("monty_persisted_role", names["agency_module_flags_tenant_write"][1])
         self.assertIn("monty_persisted_role", names["agency_module_flags_tenant_write"][2])
 
@@ -214,7 +214,7 @@ class A37PolicyInventoryTests(A37AgencyScopeHarness):
             set(names),
             {"monty_price_index_configs_tenant_select", "monty_price_index_configs_tenant_write"},
         )
-        self.assertNotIn("monty_persisted_role", names["monty_price_index_configs_tenant_select"][0])
+        self.assertIn("monty_persisted_role", names["monty_price_index_configs_tenant_select"][0])
         self.assertIn("monty_persisted_role", names["monty_price_index_configs_tenant_write"][0])
 
     def test_no_agency_wide_policy_left_without_a_role_gate(self) -> None:
@@ -226,8 +226,6 @@ class A37PolicyInventoryTests(A37AgencyScopeHarness):
         )
         self.assertEqual(len(rows), 17, "10 tables A-37 : 6 policies uniques + 2 + 2 + 4 + 3")
         for tablename, policyname, expression in rows:
-            if tablename in MEMBER_READ_TABLES and policyname.endswith("_tenant_select"):
-                continue
             self.assertTrue(
                 "monty_persisted_role" in expression
                 or "monty_current_user_id" in expression
@@ -478,7 +476,7 @@ class A37StaleIdentityTests(A37AgencyScopeHarness):
             as_super_admin=True,
         )
         suspended = {"agency": AGENCY_A, "user": USER_AGENT, "role": "AGENT"}
-        for table in STAFF_TABLES + USER_SCOPED_TABLES:
+        for table in STAFF_TABLES + MEMBER_READ_TABLES + USER_SCOPED_TABLES:
             with self.subTest(table=table):
                 self.assertEqual(self._visible(table, **suspended), 0)
 
@@ -489,9 +487,120 @@ class A37StaleIdentityTests(A37AgencyScopeHarness):
             as_super_admin=True,
         )
         removed = {"agency": AGENCY_A, "user": USER_AGENT, "role": "AGENT"}
-        for table in STAFF_TABLES:
+        for table in STAFF_TABLES + MEMBER_READ_TABLES + USER_SCOPED_TABLES:
             with self.subTest(table=table):
                 self.assertEqual(self._visible(table, **removed), 0)
+
+
+class A37PersistedMembershipTests(A37AgencyScopeHarness):
+    """A-42 — un claim signé ne vaut pas autorisation : l'adhésion persistée ACTIVE est exigée.
+
+    `monty_current_agency_id()` ne rend qu'un claim signé du jeton. Sans la porte
+    `monty_persisted_role() IS NOT NULL`, un jeton encore valide (TTL 3600 s) conservait la
+    lecture de `agency_module_flags` / `monty_price_index_configs` et de ses propres lignes
+    après passage de l'adhésion en `SUSPENDED` ou après sa suppression.
+    """
+
+    HISTORY_ID = "77777777-7777-7777-7777-777777777777"
+
+    def setUp(self) -> None:
+        super().setUp()
+        # USER_BUYER2 possède déjà une action en attente (seed) ; on lui ajoute une
+        # évaluation pour que le cas « membre retiré » porte sur ses PROPRES lignes.
+        self._execute(
+            """
+            INSERT INTO monty_price_index_history
+                (id, agency_id, title, city, property_kind, asking_price_euro,
+                 estimated_market_value, gap_percent, category, confidence_tier, evaluated_by)
+            VALUES (%(h)s, %(a)s, 't', 'Lyon', 'APPARTEMENT', 300000, 290000, 3.3,
+                    'APPARTEMENT', 'MOYENNE', %(u)s)
+            """,
+            {"h": self.HISTORY_ID, "a": AGENCY_A, "u": USER_BUYER2},
+            as_super_admin=True,
+        )
+
+    def _set_status(self, user: str, status: str) -> None:
+        self._execute(
+            "UPDATE agency_memberships SET status = %(s)s WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"s": status, "a": AGENCY_A, "u": user},
+            as_super_admin=True,
+        )
+
+    def _remove(self, user: str) -> None:
+        self._execute(
+            "DELETE FROM agency_memberships WHERE agency_id = %(a)s AND user_id = %(u)s",
+            {"a": AGENCY_A, "u": user},
+            as_super_admin=True,
+        )
+
+    def test_member_read_tables_require_an_active_membership(self) -> None:
+        member = self._buyer(USER_BUYER2)
+        for table in MEMBER_READ_TABLES:
+            with self.subTest(table=table, state="ACTIVE"):
+                self.assertEqual(self._visible(table, **member), 1, "contrôle positif : membre ACTIF")
+        self._set_status(USER_BUYER2, "SUSPENDED")
+        for table in MEMBER_READ_TABLES:
+            with self.subTest(table=table, state="SUSPENDED"):
+                self.assertEqual(self._visible(table, **member), 0, "adhésion suspendue : plus de lecture")
+        self._set_status(USER_BUYER2, "ACTIVE")
+        for table in MEMBER_READ_TABLES:
+            with self.subTest(table=table, state="REACTIVATED"):
+                self.assertEqual(self._visible(table, **member), 1, "réactivation : lecture rendue")
+        self._remove(USER_BUYER2)
+        for table in MEMBER_READ_TABLES:
+            with self.subTest(table=table, state="REMOVED"):
+                self.assertEqual(self._visible(table, **member), 0, "adhésion supprimée : plus de lecture")
+
+    def test_own_rows_require_an_active_membership(self) -> None:
+        member = self._buyer(USER_BUYER2)
+        for table in USER_SCOPED_TABLES:
+            with self.subTest(table=table, state="ACTIVE"):
+                self.assertEqual(self._visible(table, **member), 1, "contrôle positif : ses propres lignes")
+        self._set_status(USER_BUYER2, "SUSPENDED")
+        for table in USER_SCOPED_TABLES:
+            with self.subTest(table=table, state="SUSPENDED"):
+                self.assertEqual(self._visible(table, **member), 0, "ses propres lignes ne survivent pas")
+        self._set_status(USER_BUYER2, "ACTIVE")
+        self._remove(USER_BUYER2)
+        for table in USER_SCOPED_TABLES:
+            with self.subTest(table=table, state="REMOVED"):
+                self.assertEqual(self._visible(table, **member), 0)
+
+    def test_removed_member_cannot_write_its_own_rows(self) -> None:
+        self._remove(USER_BUYER2)
+        member = self._buyer(USER_BUYER2)
+        self._assert_denied(
+            "INSERT INTO monty_ai_pending_actions "
+            "(agency_id, requested_by_user_id, action_type, title, summary) VALUES "
+            "(CAST(%(a)s AS uuid), %(u)s, 'SEND_CLIENT_MESSAGE', 't', 's')",
+            {"a": AGENCY_A, "u": USER_BUYER2},
+            **member,
+        )
+        self._assert_denied(
+            "INSERT INTO monty_price_index_history "
+            "(id, agency_id, title, city, property_kind, asking_price_euro, estimated_market_value, "
+            " gap_percent, category, confidence_tier, evaluated_by) VALUES "
+            "('h-removed', CAST(%(a)s AS uuid), 't', 'Lyon', 'APPARTEMENT', 1, 1, 0, 'APPARTEMENT', "
+            " 'MOYENNE', %(u)s)",
+            {"a": AGENCY_A, "u": USER_BUYER2},
+            **member,
+        )
+        # Son action déjà persistée reste supervisable par le staff, mais lui ne la voit plus.
+        self.assertEqual(self._visible("monty_ai_pending_actions", **member), 0)
+
+    def test_every_tenant_policy_of_the_ten_tables_gates_on_persisted_membership(self) -> None:
+        rows = self._fetchall(
+            "SELECT tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') "
+            "FROM pg_policies WHERE schemaname='public' AND tablename = ANY(%(t)s)",
+            {"t": list(ALL_TABLES)},
+        )
+        for tablename, policyname, expression in rows:
+            with self.subTest(table=tablename, policy=policyname):
+                self.assertIn(
+                    "monty_persisted_role",
+                    expression,
+                    f"{tablename}.{policyname} ne vérifie aucune adhésion persistée (A-42)",
+                )
 
 
 class A37CrossTenantAndFailClosedTests(A37AgencyScopeHarness):
