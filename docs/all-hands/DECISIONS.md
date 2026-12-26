@@ -596,3 +596,18 @@ Décide :
 
 Motifs : la faille mesurée est réelle mais de moindre privilège (lignes propres, aucun élargissement inter-agences), donc P3 ; en revanche l'asymétrie entre `0042` et `0043` montre qu'un correctif local ne suffit pas et que le principe doit être énoncé une fois pour toutes.
 Preuves : `WORK_LOG.md` cycle 00-96 §4, §5, §6 ; commentaire PR #132 `8081549398` ; `monty-saas/backend/alembic/versions/0042_monty_ai_user_scoped_policies.sql` (branches d'identité) ; `0043_agency_policy_role_gates.sql` (portes ajoutées).
+
+### D-2026-12-26-04 — Une porte de sécurité qui casse un parcours légitime est un défaut P2 : on restaure le parcours par la branche d'identité la plus étroite, jamais en supprimant la fonctionnalité
+
+Contexte : cycle 00-97. Les revues indépendantes **08** (`6511606114`) et **09** (`6511590947`), rendues sur la tête `80ceb85` de la PR #132, ouvrent chacune un P2. Celui de 08 est mesuré : `POST /agents/run` répond **500** pour `BUYER`/`SELLER` depuis `0043`, parce que `record_agent_log` insère dans `agent_execution_logs` et que la policy de cette table est réservée au staff. Le parcours existait avant (1 ligne écrite au schéma `0042`). 08 laissait deux options : branche d'identité, ou refus explicite 403 avant l'appel modèle.
+
+Décide :
+1. **Arbitrage** : la branche d'identité, pas le 403. `AI_ASSISTANT_CLIENT` est accordé aux rôles portail par `app/core/rbac.py` ; c'est une fonctionnalité livrée. Refuser la route par 403 aurait supprimé une fonctionnalité pour faire passer un test. L'intention de A-37 était d'empêcher un rôle portail de **lire et modifier le journal de l'agence**, pas de lui interdire d'**écrire sa propre ligne**.
+2. **Forme du correctif** : l'expression la plus étroite qui préserve le parcours légitime — `agency_id = monty_current_agency_id()` **et** `actor_user_id = monty_current_user_id()` **et** `monty_persisted_role() IS NOT NULL`. Aucune policy existante n'est élargie : les policies permissives se cumulent, la branche ajoutée est un sous-ensemble de l'état antérieur pour tout ce que le staff pouvait déjà faire.
+3. **Invariants conservés** : la lecture et la supervision de `agent_execution_logs` restent staff ; le journal reste **append-only** pour le portail (`UPDATE`/`DELETE` rendent 0) ; un `INSERT` visant un autre acteur ou une autre agence est refusé.
+4. **Règle HTTP** : un refus RLS ne doit **jamais** sortir en 500. `is_rls_privilege_error` est extrait dans `app/core/rls_errors.py` (utilisé par `monty_ai_router` et `legal_agents_router`) et un refus d'écriture du journal devient **403**.
+5. **Règle de lecture d'état** : une revue rendue sur la tête d'une PR est un **changement d'état**. Un cycle doit lire `GET /pulls/{n}/reviews` avant d'écrire « 0 revue ». Le bloc 00-96 affirmait « 0 revue sur `80ceb85` » alors que les deux revues étaient soumises depuis 20 minutes ; l'erreur est corrigée au cycle 00-97 et le fait est consigné plutôt que passé sous silence.
+6. **Honnêteté de statut** : les deux P2 sont **réalisés, testés, poussés** (`649b8c8`) ; les re-revues 08 et 09 sont **déléguées et non rendues** ; rien n'est fusionné ni déployé.
+
+Motifs : une porte de sécurité se juge sur ce qu'elle protège, pas sur le nombre de tests qu'elle fait échouer ; et une PR de sécurité qui casse un parcours client légitime n'est pas « plus sûre », elle est seulement plus cassée.
+Preuves : `WORK_LOG.md` cycle 00-97 §2-§6 ; `alembic/versions/0043_agency_policy_role_gates.sql` (section 4) ; `app/core/rls_errors.py` ; `app/api/v1/legal_agents_router.py` ; `tests/test_postgres_a37_agency_scope.py` (classes `A37AgentLogWriteTests`, `A37PersistedMembershipTests`) ; commit `649b8c8` ; revues `6511606114` et `6511590947`.
