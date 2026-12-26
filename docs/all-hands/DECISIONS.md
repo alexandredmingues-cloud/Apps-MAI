@@ -555,3 +555,16 @@ Preuve : revue `6502306358`, `WORK_LOG.md` cycle 00-82, commit `3336e4b`.
 
 Motifs : la valeur d'un registre est de rendre les décisions visibles, pas de se substituer au travail ; une boucle de vérification mutuelle entre sessions consomme le budget sans réduire aucun risque.
 Preuve : `GET /commits?sha=docs/all-hands-mon-agent-team-2026-12-13&per_page=6`, `GET /issues/87` (203 commentaires), `GET /pulls/129/reviews` (`6502916335`, `6502924295`), lecture de `app/core/rbac.py`, `app/db/postgres_v3_orchestrator_repository.py:223`, `app/api/v1/monty_ai_router.py:159-165`, `alembic/versions/0042_monty_ai_user_scoped_policies.sql`.
+
+### D-2026-12-26-01 — Un claim signé ne vaut pas autorisation : toute policy d'accès tenant doit vérifier une appartenance persistée
+
+Contexte : revue statique de `0043_agency_policy_role_gates` (PR #132, cycle 00-93). Deux policies de **lecture membre** y sont écrites `USING (monty_is_super_admin() OR agency_id = monty_current_agency_id())`, et `monty_current_agency_id()` (`0023_signed_rls_context_port.sql`) rend seulement le claim signé `aid`. Un jeton encore valide lit donc `agency_module_flags` et `monty_price_index_configs` après passage de l'adhésion en `SUSPENDED` ou après sa suppression, jusqu'à expiration (TTL 3600 s) — voir **A-42**.
+
+Décision :
+1. **Règle générale** : une policy qui accorde un accès à des données tenant doit vérifier une **appartenance persistée** (`monty_persisted_role()`, ou `agency_memberships.status = 'ACTIVE'`), et pas seulement un claim du jeton. Le motif « `agency_id = monty_current_agency_id()` » n'est **pas** une autorisation : c'est un filtre de périmètre.
+2. **Portée** : s'applique à toute nouvelle policy et à toute policy révisée. Les policies déjà livrées qui ne satisfont pas la règle sont de la dette nommée (A-33, A-35, A-36, **A-42**), pas un acquis.
+3. **Correctif A-42** : à porter dans la **PR #132** avant fusion (porte d'adhésion sur les deux `SELECT`, plus cas `SUSPENDED`/supprimé sur `MEMBER_READ_TABLES` et sur les lignes propres des tables utilisateur-scopées), **pas** dans une migration séparée ni dans un niveau d'empilement supplémentaire (D-2026-12-25-03).
+4. **Preuve exigée** : ≥ 1 test rouge sur la mutation qui retire la porte ; aucune clôture sur la seule lecture du SQL.
+
+Statut : règle écrite ; **A-42 ouvert**, correctif non écrit à la clôture du cycle 00-93.
+Preuve : `alembic/versions/0043_agency_policy_role_gates.sql` (lignes 58-73, 91-106), `alembic/versions/0041_persisted_role_tenant_policies.sql` (lignes 35-44), `alembic/versions/0023_signed_rls_context_port.sql` (lignes 240-246), `tests/test_postgres_a37_agency_scope.py` (lignes 43-47, 454-499).
