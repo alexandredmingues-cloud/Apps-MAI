@@ -15,6 +15,7 @@ from app.api.v1.deps import (
 )
 from app.core.config import Settings
 from app.core.rbac import Permission, TenantContext
+from app.core.rls_errors import is_rls_privilege_error
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
 from app.domain.monty_ai_core import MontyAITaskType, monty_ai_core
 
@@ -34,24 +35,7 @@ _RLS_MEMORY_DENIED_DETAIL = (
 
 def _is_rls_privilege_error(exc: BaseException) -> bool:
     """Détecte un refus RLS (SQLSTATE 42501) à travers SQLAlchemy, asyncpg ou psycopg."""
-    try:
-        from psycopg.errors import InsufficientPrivilege as _InsufficientPrivilege
-    except Exception:  # psycopg absent (déploiement asyncpg seul) : on se rabat sur le code SQLSTATE
-        _InsufficientPrivilege = None  # type: ignore[assignment]
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if _InsufficientPrivilege is not None and isinstance(current, _InsufficientPrivilege):
-            return True
-        if getattr(current, "sqlstate", None) == "42501":
-            return True
-        if getattr(current, "pgcode", None) == "42501":
-            return True
-        if getattr(current, "code", None) == "42501":
-            return True
-        current = getattr(current, "orig", None) or current.__cause__ or current.__context__
-    return False
+    return is_rls_privilege_error(exc)
 
 
 class MontyAIChatRequest(BaseModel):

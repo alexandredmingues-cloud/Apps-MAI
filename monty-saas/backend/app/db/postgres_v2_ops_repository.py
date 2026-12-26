@@ -8,6 +8,7 @@ import hashlib
 import json
 from typing import Any, Callable
 import urllib.request
+import uuid
 
 from app.core.rbac import Permission, TenantContext
 from app.core.rgpd import redact_direct_pii_for_ai
@@ -208,37 +209,39 @@ class PostgresV2OpsRepository:
             return round(float(val or 0.0), 4)
 
     async def record_agent_log(self, ctx: TenantContext, log: AgentExecutionLog) -> AgentExecutionLog:
+        # Pas de `RETURNING` : sous RLS il exige une visibilité SELECT sur la ligne écrite,
+        # que les rôles portail n'ont pas (journal lisible par le seul staff). L'identité de
+        # la ligne est donc produite ici ; le journal reste append-only et intra-agence.
+        log_id = str(uuid.uuid4())
+        created_at = datetime.now(timezone.utc)
         async with self._open_tenant_session(ctx) as session:
-            row = (
-                await session.execute(
-                    self._text(
-                        """
-                        INSERT INTO agent_execution_logs (
-                          agency_id, actor_user_id, agent_id, model_used,
-                          sanitized_input, output_summary, duration_ms, cost_euro, cache_hit
-                        ) VALUES (
-                          CAST(:aid AS uuid), CAST(:uid AS uuid), :agent_id, :model_used,
-                          :sanitized_input, :output_summary, :duration_ms, :cost_euro, :cache_hit
-                        )
-                        RETURNING id::text, created_at::text
-                        """
-                    ),
-                    {
-                        "aid": ctx.agency_id,
-                        "uid": ctx.user_id,
-                        "agent_id": log.agent_id,
-                        "model_used": log.model_used,
-                        "sanitized_input": log.sanitized_input,
-                        "output_summary": log.output_summary,
-                        "duration_ms": int(log.duration_ms),
-                        "cost_euro": float(log.cost_euro),
-                        "cache_hit": bool(log.cache_hit),
-                    },
-                )
-            ).mappings().first()
-            if row is not None:
-                return replace(log, id=str(row["id"]), created_at=str(row["created_at"]))
-            return log
+            await session.execute(
+                self._text(
+                    """
+                    INSERT INTO agent_execution_logs (
+                      id, agency_id, actor_user_id, agent_id, model_used,
+                      sanitized_input, output_summary, duration_ms, cost_euro, cache_hit, created_at
+                    ) VALUES (
+                      CAST(:lid AS uuid), CAST(:aid AS uuid), CAST(:uid AS uuid), :agent_id, :model_used,
+                      :sanitized_input, :output_summary, :duration_ms, :cost_euro, :cache_hit, :created_at
+                    )
+                    """
+                ),
+                {
+                    "lid": log_id,
+                    "aid": ctx.agency_id,
+                    "uid": ctx.user_id,
+                    "agent_id": log.agent_id,
+                    "model_used": log.model_used,
+                    "sanitized_input": log.sanitized_input,
+                    "output_summary": log.output_summary,
+                    "duration_ms": int(log.duration_ms),
+                    "cost_euro": float(log.cost_euro),
+                    "cache_hit": bool(log.cache_hit),
+                    "created_at": created_at,
+                },
+            )
+        return replace(log, id=log_id, created_at=created_at.isoformat())
 
     async def list_agent_logs(self, ctx: TenantContext, limit: int = 30) -> list[AgentExecutionLog]:
         async with self._open_tenant_session(ctx) as session:

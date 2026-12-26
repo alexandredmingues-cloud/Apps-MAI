@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import uuid
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -377,7 +378,9 @@ class PostgresV2OpsRepositoryTests(unittest.IsolatedAsyncioTestCase):
                 created_at="2026-11-25T10:00:00Z",
             ),
         )
-        self.assertTrue(saved_log.id.startswith("alog-"))
+        # Pas de `RETURNING` sous RLS : l'identité de la ligne est produite par le repository.
+        self.assertEqual(str(uuid.UUID(saved_log.id)), saved_log.id)
+        self.assertTrue(saved_log.created_at)
         self.assertAlmostEqual(await repo.get_daily_spend(dir_a), 0.018, places=4)
         self.assertEqual(len(await repo.list_agent_logs(dir_a)), 1)
         self.assertEqual(len(await repo.list_agent_logs(dir_b)), 0)

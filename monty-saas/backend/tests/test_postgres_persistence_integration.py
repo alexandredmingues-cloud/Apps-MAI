@@ -19,7 +19,9 @@ from app.core.config import load_settings  # noqa: E402
 from app.core.rbac import MontyRole, TenantContext  # noqa: E402
 from app.domain.crm_service import ContactRole  # noqa: E402
 from app.db.postgres_repositories import PostgresAuthRepository, PostgresCrmRepository  # noqa: E402
+from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository  # noqa: E402
 from app.db.session import normalize_async_pg_url, tenant_db_session  # noqa: E402
+from app.domain.ai_agents_service import AgentExecutionLog  # noqa: E402
 
 _TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
 # Keep these aligned with tests/test_postgres_migrations_integration.py: both modules
@@ -247,6 +249,100 @@ class PostgresPersistenceAndRlsIntegrationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(restarted.stdout.strip(), "1")
         finally:
             await engine2.dispose()
+
+    async def test_agent_execution_log_is_recorded_for_portal_roles(self) -> None:
+        """[P2 revue 08] `record_agent_log` aboutit pour BUYER/SELLER sous RLS réelle.
+
+        La policy d'identité de `0043` n'accorde que l'`INSERT` : un `INSERT ... RETURNING`
+        exige en plus une visibilité `SELECT`, réservée au staff, et échouait donc en 42501
+        pour les rôles portail (HTTP 403 sur `POST /agents/run`, journal non écrit).
+        """
+        url = normalize_async_pg_url(_TEST_DB_URL)
+        engine = create_async_engine(url, pool_pre_ping=True)
+        sf = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            auth = PostgresAuthRepository(sf)
+            agency = await self._register(auth, "Journal")
+            buyer_id = str(uuid.uuid4())
+            seller_id = str(uuid.uuid4())
+            sync_dsn = _sync_url().replace("postgresql+psycopg://", "postgresql://", 1)
+            with psycopg.connect(sync_dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO users (id, email, password_hash, display_name) VALUES "
+                        "(%s, %s, 'hash', 'Acheteur Journal'), (%s, %s, 'hash', 'Vendeur Journal')",
+                        (
+                            buyer_id,
+                            f"acheteur.{buyer_id[:8]}@monty-test.fr",
+                            seller_id,
+                            f"vendeur.{seller_id[:8]}@monty-test.fr",
+                        ),
+                    )
+                    cur.execute(
+                        "INSERT INTO agency_memberships (agency_id, user_id, role, status) VALUES "
+                        "(%s, %s, 'BUYER', 'ACTIVE'), (%s, %s, 'SELLER', 'ACTIVE')",
+                        (agency.agency_id, buyer_id, agency.agency_id, seller_id),
+                    )
+                conn.commit()
+
+            repo = PostgresV2OpsRepository(sf)
+            ctx_buyer = TenantContext(user_id=buyer_id, agency_id=agency.agency_id, role=MontyRole.BUYER)
+            ctx_seller = TenantContext(user_id=seller_id, agency_id=agency.agency_id, role=MontyRole.SELLER)
+
+            def build_log(actor_user_id: str) -> AgentExecutionLog:
+                return AgentExecutionLog(
+                    id="tmp",
+                    agency_id=agency.agency_id,
+                    actor_user_id=actor_user_id,
+                    agent_id="monty-scout",
+                    agent_name="Monty Scout",
+                    model_used="claude-3-5-sonnet",
+                    sanitized_input="Chercher un appartement à Lyon",
+                    output_summary="3 comparables retenus",
+                    duration_ms=120,
+                    cost_euro=5.0,
+                    cache_hit=False,
+                    created_at="2026-12-26T00:00:00Z",
+                )
+
+            saved_buyer = await repo.record_agent_log(ctx_buyer, build_log(buyer_id))
+            saved_seller = await repo.record_agent_log(ctx_seller, build_log(seller_id))
+            for saved in (saved_buyer, saved_seller):
+                self.assertEqual(str(uuid.UUID(saved.id)), saved.id)
+                self.assertTrue(saved.created_at)
+
+            with psycopg.connect(sync_dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT id::text, actor_user_id::text FROM agent_execution_logs "
+                        "WHERE id IN (%s, %s)",
+                        (saved_buyer.id, saved_seller.id),
+                    )
+                    rows = cur.fetchall()
+            self.assertEqual({row[0] for row in rows}, {saved_buyer.id, saved_seller.id})
+            self.assertEqual({row[1] for row in rows}, {buyer_id, seller_id})
+            # La lecture du journal reste réservée au staff : aucun élargissement RLS.
+            self.assertEqual(await repo.list_agent_logs(ctx_buyer), [])
+
+            with psycopg.connect(sync_dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE agency_memberships SET status = 'SUSPENDED' "
+                        "WHERE agency_id = %s AND user_id = %s",
+                        (agency.agency_id, buyer_id),
+                    )
+                conn.commit()
+            with self.assertRaises(Exception):
+                await repo.record_agent_log(ctx_buyer, build_log(buyer_id))
+            with psycopg.connect(sync_dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT count(*) FROM agent_execution_logs WHERE actor_user_id = %s",
+                        (buyer_id,),
+                    )
+                    self.assertEqual(cur.fetchone()[0], 1)
+        finally:
+            await engine.dispose()
 
     async def test_rls_blocks_cross_agency_write(self) -> None:
         url = normalize_async_pg_url(_TEST_DB_URL)
