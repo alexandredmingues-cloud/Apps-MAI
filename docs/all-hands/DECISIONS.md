@@ -667,3 +667,16 @@ Décide :
 
 Motifs : la sécurité d'une PR RLS ne peut pas être auto-validée par celui qui l'écrit ; et une revue attachée à un SHA périmé produit deux erreurs symétriques — croire un défaut corrigé, ou croire un correctif inutile.
 Preuves : `#93` `8100690169` ; revues `6511590947`, `6511606114`, `6511949781`, `6511983145` (corps et `commit_id` vérifiés par API) ; `0042_monty_ai_user_scoped_policies.sql` à `68d292a` ; `WORK_LOG.md` cycle 00-102 §1-§5 ; conversations `5b8c243a705041ffadc8af774527d619` et `f0e310f8c1774eb0b3c6e1cffde6b39c`.
+
+### D-2026-12-27-02 — Une sévérité humaine ne se rétrograde pas dans un registre ; un registre ne contredit pas un ordre de travail humain
+
+Contexte : cycle 00-103. L'ordre de travail humain `#93` `8100690169` (`2026-12-26T18:52:31Z`) qualifie A-43 de « P1 sécurité ». Au `2026-12-27T00:10Z`, le même constat portait **P2** dans `BLOCKERS.md` (titre de section) et **P3** dans la ligne A-43 de `STATUS.md` : trois sévérités pour un seul défaut, chacune introduite sans décision tracée. Second défaut de la même ligne A-43 : elle imposait « **Ne pas empiler sur #132** », alors que l'ordre humain impose une **branche dédiée depuis la tête `68d292a` de #132** et une **PR brouillon explicitement dépendante de #132** (les migrations `0040`–`0043` sont nécessaires).
+
+Décide :
+1. **La sévérité publiée par un ordre de travail humain fait foi** tant qu'aucune décision humaine ne la révise. Un cycle ne peut ni la baisser ni la laisser diverger entre registres : `BLOCKERS.md` et `STATUS.md` sont alignés sur **P1** pour A-43.
+2. **Aucun registre ne contredit un ordre de travail.** En cas de désaccord, la ligne de registre est réécrite pour refléter l'ordre, et le désaccord est consigné au lieu d'être laissé en place.
+3. **Un constat de sécurité documenté comme voulu reste un constat.** `0042` assume que « l'accès à SES PROPRES lignes ne dépend que de l'identité signée » : A-43 n'est donc pas un oubli d'implémentation mais un choix que la `0044` renverse. La migration `0044` doit énoncer ce renversement dans son commentaire ; `0042` n'est pas réécrite.
+4. **Toute correction de registre cite sa preuve.** Ici : corps de l'ordre humain `8100690169`, revues `6511949781` et `6511983145`, lecture de `0042_monty_ai_user_scoped_policies.sql` à `68d292a` (7 policies / 3 tables).
+
+Motifs : une sévérité qui baisse à chaque cycle sans décision finit par enterrer un P1 de sécurité ; et une consigne de registre qui interdit ce que l'ordre humain impose fait perdre un cycle entier à l'agent d'implémentation.
+Preuves : `#93` `8100690169` ; `BLOCKERS.md` A-43 ; `STATUS.md` ligne A-43 ; `WORK_LOG.md` cycle 00-103 §5 ; `0042_monty_ai_user_scoped_policies.sql` @ `68d292a`.
