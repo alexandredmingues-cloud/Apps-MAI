@@ -44,7 +44,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0043_agency_policy_role_gates"
+HEAD_REVISION = "0044_monty_ai_identity_gate"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 
@@ -2428,15 +2428,18 @@ class MontyAiUserScopePolicyTests(RlsHarness):
             as_super_admin=True,
         )
 
-    def test_suspended_membership_revokes_the_shared_ai_read(self) -> None:
+    def test_suspended_membership_revokes_own_rows_and_the_shared_ai_read(self) -> None:
+        """0044 / A-43 : la branche d'identité exige une adhésion ACTIVE, pas seulement le claim."""
         self._set_membership(
             "UPDATE agency_memberships SET status = 'SUSPENDED' WHERE agency_id = %(a)s AND user_id = %(u)s"
         )
         self.assertEqual(
-            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 1
+            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 0,
+            "ses propres conversations ne survivent pas à la suspension",
         )
         self.assertEqual(
-            self._count_as("monty_ai_audit_events", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 1
+            self._count_as("monty_ai_audit_events", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 0,
+            "son propre journal ne survit pas à la suspension",
         )
         self.assertEqual(
             self._count_as(
@@ -2449,13 +2452,15 @@ class MontyAiUserScopePolicyTests(RlsHarness):
             0,
         )
 
-    def test_deleted_membership_revokes_the_shared_ai_read(self) -> None:
+    def test_deleted_membership_revokes_own_rows_and_the_shared_ai_read(self) -> None:
         self._set_membership("DELETE FROM agency_memberships WHERE agency_id = %(a)s AND user_id = %(u)s")
         self.assertEqual(
-            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 1
+            self._count_as("monty_ai_conversations", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 0,
+            "un membre supprimé ne lit plus ses propres conversations",
         )
         self.assertEqual(
-            self._count_as("monty_ai_audit_events", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 1
+            self._count_as("monty_ai_audit_events", agency=AGENCY_A, user=USER_A, role="DIRECTOR"), 0,
+            "un membre supprimé ne lit plus son propre journal",
         )
 
     def test_demoted_director_token_loses_the_agency_wide_audit_read(self) -> None:
