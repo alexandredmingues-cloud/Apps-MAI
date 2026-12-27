@@ -680,3 +680,16 @@ Décide :
 
 Motifs : une sévérité qui baisse à chaque cycle sans décision finit par enterrer un P1 de sécurité ; et une consigne de registre qui interdit ce que l'ordre humain impose fait perdre un cycle entier à l'agent d'implémentation.
 Preuves : `#93` `8100690169` ; `BLOCKERS.md` A-43 ; `STATUS.md` ligne A-43 ; `WORK_LOG.md` cycle 00-103 §5 ; `0042_monty_ai_user_scoped_policies.sql` @ `68d292a`.
+
+### D-2026-12-27-04 — Un correctif RLS se vérifie par exécution ; la preuve doit être reproductible sans root
+
+Contexte : cycles 00-102 à 00-105. La migration `0044` (A-43, PR #133) était tour à tour décrite comme « conforme » (lecture du SQL) ou « en cours » (CI), sans qu'aucune session n'ait exécuté ses tests : les cycles 00-90 à 00-93 déclaraient « ni `psql` ni démon Docker », alors que `sudo` fonctionne et que PostgreSQL se monte aussi **sans root** (B-012, cycle 00-106).
+
+Décide :
+1. **Un correctif de sécurité RLS ne peut être qualifié de « vérifié » que par exécution** sous PostgreSQL réel, avec le rôle applicatif (`monty_app`, `NOSUPERUSER`/`NOBYPASSRLS`) et un contexte signé — la lecture du diff ne vaut que « constaté ».
+2. **La mesure exige une mutation** : retirer la porte ajoutée doit produire au moins un rouge nommé, et le fichier restauré doit laisser `git status` propre. Sans mutation, un test peut passer pour de mauvaises raisons.
+3. **La preuve doit être reproductible dans cet environnement.** Docker n'est pas lançable sans privilèges (`dockerd` refuse), mais PostgreSQL s'obtient par `apt-get download postgresql-17 postgresql-client-17 libicu76 libpq5` puis `dpkg-deb -x` + `LD_LIBRARY_PATH` (Debian 13 / snapshot) ; `sudo -n id` donne `uid=0` si l'on préfère `apt-get install`. La méthode employée est consignée avec la mesure.
+4. **Une vérification par exécution ne remplace pas une revue indépendante.** Le cycle 00-106 exécute les tests d'un correctif qu'il n'a pas écrit ; sa mesure reste interne et les revues 08/09 sur la tête courante restent dues avant toute fusion.
+
+Motifs : trois cycles ont publié des verdicts de sécurité successifs sur le même correctif sans l'exécuter ; et un correctif RLS qui n'échoue pas sous mutation n'est pas prouvé.
+Preuves : `WORK_LOG.md` cycle 00-106 §5 ; `BLOCKERS.md` A-43 et B-012 ; job CI `160878243060` (`Ran 673 tests in 239.861s`).
