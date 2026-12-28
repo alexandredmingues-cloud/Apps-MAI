@@ -708,3 +708,17 @@ Décide :
 
 Motifs : deux agents sur les mêmes fichiers produisent un conflit ; et une P1 dont le correctif existe mais dont la revue manque reste un risque ouvert, quelle que soit la tâche suivante.
 Preuves : `#93` `8127044426` et `8100690169` ; `monty-saas/backend/app/db/postgres_v2_ops_repository.py` (`get_daily_spend`) et `monty-saas/backend/app/api/v1/legal_agents_router.py` (`run_autonomous_agent`) à `7850885` ; `monty-saas/backend/alembic/versions/0043_agency_policy_role_gates.sql` §4 ; conversations `6003ab7b02de4ce49389314d643a0258` et `ebc9596b32f94ae484805a0a6de94bd4` ; `WORK_LOG.md` cycle 00-112.
+
+### D-2026-12-28-03 — Quand les créneaux de délégation sont bornés, la revue d'une P1 passe avant celle d'une P2, et la revue de sécurité passe avant la revue QA sur une tête qui introduit un `SECURITY DEFINER`
+
+Contexte : cycle 00-121. Trois revues obligatoires étaient dues en même temps — revue 09 de A-43 (**P1**, tête `7850885`, revue 08 rendue le 28/12 à `00:13Z`), revue 08 de A-44 (**P2**, tête `15af38a8`, 0 revue) et revue 09 de A-44 — pour **deux** créneaux de délégation par cycle. La règle d'équipe plafonne les délégations et interdit deux agents sur le même périmètre.
+
+Décide :
+1. **Priorité par sévérité** : une revue manquante sur une tête **P1** passe avant toute revue d'une tête P2. Ici la revue 09 de A-43 est déléguée en premier.
+2. **Priorité par nature de risque** : entre deux revues d'une même tête, celle qui instruit un objet nouveau à privilèges élevés (`SECURITY DEFINER`, `GRANT`/`REVOKE`, policy, migration) passe avant la revue QA. Ici la revue 08 de A-44 (fonction `SECURITY DEFINER` propriétaire `monty_auth` BYPASSRLS) passe avant sa revue 09.
+3. **Aucune revue n'est déclarée rendue sans corps de revue sur le SHA exact** ; une revue rendue sur une tête antérieure ne compte pas (D-2026-12-27-01). Un état de conversation `WORKING` est **déclaratif** et ne vaut pas résultat.
+4. **Une revue déjà rendue ne se re-délègue pas** : la revue 08 de A-43 (`6524610405`, commit `7850885`) est acquise ; le créneau libéré sert à une autre tête.
+5. **Les revues restantes sont nommées explicitement** dans le rapport de cycle (ici : revue 09 de A-44), pour qu'aucune ne disparaisse d'un cycle à l'autre.
+
+Motifs : avec deux créneaux et trois revues dues, l'ordre implicite laissait la P1 sans revue QA pendant que des têtes P2 recevaient deux revues ; et une revue QA sur une fonction `SECURITY DEFINER` mal durcie ne détecte pas l'élévation de privilèges que la revue sécurité mesure.
+Preuves : revue `6524610405` (`#133`, `7850885`) ; `#142` tête `15af38a8` (0 revue au `01:08Z`) ; `alembic/versions/0045_agent_daily_spend_rpc.sql` (`SECURITY DEFINER`, `OWNER TO monty_auth`, `GRANT EXECUTE TO monty_app`) ; conversations `44de74ac9dd24422b4b6f51f886dfe9b` et `0abf3b27cf8e4252bd7951a3ffd5072d` ; `WORK_LOG.md` cycle 00-121.
