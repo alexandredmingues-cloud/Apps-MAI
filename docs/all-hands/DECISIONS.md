@@ -693,3 +693,18 @@ Décide :
 
 Motifs : trois cycles ont publié des verdicts de sécurité successifs sur le même correctif sans l'exécuter ; et un correctif RLS qui n'échoue pas sous mutation n'est pas prouvé.
 Preuves : `WORK_LOG.md` cycle 00-106 §5 ; `BLOCKERS.md` A-43 et B-012 ; job CI `160878243060` (`Ran 673 tests in 239.861s`).
+
+### D-2026-12-28-01 — Deux agents nommés par un ordre humain s'exécutent en séquence sur un même périmètre ; la revue due d'une P1 non fusionnée n'attend pas la tâche suivante
+
+Contexte : cycle 00-112, ouvert par l'**ordre humain `#93` `8127044426`** (`2026-12-27T18:09:41Z`) : A-44 en **P2**, « responsable unique : agent 02 PostgreSQL/RLS + agent 06 Backend/API (02 responsable, 06 contributeur) », revues **08** et **09** obligatoires, et « **ne pas reprendre A-43** : le correctif `0044` existe déjà dans #133 et ses deux runs CI sont verts, mais les revues 08/09 sur le SHA final manquent encore ». Aucun cycle n'avait traité cet ordre (#87 s'arrêtait à `8108047974`, `00:58Z`).
+
+Décide :
+1. **Séquencement, pas parallélisme, sur un même périmètre.** La règle d'équipe (« un seul responsable principal par tâche ; paralléliser seulement des périmètres indépendants ») prime sur la lecture littérale « 02 + 06 » : l'agent **02** reçoit A-44 en entier ce cycle (base de données, repository, route, tests) ; l'agent **06** intervient **au cycle suivant**, sur la branche existante de l'agent 02, une fois son SHA stabilisé. Deux agents sur `legal_agents_router.py` en même temps produiraient des commits concurrents sur les mêmes lignes, pas une revue croisée.
+2. **Deux délégations maximum, périmètres indépendants.** Le second créneau est utilisé pour la **revue 08 de A-43 sur `7850885`** (conversation `ebc9596b32f94ae484805a0a6de94bd4`) : lecture seule, autre fichier, autre SHA. « Ne pas reprendre A-43 » interdit de refaire le correctif — **pas** d'exécuter la revue que l'ordre de la veille (`8100690169`) rend obligatoire.
+3. **Le CTO ne corrige pas.** Il recoupe le constat A-44 par **lecture du chemin réel** (`get_daily_spend` → `0043` §4 → `run_agent`), publie les chiffres et le périmètre, et laisse l'implémentation et la preuve d'exécution à l'agent 02.
+4. **Aucune policy SELECT n'est élargie pour satisfaire un agrégat.** L'élargissement de la lecture de `agent_execution_logs` rouvrirait A-37. Solutions admissibles : agrégat scalaire à moindre privilège (`SECURITY DEFINER`, `search_path` figé, `EXECUTE` au seul rôle runtime), compteur persistant transactionnel, ou **refus explicite avant tout coût facturable**.
+5. **Une sévérité d'ordre humain fait foi** : A-44 passe de **P3** (`STATUS.md`) à **P2** dans les deux registres, sans attendre une décision qui la révise (D-2026-12-27-02).
+6. **Aucune fusion, aucun push sur `main`, aucun déploiement.** La chaîne `#128 → #129 → #132 → #133` reste bloquée par B-002 (protection de `main` non vérifiable) et par l'absence de revue sur la tête courante. Les états de conversations déléguées sont **déclaratifs** (`WORKING`) et ne sont présentés comme résultats dans aucun rapport.
+
+Motifs : deux agents sur les mêmes fichiers produisent un conflit ; et une P1 dont le correctif existe mais dont la revue manque reste un risque ouvert, quelle que soit la tâche suivante.
+Preuves : `#93` `8127044426` et `8100690169` ; `monty-saas/backend/app/db/postgres_v2_ops_repository.py` (`get_daily_spend`) et `monty-saas/backend/app/api/v1/legal_agents_router.py` (`run_autonomous_agent`) à `7850885` ; `monty-saas/backend/alembic/versions/0043_agency_policy_role_gates.sql` §4 ; conversations `6003ab7b02de4ce49389314d643a0258` et `ebc9596b32f94ae484805a0a6de94bd4` ; `WORK_LOG.md` cycle 00-112.
