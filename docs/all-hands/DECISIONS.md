@@ -708,3 +708,18 @@ Décide :
 
 Motifs : deux agents sur les mêmes fichiers produisent un conflit ; et une P1 dont le correctif existe mais dont la revue manque reste un risque ouvert, quelle que soit la tâche suivante.
 Preuves : `#93` `8127044426` et `8100690169` ; `monty-saas/backend/app/db/postgres_v2_ops_repository.py` (`get_daily_spend`) et `monty-saas/backend/app/api/v1/legal_agents_router.py` (`run_autonomous_agent`) à `7850885` ; `monty-saas/backend/alembic/versions/0043_agency_policy_role_gates.sql` §4 ; conversations `6003ab7b02de4ce49389314d643a0258` et `ebc9596b32f94ae484805a0a6de94bd4` ; `WORK_LOG.md` cycle 00-112.
+
+## Décisions du cycle 00-114 — 2026-12-28
+
+### D-2026-12-28-02 — Une mesure fausse dans un bloc publié lève l'exception unique de D-2026-12-14-05 ; le numstat fait foi sur l'itemisation
+
+Contexte : cycle 00-114, déclenché par le `push` documentaire `1281431` (branche `docs/all-hands-cycle-00-113-2026-12-28`, PR #138 brouillon). Vérification du bloc 00-113 : les 8 check-runs de `ecbf8b3` et leurs job IDs sont exacts, `Ran 556 tests in 102.384s` `OK (skipped=11)` + `Ran 4 tests in 1.126s`, 2 rouges = **B-003** identiques sur le parent `3ce68a4`, constat A-44 exact à `7850885`, les 4 horodatages du bloc 00-112 réellement postérieurs à `00:05:21Z`. **Un chiffre est faux** : `ecbf8b3` est annoncé avec `STATUS` `+5/−2` alors que le numstat de l'API GitHub et `git diff --numstat 3ce68a4 ecbf8b3` donnent **`+3/−2`** ; l'itemisation publiée somme à 52 alors que le total annoncé est `+50/−2` (9+15+3+23).
+
+Décide :
+1. **Un écart entre un chiffre publié et le numstat mesuré est un fait matériel** qui lève l'exception « une seule fois » de D-2026-12-14-05 : ce cycle pousse **un** commit documentaire (correction de la mesure, bloc 00-114, présente décision) sur une branche dédiée et une PR brouillon — **pas `main`**.
+2. **Le total et le détail doivent concorder.** Quand un bloc publie un total `+A/−D` et le détail par fichier, la somme du détail doit égaler le total ; ce contrôle de cohérence précède la publication.
+3. **Un commentaire de rapport publié n'est pas réécrit.** Le `00:15Z` du commentaire `#87` `8133873765` reste tel quel ; l'écart est signalé dans le rapport suivant, pour garder la trace d'audit de l'erreur.
+4. **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.**
+
+Motifs : un registre qui se trompe sur ses propres mesures perd sa valeur de preuve ; et réécrire un commentaire publié efface la trace de l'erreur.
+Preuves : `GET /repos/…/commits/ecbf8b3` (fichiers `+9/−0`, `+15/−0`, `+3/−2`, `+23/−0`) ; `git diff --numstat 3ce68a4 ecbf8b3` ; job `161394754682` ; `#87` commentaires `8133873765`, `8133986689`, `8134019832`.
