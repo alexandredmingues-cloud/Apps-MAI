@@ -721,4 +721,4 @@ Décide :
 5. **Les revues restantes sont nommées explicitement** dans le rapport de cycle (ici : revue 09 de A-44), pour qu'aucune ne disparaisse d'un cycle à l'autre.
 
 Motifs : avec deux créneaux et trois revues dues, l'ordre implicite laissait la P1 sans revue QA pendant que des têtes P2 recevaient deux revues ; et une revue QA sur une fonction `SECURITY DEFINER` mal durcie ne détecte pas l'élévation de privilèges que la revue sécurité mesure.
-Preuves : revue `6524610405` (`#133`, `7850885`) ; `#142` tête `15af38a8` (0 revue au `01:08Z`) ; `alembic/versions/0045_agent_daily_spend_rpc.sql` (`SECURITY DEFINER`, `OWNER TO monty_auth`, `GRANT EXECUTE TO monty_app`) ; conversations `44de74ac9dd24422b4b6f51f886dfe9b` et `0abf3b27cf8e4252bd7951a3ffd5072d` ; `WORK_LOG.md` cycle 00-121.
+Preuves : revue `6524610405` (`#133`, `7850885`) ; `#142` tête `15af38a8` (0 revue au `01:04Z`) ; `alembic/versions/0045_agent_daily_spend_rpc.sql` (`SECURITY DEFINER`, `OWNER TO monty_auth`, `GRANT EXECUTE TO monty_app`) ; conversations `44de74ac9dd24422b4b6f51f886dfe9b` et `0abf3b27cf8e4252bd7951a3ffd5072d` ; `WORK_LOG.md` cycle 00-121.

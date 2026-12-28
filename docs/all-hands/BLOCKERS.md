@@ -286,20 +286,20 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - **Reste ouvert** : **A-43** (migration `0044`, déléguée), **A-44** (`get_daily_spend` = 0 pour le portail), **A-45** (verrou de schéma des portes `UPDATE`/`DELETE`), **A-46** (chiffres de suite sans DSN), **A-41** (trois routes sans `require_permission`).
 - **Aucune branche supprimée, aucune PR fermée, aucun force-push** (actions irréversibles, décision humaine).
 
-## A-43 — statut des revues au 2026-12-28T01:14Z (cycle 00-121) : revue 08 rendue, revue 09 déléguée
+## A-43 — statut des revues au 2026-12-28T01:06Z (cycle 00-121) : revue 08 rendue, revue 09 déléguée
 
 - **Revue 08 rendue** : `6524610405`, `COMMENTED`, `2026-12-28T00:13:14Z`, commit **`7850885`** exact — **ACCEPTABLE AVEC RÉSERVES, 0 P1 / 1 P2 / 3 P3**. Le P2 est un défaut de **preuve CI** (4 tests du chemin applicatif réel `skipped` sans `TEST_DATABASE_URL`, module A-43 non collecté par l'étape CI), pas une vulnérabilité d'exécution. P3 : commentaire `0042` obsolète, verrou par littéral, CI PG16 vs mesure PG17.
 - **Revue 09 due → déléguée** au cycle 00-121 (agent 09, conversation `44de74ac9dd24422b4b6f51f886dfe9b`, état `WORKING` **déclaratif**) : qualité réelle des 18 tests, confirmation du P2-1, exécution PostgreSQL 17 sous `monty_app`, mutation, additivité/idempotence/round-trip, revue GitHub formelle sur `#133` visant `7850885`.
 - **A-43 reste ouvert** : PR #133 brouillon, base #132 non fusionnée, `main` non protégée (B-002), revue 09 absente. Ni fusionné, ni déployé.
 
-## A-44 — statut des revues au 2026-12-28T01:14Z (cycle 00-121) : PR #142 existante, CI verte, 0 revue → revue 08 déléguée
+## A-44 — statut des revues au 2026-12-28T01:06Z (cycle 00-121) : PR #142 existante, CI verte, 0 revue → revue 08 déléguée
 
 - **PR #142** : `open`, `draft: true`, tête **`15af38a8`**, base `fix/a43-monty-ai-identity-membership-2026-12-27` (dépend de #133), 1 commit, 7 fichiers `+548/−17`, check-runs `success`/`skipped` (`Backend tests with PostgreSQL 16` `success`). Cycle concurrent 00-120 : vérification **par exécution** (module 17/17, suite `690 OK (skipped=9)`, mutation `4` échecs nommés, aller-retour Alembic `0045→0044→0045`).
 - **Revue 08 déléguée** au cycle 00-121 (agent 08, conversation `0abf3b27cf8e4252bd7951a3ffd5072d`, état `WORKING` **déclaratif**) : durcissement `SECURITY DEFINER` (`proacl`, `search_path`, `row_security`), portée de l'oracle scalaire pour BUYER/SELLER, isolation multi-agences et adhésion, additivité/réversibilité de `0045`, fail-closed 503 avant coût, absence d'élargissement de `agent_execution_logs` (A-37).
 - **Revue 09 de A-44 reste due** (D-2026-12-28-03 : deux créneaux de délégation seulement, priorité à la P1 et à la revue de sécurité sur la tête introduisant une fonction `SECURITY DEFINER`).
 - **A-44 reste ouvert** : brouillon empilé, `main` non protégée, revue 09 absente. Ni fusionné, ni déployé.
 
-## B-004 — re-mesure du 2026-12-28T01:08Z (cycle 00-121)
+## B-004 — re-mesure du 2026-12-28T01:04Z (cycle 00-121)
 
 - **80 PR ouvertes dont 78 brouillons**, **460 branches**, **24 issues pures**, **0 PR `APPROVED`** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **11 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `rulesets: []` (B-002). Aucune branche créée, aucune PR ouverte par ce cycle (commit documentaire sur la branche existante de la PR #86).
 - **Décision humaine attendue, inchangée** : B-002 (protection de `main`) est le verrou de fond ; la chaîne `#128 → #129 → #132 → #133 → #142` ne peut pas être fusionnée par un agent.
