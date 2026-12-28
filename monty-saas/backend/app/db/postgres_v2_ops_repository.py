@@ -192,20 +192,11 @@ class PostgresV2OpsRepository:
         }
 
     async def get_daily_spend(self, ctx: TenantContext) -> float:
+        # La lecture directe de `agent_execution_logs` est réservée au staff (0043) : un
+        # SELECT sous `ctx` rendait toujours 0 pour BUYER/SELLER. L'agrégat scalaire de
+        # 0045 lit le contexte signé côté base et n'expose aucune ligne.
         async with self._open_tenant_session(ctx) as session:
-            val = (
-                await session.execute(
-                    self._text(
-                        """
-                        SELECT COALESCE(SUM(cost_euro), 0.0)
-                        FROM agent_execution_logs
-                        WHERE agency_id = CAST(:aid AS uuid)
-                          AND created_at >= date_trunc('day', now())
-                        """
-                    ),
-                    {"aid": ctx.agency_id},
-                )
-            ).scalar()
+            val = (await session.execute(self._text("SELECT public.monty_agent_daily_spend()"))).scalar()
             return round(float(val or 0.0), 4)
 
     async def record_agent_log(self, ctx: TenantContext, log: AgentExecutionLog) -> AgentExecutionLog:

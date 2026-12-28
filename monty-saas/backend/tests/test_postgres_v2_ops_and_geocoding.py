@@ -114,8 +114,8 @@ class _FakeSession:
             self._store.kill_switch_reason = str(p["reason"])
             return _FakeResult()
 
-        if "SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs" in sql:
-            total = sum(r["cost_euro"] for r in self._store.agent_logs if r["agency_id"] == p["aid"])
+        if "monty_agent_daily_spend" in sql:
+            total = sum(r["cost_euro"] for r in self._store.agent_logs if r["agency_id"] == self._agency_ctx)
             return _FakeResult(scalar_val=total)
 
         if "INSERT INTO agent_execution_logs" in sql:
