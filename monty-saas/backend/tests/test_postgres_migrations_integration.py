@@ -44,7 +44,7 @@ def _stripe_signature(payload: bytes, secret: str = STRIPE_WEBHOOK_SECRET) -> st
     return f"t={timestamp},v1={digest}"
 
 DEFAULT_SYNC_DSN = "postgresql+psycopg://monty:monty@127.0.0.1:5432/monty_test"
-HEAD_REVISION = "0044_monty_ai_identity_gate"
+HEAD_REVISION = "0045_agent_daily_spend_rpc"
 PUBLIC_AGENCY_FR = "00000000-0000-0000-0000-0000000000c1"
 PUBLIC_AGENCY_PT = "00000000-0000-0000-0000-0000000000c2"
 

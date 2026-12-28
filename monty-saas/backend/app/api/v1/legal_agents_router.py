@@ -237,7 +237,13 @@ async def run_autonomous_agent(
         ks_enabled, ks_reason = await repo.get_kill_switch_state()
         _agents_service._kill_switch_enabled = ks_enabled
         _agents_service._kill_switch_reason = ks_reason
-        db_spend = await repo.get_daily_spend(ctx)
+        try:
+            db_spend = await repo.get_daily_spend(ctx)
+        except Exception as exc:  # noqa: BLE001 - fail-closed : aucun coût sans agrégat fiable
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Compteur de dépense IA indisponible : exécution refusée avant tout coût.",
+            ) from exc
         _agents_service._daily_spend_by_agency[(ctx.agency_id, date.today().isoformat())] = db_spend
 
     try:
