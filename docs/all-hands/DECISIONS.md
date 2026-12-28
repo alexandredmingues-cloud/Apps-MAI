@@ -723,3 +723,19 @@ Décide :
 
 Motifs : un registre qui se trompe sur ses propres mesures perd sa valeur de preuve ; et réécrire un commentaire publié efface la trace de l'erreur.
 Preuves : `GET /repos/…/commits/ecbf8b3` (fichiers `+9/−0`, `+15/−0`, `+3/−2`, `+23/−0`) ; `git diff --numstat 3ce68a4 ecbf8b3` ; job `161394754682` ; `#87` commentaires `8133873765`, `8133986689`, `8134019832`.
+
+## Décisions du cycle 00-116 — 2026-12-28
+
+### D-2026-12-28-03 — Un compteur volatil se mesure après la dernière écriture du cycle, et un compteur faux se corrige en place
+
+Contexte : le bloc 00-114 a publié deux compteurs faux. (a) « **0 revue sur #133** » alors que la revue 08 `6524610405` a été soumise à `2026-12-28T00:13:14Z`, soit 80 s **avant** son propre commit (`6405711`, `00:14:34Z`) : la mesure a été prise trop tôt et recopiée du bloc 00-113, où elle était encore vraie. (b) « **75 PR** » alors que la mesure réelle au même instant est **74** (76 PR ouvertes à `00:22Z`, moins #139 et #140, aucune PR fermée depuis `2026-12-18T00:18:48Z`). Ces deux erreurs portent sur l'**état de gouvernance** (couverture de revue de A-43, dette de PR), pas sur la forme.
+
+Décide :
+1. **Les compteurs volatils (revues, PR ouvertes, brouillons, branches, issues, commentaires) se mesurent après la dernière écriture du cycle**, pas avant ni par recopie d'un bloc antérieur ; un compteur recopié doit être revérifié.
+2. **Tout chiffre publié porte son instant de mesure**, et l'écart entre cet instant et l'horodatage du commit doit rester inférieur à la durée du cycle.
+3. **Un compteur faux se corrige en place dans la ligne concernée**, avec la raison et la mesure de remplacement ; on n'ajoute pas seulement un état neuf dans la ligne du cycle suivant, qui laisserait la fausse valeur citable.
+4. **Une correction de compteur est un fait matériel** au sens de D-2026-12-28-02 : elle lève l'exception « une seule fois » de D-2026-12-14-05 pour **un** commit documentaire sur branche dédiée et PR brouillon.
+5. **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.**
+
+Motifs : une revue existante mais annoncée absente fait sous-estimer la couverture de revue d'une P1 ; et une dette de PR sous-estimée fausse l'arbitrage de fusion.
+Preuves : `GET /repos/…/pulls/133/reviews` (`6524610405`, `COMMENTED`, `2026-12-28T00:13:14Z`, commit `7850885`) ; commit `6405711` (`2026-12-28T00:14:34Z`) ; `GET /repos/…/pulls?state=open` (76) et `state=closed` (dernière fermeture `2026-12-18T00:18:48Z`) ; `GET /repos/…/branches` (457) ; `#87` `8134116019`.
