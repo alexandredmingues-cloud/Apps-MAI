@@ -708,3 +708,52 @@ Décide :
 
 Motifs : deux agents sur les mêmes fichiers produisent un conflit ; et une P1 dont le correctif existe mais dont la revue manque reste un risque ouvert, quelle que soit la tâche suivante.
 Preuves : `#93` `8127044426` et `8100690169` ; `monty-saas/backend/app/db/postgres_v2_ops_repository.py` (`get_daily_spend`) et `monty-saas/backend/app/api/v1/legal_agents_router.py` (`run_autonomous_agent`) à `7850885` ; `monty-saas/backend/alembic/versions/0043_agency_policy_role_gates.sql` §4 ; conversations `6003ab7b02de4ce49389314d643a0258` et `ebc9596b32f94ae484805a0a6de94bd4` ; `WORK_LOG.md` cycle 00-112.
+
+## Décisions du cycle 00-114 — 2026-12-28
+
+### D-2026-12-28-02 — Une mesure fausse dans un bloc publié lève l'exception unique de D-2026-12-14-05 ; le numstat fait foi sur l'itemisation
+
+Contexte : cycle 00-114, déclenché par le `push` documentaire `1281431` (branche `docs/all-hands-cycle-00-113-2026-12-28`, PR #138 brouillon). Vérification du bloc 00-113 : les 8 check-runs de `ecbf8b3` et leurs job IDs sont exacts, `Ran 556 tests in 102.384s` `OK (skipped=11)` + `Ran 4 tests in 1.126s`, 2 rouges = **B-003** identiques sur le parent `3ce68a4`, constat A-44 exact à `7850885`, les 4 horodatages du bloc 00-112 réellement postérieurs à `00:05:21Z`. **Un chiffre est faux** : `ecbf8b3` est annoncé avec `STATUS` `+5/−2` alors que le numstat de l'API GitHub et `git diff --numstat 3ce68a4 ecbf8b3` donnent **`+3/−2`** ; l'itemisation publiée somme à 52 alors que le total annoncé est `+50/−2` (9+15+3+23).
+
+Décide :
+1. **Un écart entre un chiffre publié et le numstat mesuré est un fait matériel** qui lève l'exception « une seule fois » de D-2026-12-14-05 : ce cycle pousse **un** commit documentaire (correction de la mesure, bloc 00-114, présente décision) sur une branche dédiée et une PR brouillon — **pas `main`**.
+2. **Le total et le détail doivent concorder.** Quand un bloc publie un total `+A/−D` et le détail par fichier, la somme du détail doit égaler le total ; ce contrôle de cohérence précède la publication.
+3. **Un commentaire de rapport publié n'est pas réécrit.** Le `00:15Z` du commentaire `#87` `8133873765` reste tel quel ; l'écart est signalé dans le rapport suivant, pour garder la trace d'audit de l'erreur.
+4. **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.**
+
+Motifs : un registre qui se trompe sur ses propres mesures perd sa valeur de preuve ; et réécrire un commentaire publié efface la trace de l'erreur.
+Preuves : `GET /repos/…/commits/ecbf8b3` (fichiers `+9/−0`, `+15/−0`, `+3/−2`, `+23/−0`) ; `git diff --numstat 3ce68a4 ecbf8b3` ; job `161394754682` ; `#87` commentaires `8133873765`, `8133986689`, `8134019832`.
+
+## Décisions du cycle 00-116 — 2026-12-28
+
+### D-2026-12-28-03 — Un compteur volatil se mesure après la dernière écriture du cycle, et un compteur faux se corrige en place
+
+Contexte : le bloc 00-114 a publié deux compteurs faux. (a) « **0 revue sur #133** » alors que la revue 08 `6524610405` a été soumise à `2026-12-28T00:13:14Z`, soit 80 s **avant** son propre commit (`6405711`, `00:14:34Z`) : la mesure a été prise trop tôt et recopiée du bloc 00-113, où elle était encore vraie. (b) « **75 PR** » alors que la mesure réelle au même instant est **74** (76 PR ouvertes à `00:20Z`, moins #139 et #140, aucune PR fermée depuis `2026-12-18T00:18:48Z` — *cette prémisse est fausse : 77 PR ouvertes à `00:20Z`, le « 75 » était juste, voir D-2026-12-28-04*). Ces deux erreurs portent sur l'**état de gouvernance** (couverture de revue de A-43, dette de PR), pas sur la forme.
+
+Décide :
+1. **Les compteurs volatils (revues, PR ouvertes, brouillons, branches, issues, commentaires) se mesurent après la dernière écriture du cycle**, pas avant ni par recopie d'un bloc antérieur ; un compteur recopié doit être revérifié.
+2. **Tout chiffre publié porte son instant de mesure**, et l'écart entre cet instant et l'horodatage du commit doit rester inférieur à la durée du cycle.
+3. **Un compteur faux se corrige en place dans la ligne concernée**, avec la raison et la mesure de remplacement ; on n'ajoute pas seulement un état neuf dans la ligne du cycle suivant, qui laisserait la fausse valeur citable.
+4. **Une correction de compteur est un fait matériel** au sens de D-2026-12-28-02 : elle lève l'exception « une seule fois » de D-2026-12-14-05 pour **un** commit documentaire sur branche dédiée et PR brouillon.
+5. **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.**
+
+Motifs : une revue existante mais annoncée absente fait sous-estimer la couverture de revue d'une P1 ; et une dette de PR sous-estimée fausse l'arbitrage de fusion.
+Preuves : `GET /repos/…/pulls/133/reviews` (`6524610405`, `COMMENTED`, `2026-12-28T00:13:14Z`, commit `7850885`) ; commit `6405711` (`2026-12-28T00:14:34Z`) ; `GET /repos/…/pulls?state=open` (76) et `state=closed` (dernière fermeture `2026-12-18T00:18:48Z`) ; `GET /repos/…/branches` (457) ; `#87` `8134116019`.
+
+
+## Décisions du cycle 00-118 — 2026-12-28
+
+### D-2026-12-28-04 — Une correction de compteur se prouve par une mesure datée à l'instant cité ; un chiffre juste ne se « corrige » pas
+
+Contexte : cycle 00-118, déclenché par le `push` documentaire `5271939` (branche `docs/all-hands-cycle-00-116-2026-12-28`, PR #141 brouillon). Le cycle 00-116 avait « corrigé » le compteur de PR du bloc 00-114 de `75` à `74`, en s'appuyant sur « 76 PR ouvertes à `00:20Z` ». Mesure API datée : **77** PR ouvertes à `00:20Z` (`created:<2026-12-28T00:20:00Z` → 77), **75** à `00:14:34Z`, aucune PR fermée depuis `2026-12-18T00:18:48Z` (#115), #141 seule créée après `00:20Z`. Le `75` d'origine était donc exact et la correction a introduit une erreur de gouvernance ; le rapport du cycle 00-117 (`#87` `8134277344`) a validé cette correction en ne vérifiant que l'absence de fermeture, sans compter les PR à l'instant cité — alors que ses propres chiffres (78 à `00:30Z` contre « 76 » à `00:20Z`) laissaient un écart de +1 inexpliqué.
+
+Décide :
+1. **Une correction de compteur est prouvée par une requête API datée à l'instant cité** (`created:<instant>` pour une population, plus l'inventaire des créations et fermetures entre l'instant cité et l'instant de mesure) ; l'absence de fermeture ne suffit pas à valider une valeur.
+2. **Un compteur qui décroît sans fermeture de PR, ou qui croît d'un nombre différent des créations connues, est traité comme faux jusqu'à preuve** : l'écart inexpliqué est un signal d'erreur, pas un arrondi.
+3. **On ne « corrige » un chiffre publié que si la mesure le contredit** ; sinon la valeur d'origine est conservée et annotée comme vérifiée.
+4. **L'instant de mesure est postérieur à la dernière écriture du cycle** (rappel de D-2026-12-28-03 §1) : un instant antérieur au commit ne peut pas servir de référence à un compteur publié par ce commit.
+5. **Une correction de correction est un fait matériel** au sens de D-2026-12-28-03 §4 : elle lève l'exception de D-2026-12-14-05 pour **un** commit documentaire, poussé sur la **branche et la PR existantes** plutôt que sur une branche neuve (B-004).
+6. **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement.**
+
+Motifs : une correction fausse coûte plus qu'une valeur fausse — elle ajoute une décision et un rapport qui la certifient ; et une dette de PR sous-estimée fausse l'arbitrage de fusion.
+Preuves : `GET /search/issues` `state:open` `created:<2026-12-28T00:20:00Z` (77) / `created:<2026-12-28T00:14:34Z` (75) ; `GET /pulls?state=closed` (#115, `2026-12-18T00:18:48Z`) ; `GET /pulls/141` (`00:22:29Z`) ; commit `5271939` (`00:24:39Z`) ; `#87` `8134277344`
