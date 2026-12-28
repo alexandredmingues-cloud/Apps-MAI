@@ -728,7 +728,7 @@ Preuves : `GET /repos/…/commits/ecbf8b3` (fichiers `+9/−0`, `+15/−0`, `+3/
 
 ### D-2026-12-28-03 — Un compteur volatil se mesure après la dernière écriture du cycle, et un compteur faux se corrige en place
 
-Contexte : le bloc 00-114 a publié deux compteurs faux. (a) « **0 revue sur #133** » alors que la revue 08 `6524610405` a été soumise à `2026-12-28T00:13:14Z`, soit 80 s **avant** son propre commit (`6405711`, `00:14:34Z`) : la mesure a été prise trop tôt et recopiée du bloc 00-113, où elle était encore vraie. (b) « **75 PR** » alors que la mesure réelle au même instant est **74** (76 PR ouvertes à `00:22Z`, moins #139 et #140, aucune PR fermée depuis `2026-12-18T00:18:48Z`). Ces deux erreurs portent sur l'**état de gouvernance** (couverture de revue de A-43, dette de PR), pas sur la forme.
+Contexte : le bloc 00-114 a publié deux compteurs faux. (a) « **0 revue sur #133** » alors que la revue 08 `6524610405` a été soumise à `2026-12-28T00:13:14Z`, soit 80 s **avant** son propre commit (`6405711`, `00:14:34Z`) : la mesure a été prise trop tôt et recopiée du bloc 00-113, où elle était encore vraie. (b) « **75 PR** » alors que la mesure réelle au même instant est **74** (76 PR ouvertes à `00:20Z`, moins #139 et #140, aucune PR fermée depuis `2026-12-18T00:18:48Z`). Ces deux erreurs portent sur l'**état de gouvernance** (couverture de revue de A-43, dette de PR), pas sur la forme.
 
 Décide :
 1. **Les compteurs volatils (revues, PR ouvertes, brouillons, branches, issues, commentaires) se mesurent après la dernière écriture du cycle**, pas avant ni par recopie d'un bloc antérieur ; un compteur recopié doit être revérifié.
