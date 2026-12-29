@@ -19,7 +19,7 @@ from app.api.v1.legal_agents_router import _agents_service
 from app.api.v1.marketplace_router import _market
 from app.api.v1.portfolio_router import _portfolio_service
 from app.core.config import Settings
-from app.core.rbac import Permission, TenantContext
+from app.core.rbac import Permission, TenantContext, may_view_agency_ai_spend
 from app.core.storage import ObjectStorageAdapter
 from app.db.postgres_interconnections_repository import PostgresInterconnectionsRepository
 from app.db.postgres_v3_orchestrator_repository import PostgresV3OrchestratorRepository
@@ -414,7 +414,7 @@ async def get_admin_overview(
     new_leads = len([l for l in _leads_service.list_public_leads(ctx) if l.status.value == "NEW"])
     unread_notifs = len(interconnections_service.list_notifications(ctx, unread_only=True))
     ai_spend = _agents_service.get_daily_spend(ctx.agency_id)
-    return {
+    result: dict[str, Any] = {
         "agency_id": ctx.agency_id,
         "properties_count": len(props),
         "active_contacts_count": len(contacts),
@@ -424,8 +424,10 @@ async def get_admin_overview(
         "open_followups_count": open_tasks,
         "new_public_leads_count": new_leads,
         "unread_notifications_count": unread_notifs,
-        "ai_daily_spend_euro": ai_spend,
     }
+    if may_view_agency_ai_spend(ctx.role):
+        result["ai_daily_spend_euro"] = ai_spend
+    return result
 
 
 @interconnect_router.get("/admin/audit-logs")

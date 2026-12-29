@@ -48,7 +48,13 @@ class InterconnectionsTenantSqlGuardTests(unittest.TestCase):
         self.assert_tenant_scope("list_seller_listings", 2)
 
     def test_admin_kpis_are_scoped(self) -> None:
-        self.assert_tenant_scope("get_admin_overview", 8)
+        # 7 requêtes filtrées par agence + le total IA via l'agrégat protégé
+        # `monty_agent_daily_spend()` (contexte signé), sans SELECT direct sur
+        # `agent_execution_logs` (staff-only sous RLS).
+        self.assert_tenant_scope("get_admin_overview", 7)
+        source = inspect.getsource(PostgresInterconnectionsRepository.get_admin_overview)
+        self.assertIn("monty_agent_daily_spend()", source)
+        self.assertNotIn("FROM agent_execution_logs", source)
 
     def test_audit_logs_are_scoped(self) -> None:
         self.assert_tenant_scope("list_audit_logs")
