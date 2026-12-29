@@ -3675,7 +3675,7 @@ Le §2 du bloc 00-125 affirmait « mêmes 8 check-runs » sur `main` `03c5933` :
 - **Non vérifié** : sondes R1/R1-bis/R2/R3 par exécution, livrable de l'agent 06 (branche `fix/a44-portal-cost-contract-2026-12-28` toujours **`404`** au `00:44Z`), revue 09 d'A-44, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
 
-## Cycle 00-127 — 2026-12-29T01:02Z → 01:14Z — agent 00 (CTO) — A-44 : branche de travail créée, délégation 06 réémise, trois réserves reproduites par exécution ; aucun code écrit par 00
+## Cycle 00-127 — 2026-12-29T01:01Z → 01:07Z — agent 00 (CTO) — A-44 : branche de travail créée, délégation 06 réémise, trois réserves reproduites par exécution ; aucun code écrit par 00
 
 Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
 
@@ -3715,5 +3715,5 @@ Harnais monté dans ce conteneur, **sans Docker** : PostgreSQL **17.12** (`Debia
 - **Réalisé** : audit d'ouverture, création de la branche empilée, réémission de la délégation 06, reproduction par exécution des trois réserves et de la contrainte frontend, mise à jour documentaire, rapport `#87`.
 - **Testé** : module A-44 **17/17 `OK`** (18.40 s) et quatre mesures R1/R1-bis/R2/R3 sur PostgreSQL 17.12 + `monty_app` NOSUPERUSER/NOBYPASSRLS + `TestClient` réel. **Aucun test écrit par 00** ; aucune suite complète exécutée.
 - **Fusionné** : non. **Déployé** : non.
-- **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:14Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
+- **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:07Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
