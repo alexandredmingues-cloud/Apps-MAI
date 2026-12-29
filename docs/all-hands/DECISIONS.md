@@ -743,3 +743,17 @@ Décide :
 
 Motifs : deux cycles ont consommé un créneau de délégation sur une branche inexistante sans le détecter ; et une reproduction par exécution vaut mieux qu'une lecture statique pour instruire une revue de sécurité.
 Preuves : `POST /repos/alexandredmingues-cloud/Apps-MAI/git/refs` → `201` (`15af38a8`) ; conversation `87fa2dd9b41b4b049331d019773ec939` ; mesures `WORK_LOG.md` cycle 00-127 §3 ; `tests/test_postgres_a44_daily_budget.py` **17/17 `OK` en 18.40 s** sur PostgreSQL 17.12.
+
+### D-2026-12-29-03 — Un défaut de preuve CI se mesure workflow par workflow : « non exécuté en CI » n'est vrai que du workflow nommé, et la porte qui compte est celle qui tourne sous DSN applicatif
+
+Contexte : cycle 00-132. Les deux revues indépendantes de la PR #133 (08 `6524610405`, 09 `6524927634`), rendues sur le SHA exact `7850885`, convergent sur **un unique P2** : « les 4 tests du chemin applicatif réel (`A43ApplicationPathTests`) ne sont **jamais** exécutés en CI ». Le constat est exact pour `.github/workflows/monty-ci.yml` — l'étape `unittest discover` n'y définit pas `TEST_DATABASE_URL`, et l'étape dédiée « Prove real PostgreSQL persistence and RLS with the app role » ne collecte que `tests.test_postgres_persistence_integration`. Il est **inexact** comme formulation générale : `.github/workflows/web-crm-validation.yml` définit `TEST_DATABASE_URL` au **niveau du job** et lance `unittest discover -s tests` ; sur `7850885`, le job `160878243060` (`Backend tests with PostgreSQL 16`) rend `Ran 673 tests in 239.861s` **`OK`** et les 18 tests A-43 y apparaissent `ok`, dont les 4 tests applicatifs.
+
+Décide :
+1. **Un verdict de preuve nomme le workflow et le job.** « Non exécuté en CI » n'est admissible que si l'on cite les workflows examinés ; un dépôt porte plusieurs portes et elles ne collectent pas les mêmes modules.
+2. **La porte qui compte est celle qui tourne sous le rôle applicatif.** Un test `_app_dsn()` ne prouve la RLS que si `TEST_DATABASE_URL` pointe un rôle `NOSUPERUSER`/`NOBYPASSRLS` ; un `skip` dans un job sans DSN est un trou de preuve, pas un échec, et il doit être compté comme tel.
+3. **Le défaut de preuve se corrige dans le workflow qui skippe, pas dans le test.** Le correctif retenu (PR #147) ajoute le module à l'étape déjà dotée du DSN applicatif ; il ne rend pas le test dépendant d'un environnement implicite.
+4. **Un correctif de workflow ne se déclare pas « vérifié » sur la foi d'un run CI** quand le workflow visé ne se déclenche pas sur la branche : la preuve est l'exécution locale de la commande exacte, dans l'environnement que l'étape provisionne, avec mutation.
+5. **Un P2 de revue inexact se corrige publiquement** (PR et rapport de cycle), sans réécrire la revue : le constat reste, sa portée est précisée.
+
+Motifs : deux revues de sécurité et de QA ont conclu « jamais exécuté » sur la lecture d'un seul workflow, alors que le job qui a produit `Ran 673 tests` sur le même SHA exécutait ces tests ; et l'inverse — un workflow qui skippe silencieusement — est le vrai risque de preuve.
+Preuves : `monty-ci.yml` lignes 45-48 et 73-77 ; `web-crm-validation.yml` lignes 67-69 et 108 ; log du job `160878243060` (`Ran 673 tests in 239.861s`, `OK`, 4 × `A43ApplicationPathTests … ok`) ; mesures `WORK_LOG.md` cycle 00-132 §4 ; PR #147 (commit `a105af7`).

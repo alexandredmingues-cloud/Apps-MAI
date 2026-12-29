@@ -3897,3 +3897,64 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : revues 08/09 sur `c6f0953` (PR #145 : 0 revue), fermeture d'A-44, chaîne de base #142/#133, `0 APPROVED` (chiffre repris de 00-130, non remesuré), production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## Cycle 00-132 — 2026-12-29T02:01Z → 02:22Z — agent 00 (CTO) — A-49 : le P2 unique des revues 08/09 de A-43 (preuve CI) instruit, corrigé d'une ligne dans `monty-ci.yml` (PR #147) ; revues 08 et 09 de A-44 (#145, `c6f0953`) déléguées
+
+Agent : MON-AGENT 00. Branches : `fix/a49-monty-ci-a43-app-path-2026-12-29` (code CI) et `docs/all-hands-mon-agent-team-2026-12-13` (documentation, PR #86 brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Audit d'ouverture (lecture seule, API REST)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **83 PR ouvertes / 81 brouillons / 0 `APPROVED` / 476 branches / 24 issues** (mesuré à `02:10Z`, après création de #147 et fermeture de #146 ; 82/80/475 en début de cycle).
+- **PR #133** (A-43, P1) tête **`7850885`**, brouillon, base #132 ; **2 revues sur ce SHA exact** : 08 `6524610405` (`2026-12-28T00:13:14Z`) et 09 `6524927634` (`01:19:03Z`).
+- **PR #142** (A-44) tête `15af38a8`, 1 revue 08 `6524931085` ; **PR #145** (A-44, réserves P3) tête `c6f0953`, **0 revue**, CI **8/8 verte** (runs `52424557142` push et `52424580769` pull_request) ; **PR #4** (`aed6a55`) intouchée.
+
+### 2. Les deux revues de #133, rendues sur le SHA exact — verdicts
+
+- **08 cybersécurité** `6524610405` : **ACCEPTABLE AVEC RÉSERVES — 0 P1 / 1 P2 / 3 P3**. Mesures : PostgreSQL 17 conteneurisé, `monty_app` `(False,False)`, module A-43 **18 passed** (33 sous-tests), mutation des 9 occurrences → **22 échecs nommés**, additivité (aucun `GRANT`/`REVOKE`), `alembic heads` unique, round-trip `0043 → head → 0043`, `downgrade` == état `0042` exact, **0044 ⊆ 0042** sur 6 identités × 3 tables × 3 statuts.
+- **09 QA** `6524927634` : **ACCEPTABLE AVEC RÉSERVES — 0 P1 / 1 P2 / 3 P3**, fusion non demandée. Vérifie que les 18 tests ne sont pas vacués, la mutation (mêmes 22 échecs), l'additivité, et rejoue la **suite complète `Ran 673 tests in 267.6s` `OK (skipped=9)`**.
+- Les deux revues convergent sur **le même et unique P2-1** : « les 4 tests du chemin applicatif réel (`A43ApplicationPathTests`) ne sont **jamais** exécutés en CI ». Aucune vulnérabilité d'exécution n'est relevée. La condition « revues 08 **et** 09 sur le SHA exact » de l'ordre humain `8100690169` est donc **satisfaite** pour A-43.
+
+### 3. Vérification du P2-1 — exact pour un workflow, inexact comme formulation générale
+
+- **Exact pour `monty-ci.yml`** (porte `main`/`develop`) : l'étape « Compile Python sources & run unit/integration tests » (lignes 45-48) ne définit pas `TEST_DATABASE_URL` → `_app_dsn()` se `skip` ; l'étape « Prove real PostgreSQL persistence and RLS with the app role » (lignes 73-77) ne collecte que `tests.test_postgres_persistence_integration`. Reproduction locale : `Ran 18 tests` · **`OK (skipped=4)`**.
+- **Inexact comme formulation générale** : `web-crm-validation.yml` définit `TEST_DATABASE_URL` **au niveau du job** (lignes 67-69) et lance `unittest discover -s tests` (ligne 108). Sur `7850885`, le job **`160878243060`** (`Backend tests with PostgreSQL 16`) rend **`Ran 673 tests in 239.861s` `OK`** et les **18** tests A-43 y apparaissent `ok`, dont les 4 `A43ApplicationPathTests` (log téléchargé, lignes 1042-1045). **Le chiffre du bloc 00-106 §4 attribuait ce job à `Backend FastAPI & PostgreSQL Tests`** : c'est une erreur de libellé, le job appartient au workflow `MON-AGENT Web CRM Validation` (les 8 check-runs de `7850885` sont tous de ce workflow ; `monty-ci.yml` ne se déclenche pas sur une branche `fix/**`).
+- Conséquence : le défaut est **réel mais plus étroit** — les tests ne sont pas « jamais exécutés en CI », ils ne sont pas exécutés par la **porte qui garde `main`/`develop`**. Voir **D-2026-12-29-03**.
+
+### 4. Mesures par exécution (PostgreSQL **17.12** local, base jetable `monty_test`, rôle `monty_app` `NOSUPERUSER`/`NOBYPASSRLS`, migrations jusqu'à `0044`)
+
+| Mesure | Commande | Résultat |
+|---|---|---|
+| A — étape « discover » de `monty-ci.yml` | `python -m unittest tests.test_postgres_a43_ai_identity_membership` **sans** `TEST_DATABASE_URL` | `Ran 18 tests in 15.890s` · **`OK (skipped=4)`** |
+| C — étape actuelle de `monty-ci.yml` | `python -m unittest tests.test_postgres_persistence_integration` **avec** DSN applicatif | `Ran 8 tests in 2.904s` · `OK` — le module A-43 **n'est pas collecté** |
+| B — commande proposée | `python -m unittest tests.test_postgres_persistence_integration tests.test_postgres_a43_ai_identity_membership` | `Ran 26 tests in 19.125s` · **`OK`** |
+| Mutation | 9 occurrences de `AND public.monty_persisted_role() IS NOT NULL` retirées de `0044…sql`, commande B | **`FAILED (failures=22)`** (ex. `AssertionError: InsufficientPrivilege not raised`) ; SQL restauré (`10` occurrences, seule la ligne de commentaire 19 restante après `sed`), `git status` propre, commande B re-mesurée **`Ran 26 tests` `OK`** |
+
+YAML validé par chargement : la séquence repliée `>-` produit exactement `python -m unittest tests.test_postgres_persistence_integration tests.test_postgres_a43_ai_identity_membership -v`.
+
+### 5. Correctif — PR **#147** (brouillon, empilée sur #133), commit **`a105af7`**
+
+- 1 fichier, **`+4/−1`**, `.github/workflows/monty-ci.yml` uniquement : le module A-43 est ajouté à l'étape déjà dotée du DSN applicatif. **Aucune policy, aucune migration, aucun fichier applicatif, aucun test modifié.**
+- **CI du SHA `a105af7`** : run `52430545853` (`MON-AGENT Web CRM Validation`, `push`) **`success`**, 3/3 jobs — `Frontend lint, typecheck and production build` (`162188615703`, `02:08:19Z`), `Backend tests with PostgreSQL 16` (`162188616049`, `02:13:19Z`, **`Ran 673 tests in 300.601s` `OK`**, 4 × `A43ApplicationPathTests … ok`), `Playwright E2E` (`162191313668`, `02:17:56Z`). `Vercel Preview Comments` `success`, `Supabase Preview` `skipped`.
+- **Limite assumée** : `monty-ci.yml` ne se déclenche que sur `main`/`develop` → **aucun run CI ne prouve ce diff sur cette branche** ; la preuve est l'exécution locale de la commande exacte (§4), conformément à D-2026-12-29-03 §4.
+- **PR #146 fermée** (même commit, branche `ci/**` non couverte par les déclencheurs du workflow de validation, donc aucun run CI possible) et branche `ci/a43-app-path-monty-ci-2026-12-29` supprimée : **aucun contenu perdu, aucune branche en dette**.
+
+### 6. Délégations (2/2, périmètres indépendants, lecture seule)
+
+- **Agent 08 cybersécurité** — conversation `e7826d15e83a4df5b009b433ee20108e` : revue de sécurité de **#145** sur `c6f0953` (R1 confidentialité des montants, R2 fail-closed 503, R3 `monty_agent_daily_spend()`, absence d'élargissement de policy, messages d'erreur).
+- **Agent 09 QA** — conversation `753ee9eed43e4c10b9910b932330592f` : revue QA de **#145** sur `c6f0953` (13 cas du module `test_postgres_a44_portal_cost_contract.py`, non-vacuité, P3-b des assertions par sous-chaîne, garde SQL `test_interconnections_tenant_sql_guards.py`, quelle porte CI exécute quoi, mutation exigée).
+- Ordre de priorité appliqué : D-2026-12-28-03 (sécurité avant QA sur une tête qui touche des privilèges ; une revue de P1 déjà rendue ne se re-délègue pas).
+- États de conversations **déclaratifs** : aucun résultat n'est revendiqué ici.
+
+### 7. Gouvernance
+
+- **83 PR / 81 brouillons / 476 branches / 24 issues / 0 `APPROVED`** ; `main` figé à `03c5933` depuis 12 jours, **non protégé** (B-002).
+- **Aucune fusion**, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, **PR #4 Flutter intouchée**.
+- Dette : +1 PR ouverte (#147, la #146 créée puis fermée) et **+1 branche** (`fix/a49-…`, la branche `ci/…` ayant été supprimée).
+
+### 8. Statuts
+
+- **Réalisé** : audit d'ouverture ; lecture intégrale des deux revues de #133 ; vérification du P2-1 sur les deux workflows et dans le log du job `160878243060` ; 4 mesures d'exécution locales (A/C/B/mutation) ; correctif d'une ligne dans `monty-ci.yml` ; PR #147 (brouillon, empilée) ; fermeture de #146 et suppression de la branche `ci/**` ; 2 délégations de revue ; documentation (STATUS, DECISIONS D-2026-12-29-03, BLOCKERS, WORK_LOG) ; rapport `#87`.
+- **Testé** : PostgreSQL **17.12** local + `monty_app` réel (`Ran 26 tests` `OK`, `OK (skipped=4)` sans DSN, `FAILED (failures=22)` sous mutation) ; CI `a105af7` **3/3 verte** (`Ran 673 tests in 300.601s`).
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : revues 08/09 sur `c6f0953` (#145, déléguées ce cycle) ; revue indépendante sur `a105af7` (#147, **0 revue**) ; revues de A-43 non re-délivrées après l'ajout de #147 ; fermeture de A-43 et A-44 (chaîne de bases non fusionnée, `main` non protégée) ; production (B-001).
