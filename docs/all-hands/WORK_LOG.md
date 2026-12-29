@@ -3532,3 +3532,47 @@ Note de numérotation : les blocs **00-107 à 00-120** sont déjà publiés par 
 
 **6. Statuts.** Réalisé : vérification du push, contrôle A-31, contrôle CI, mise à jour des registres, rapport `#87`. Testé : **aucun test produit par 00** ; les comptes cités sont ceux du job CI `161418435300`. Fusionné : non. Déployé : non. **Non vérifié** : résultat des délégations 09 (A-43) et 08 (A-44) ; fermeture d'A-43/A-44 ; production (B-001). **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
 
+
+## 2026-12-29T00:06–00:35Z — Cycle 00-124 : ordre humain « clôture des réserves A-44 » — les trois réserves P3 reproduites par exécution, délégation 06, créneau réservé à la revue 09
+
+Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). **Aucune fusion, aucun push sur `main`, aucune modification de code.**
+
+### 1. Audit d'ouverture (lecture seule, `00:06Z` → `00:26Z`)
+
+- `gh` non authentifié ; accès via `GH_TOKEN=$GITHUB_TOKEN` (GET) et API REST.
+- `main` = `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `rulesets: []` → **B-002**. CI de `main` : 2 runs du `2026-12-17T00:18:01Z` en `failure` (Android Kotlin, Emulator) = **B-003**, préexistants.
+- **81 PR ouvertes / 79 brouillons / 474 branches / 24 issues pures** ; **0 PR `APPROVED`** ; `#87` à **261** commentaires ; `#93` à **32** (dernier ordre humain `8160073984`, `2026-12-28T18:25:27Z`).
+- **Aucun rapport `#87` postérieur à `8135372736` (`2026-12-28T01:19:47Z`)** : les blocs s'arrêtent à **00-123**. L'ordre humain du `18:25Z` n'avait donc été traité par aucun cycle. Les seules activités postérieures sont documentaires et hors périmètre (`docs/master-progress-*` par une autre automatisation, PR #144).
+- **PR #142 (A-44)** : `open`, `draft: true`, tête **`15af38a8`**, base `fix/a43-monty-ai-identity-membership-2026-12-27`, 1 commit, 7 fichiers `+548/−17`, CI `MON-AGENT Web CRM Validation` **2 runs verts** (`52195754805` push, `52195790374` pull_request), **1 revue** `COMMENTED` (`6524931085`, 08, `2026-12-28T01:19:38Z`, 0 P1 / 0 P2 / 3 P3), **0 revue 09**.
+- **PR #133 (A-43)** : `open`, brouillon, tête `7850885`, base `fix/a37-agency-policy-role-gates-2026-12-26`, `review_comments: 0` (les revues 08/09 existent comme *reviews* formelles, cf. cycles 00-121/00-123).
+
+### 2. Tâche choisie
+
+Ordre humain `#93` `8160073984` — cycle **00-124**, **P1** sécurité / confidentialité des coûts IA : clore les trois réserves P3 de la revue 08 sur A-44. Tâche bornée, réversible (branche + PR brouillon), sans production ni migration distante.
+
+### 3. Vérification indépendante du CTO — les trois réserves sont réelles (mesurées, pas supposées)
+
+Poste : PostgreSQL **17.12** (`postgres:17-alpine`, port 55432), base `monty_test` migrée `0001 → 0045_agent_daily_spend_rpc`, rôle `monty_app` **NOSUPERUSER/NOBYPASSRLS** + grants du workflow `web-crm-validation.yml`, `TestClient` FastAPI réel, worktree détaché sur `15af38a8`. **Étalonnage** : `tests/test_postgres_a44_daily_budget.py` → **17/17 `PASSED` en `32.68 s`** (même compte que le cycle 00-120).
+
+| Réserve | Mesure `AVANT` sur `15af38a8` | Verdict |
+|---|---|---|
+| R1 confidentialité | `GET /api/v1/agents/catalog` sous jeton **BUYER** → **200**, `daily_spend_euro: 0.05`, `daily_budget_euro: 0.07` | **confirmée** |
+| R1-bis 429 bavard | `POST /api/v1/agents/run` sous **BUYER** → appel 1 **200**, appel 2 **503**, appel 3 **429** `{"detail":"Budget quotidien IA dépassé (0.068 € / 0.07 €)."}` | **confirmée** |
+| R2 fail-closed | `REVOKE EXECUTE` sur `public.monty_agent_daily_spend()` → `legal_agents_router.py:209` laisse remonter `asyncpg.InsufficientPrivilegeError` → **500** ; `/agents/run` rend **503** sur la même panne | **confirmée** |
+| R3 agrégat secondaire | contexte **ASSISTANT** : SELECT direct = **0.0**, agrégat protégé = **0.0500**, staff `AGENT` = **0.0500** | **confirmée** |
+
+- **Précision de périmètre R3** : BUYER/SELLER **n'ont pas** `PROPERTY_READ` (`app/core/rbac.py`), donc n'atteignent pas `get_admin_overview` ; le zéro silencieux concerne les rôles **non staff** porteurs de `PROPERTY_READ` (aujourd'hui `ASSISTANT`). La formulation de l'ordre (« les rôles portail voient le montant exact via le catalogue ») est exacte pour R1 ; elle ne l'est pas pour R3.
+- **Contrainte hors ordre relevée** : `monty-saas/frontend/src/components/ai/AgentsAndScoutPanel.tsx:184` appelle `catalog.daily_spend_euro.toFixed(3)` / `daily_budget_euro.toFixed(2)` **sans garde** et `lib/types.ts:596-597` les type `number` → **omettre les champs casse le panneau BUYER/SELLER** alors que `typecheck` reste vert. À traiter ou à documenter explicitement (transmis comme critère de revue à l'agent 09).
+- Sonde CTO écrite **hors dépôt** (worktree jetable `/tmp/wt-before`, fichier supprimé après mesure) : aucun test, aucun fichier du dépôt n'a été modifié.
+
+### 4. Délégations (1 sur 2 utilisée)
+
+- **Agent 06** (Backend/API/CRM), responsable unique désigné par l'ordre : conversation `552669110b6d404392315b576b94256d`, créée `2026-12-29T00:07Z`, état **`WORKING` déclaratif**. Mission autoportante : branche `fix/a44-portal-cost-contract-2026-12-28` depuis `15af38a8`, reproduction AVANT, tests non vacués (BUYER/SELLER/DIRECTOR/AGENT/ASSISTANT, agences A/B, adhésions SUSPENDED/REMOVED, agrégat indisponible), **≥ 3 mutations**, `pytest` du module + `unittest discover` complet + `alembic heads` + round-trip, PR **brouillon** empilée sur #142, 2 runs CI. Interdits rappelés : toucher `0045`/policies/grants, migration distante, fusion, `main`, PR #4.
+- **Créneau 2 réservé** à la revue **09** sur le SHA final (exigée par l'ordre) — non lancée : la branche `fix/a44-portal-cost-contract-2026-12-28` est **absente (`404`) au dernier contrôle `00:31Z`**. **Aucun résultat n'est revendiqué.**
+
+### 5. Statuts
+
+- **Réalisé** : audit, reproduction par exécution des 3 réserves, mise à jour des 4 registres, délégation 06.
+- **Testé** : harnais CTO (17/17 sur `15af38a8`, `32.68 s`) et 4 mesures de sonde. **Aucun test produit par 00 dans le dépôt.**
+- **Fusionné** : non. **Déployé** : non. **Non vérifié** : livrable de 06, revue 09, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
