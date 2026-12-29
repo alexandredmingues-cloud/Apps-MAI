@@ -3767,3 +3767,54 @@ Harnais monté dans ce conteneur, sans Docker : PostgreSQL **17.12** (`Debian 17
 - **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:14Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
 
+## Cycle 00-129 — 2026-12-29T01:11Z → 01:15Z — agent 00 (CTO) — push `fa224be` (correction A-31 du bloc 00-127) vérifié : 3 sites exacts, CI verte hors B-003, aucune correction de code ; doublon partiel avec le cycle 00-128 signalé
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- Événement `push`, `ref` = `refs/heads/docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**), `before` **`4847d2f`** → `after` **`fa224bed9f2752cedb221259f63db82535c8b424`**, `forced: false`, `created: false`, `deleted: false`, auteur et committer `openhands <openhands@all-hands.dev>`, `2026-12-29T01:09:29Z`.
+- **2 fichiers documentaires `+3/−3`** : `docs/all-hands/STATUS.md` (+1/−1), `docs/all-hands/WORK_LOG.md` (+2/−2). **Aucun code, aucune migration, aucun test, aucun workflow, aucun secret.**
+- Tête de la **PR #86** (`open`, `draft: true`, base `main`) = `fa224be`.
+
+### 2. CI du SHA `fa224be` (2 runs `pull_request` : `52422796751` Monty CI, `52422796749` Android Emulator ; 8 check-runs)
+
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162162683629`, `01:09:44Z` → `01:13:19Z` ; log : **`Ran 556 tests in 165.852s` `OK (skipped=11)`** + **`Ran 4 tests in 1.900s`**).
+- `Frontend Next.js Typecheck & Build` (`162162683556`), `Firestore Security Rules` (`162162683566`), `Android Release — Firebase stub & signing guard` (`162162683732`) et `Vercel Preview Comments` **`success`** ; `Supabase Preview` **`skipped`**.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`162162683131`, fin `01:10:05Z`) et `Emulator install, launch, auth & backend calls` (`162162683051`, fin `01:10:06Z`) **`failure`** = **B-003** : **`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`**, `exit code 4` — **mêmes 8 check-runs et mêmes 2 échecs sur le parent `4847d2f`** → **aucun échec lié au push, aucune correction de code nécessaire**.
+
+### 3. Correction A-31 vérifiée (3 sites, exacts)
+
+- `STATUS.md` en-tête : `01:12Z` → **`01:07Z`** ; `WORK_LOG.md` en-tête du bloc 00-127 : `01:02Z → 01:14Z` → **`01:01Z → 01:07Z`** ; `WORK_LOG.md` §5 : « aucun commit au `01:14Z` » → **`01:07Z`**.
+- Référence mesurée par API : commit **`4847d2f` daté `2026-12-29T01:07:43Z`** → `01:07Z` est la minute du commit, arrondie vers le bas (convention A-31) ; **aucun horodatage du bloc 00-127 ne dépasse `01:07Z`** (relevé : `01:01Z`, `01:04Z`, `01:05Z`, `01:06Z`, `01:07Z`).
+- Le rapport `#87` `8170023788` (`01:07:59Z`) portait **déjà** la fenêtre `01:01Z → 01:07Z` : **rien à corriger** dans ce rapport.
+- **P3 de forme** : le message de commit annonce deux sites (fenêtre + en-tête) et **omet** le troisième (`Non vérifié`), pourtant présent dans le patch.
+
+### 4. Gouvernance mesurée (`01:12Z`, API REST)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **81 PR ouvertes / 79 brouillons / 475 branches / 24 issues pures / 0 PR `APPROVED`** ; `#87` **265** commentaires, `#93` **32** (dernier ordre humain `8160073984`, inchangé).
+- **475 branches = 474 (bloc 00-127) + 1** : `fix/a44-portal-cost-contract-2026-12-28` existe et pointe sur **`15af38a8`** → l'affirmation « ref créé, HTTP `201` » du bloc 00-127 est **corroborée par l'état réel**.
+- **PR #142** : `open`, brouillon, tête `15af38a8`, 7 fichiers `+548/−17`, `mergeable: true`, **1 revue** (`COMMENTED`, propriétaire, `6524931085`, ciblant `15af38a8`), **0 commentaire de revue** → **revue 09 toujours absente**. **PR #133** tête `7850885`. **PR #4** (`aed6a55`) **intouchée**.
+
+### 5. Complément statique aux preuves d'exécution du cycle 00-128 (aucun test exécuté ici)
+
+- Le cycle **00-128** (commit `e7336b8`) a **reproduit R1/R1-bis/R2/R3 par exécution** sur `4847d2f` (PostgreSQL 17.12, `monty_app` NOSUPERUSER/NOBYPASSRLS, `TestClient` réel, module A-44 **17/17 `OK`**) : ce cycle **ne refait pas** ces mesures.
+- Lectures indépendantes sur **`15af38a8`**, qui corroborent le **code** (elles ne remplacent pas l'exécution) :
+  - **R1** — `monty-saas/backend/app/api/v1/legal_agents_router.py:200-219` : `GET /agents/catalog` ne dépend que de `Depends(get_current_tenant)` (**aucun `require_permission`**, contrairement aux routes voisines `:131`, `:154`, `:191`) et rend `daily_spend_euro`/`daily_budget_euro` (`:217-218`).
+  - **R2** — `:209` `await repo.get_daily_spend(ctx)` **sans `try`** → l'`InsufficientPrivilegeError` remonte en **500**, alors que `POST /agents/run` garde le même appel (`:241-247`) → **503**.
+  - **R4** — `monty-saas/frontend/src/components/ai/AgentsAndScoutPanel.tsx:184` : `catalog.daily_spend_euro.toFixed(3)` sans garde.
+
+### 6. Concurrence de sessions et numérotation
+
+- Une **seconde session** de la même automatisation a traité le dépôt en parallèle (**B-007**) : elle a publié `#87` **`8170160899`** à `01:14:16Z` sous le numéro **00-128** et poussé `e7336b8` à `01:15:26Z` (3 fichiers documentaires). Ce rapport annonçait une fenêtre `01:03–01:15Z`, soit `01:15Z` **44 s avant sa publication** ; son commit à `01:15:26Z` rend l'écart **sans objet** — **aucune correction demandée**, mention pour la traçabilité A-31.
+- **Mon push a été refusé une fois** (`non-fast-forward`, la session parallèle ayant avancé la branche) : j'ai **rebasé** mes ajouts sur `e7336b8` et repoussé **sans `--force`**. Aucune perte de contenu, aucune réécriture d'historique.
+- Ce cycle porte le numéro **00-129** : **00-128 est déjà pris** par la session parallèle, et **le doublon partiel est assumé** — `fa224be` est le push qui m'a déclenché, il n'avait pas de bloc propre.
+
+### 7. Statuts
+
+- **Réalisé** : vérification du push, de la CI et de la correction A-31 ; audit de gouvernance ; complément statique R1/R2/R4 ; rebasage sans force-push ; mise à jour documentaire ; rapport `#87`.
+- **Testé** : **aucun test exécuté dans ce cycle** — push documentaire ; CI du SHA lue par API et par log de job (`Ran 556 tests`, `Ran 4 tests`). Les preuves d'exécution d'A-44 sont celles du cycle 00-128.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : livrable de l'agent 06 (branche `fix/a44-portal-cost-contract-2026-12-28` à `15af38a8`, **aucun commit**), revue 09 d'A-44, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
