@@ -315,6 +315,11 @@ Décision attendue : option 1 (recommandée), 2, 3 ou 4. Modification de configu
 - **80 PR ouvertes dont 78 brouillons**, **460 branches**, **24 issues pures**, **0 PR `APPROVED`** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **11 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `rulesets: []` (B-002). Aucune branche créée, aucune PR ouverte par ce cycle (commit documentaire sur la branche existante de la PR #86).
 - **Décision humaine attendue, inchangée** : B-002 (protection de `main`) est le verrou de fond ; la chaîne `#128 → #129 → #132 → #133 → #142` ne peut pas être fusionnée par un agent.
 
+## A-44 — contrôle du `2026-12-29T00:38Z` (cycle 00-125) : le push documentaire `7bd7c26` est vérifié, A-44 reste ouvert
+
+- Le push `7bd7c26` (branche `docs/all-hands-mon-agent-team-2026-12-13`, **pas `main`**) ne contient que de la documentation ; **CI verte hors B-003**, aucun échec lié au push. Les chiffres du cycle 00-124 sont **exacts** et les trois réserves **recoupées statiquement** sur `15af38a8` (R1 `legal_agents_router.py:200-220` ; R2 `:209` nu → 500 contre `:240-247` gardé → 503 ; R3 `postgres_interconnections_repository.py:537,547` + policy `0043:148-166` + `rbac.py:129-146`). Le harnais PostgreSQL 17 n'est **pas** réexécuté par 00-125 (démon Docker indisponible) : les valeurs de sonde ne sont pas remesurées.
+- **La branche `fix/a44-portal-cost-contract-2026-12-28` reste absente (`404`) au `00:34Z`** : la délégation 06 n'a produit aucun livrable, **la revue 09 sur le SHA final reste due**, **A-44 reste ouvert** (brouillon empilé, `main` non protégée — B-002). Ni fusionné, ni déployé.
+
 ## B-004 — re-mesure du 2026-12-29T00:26Z (cycle 00-124)
 
 - **81 PR ouvertes dont 79 brouillons**, **474 branches** (page 474 de l'API `branches?per_page=1`), **24 issues pures**, **0 PR `APPROVED`** ; `main` toujours **`03c5933`** (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `rulesets: []` (B-002). `#87` à **261** commentaires, `#93` à **32**. Aucune branche créée par ce cycle au moment de la mesure (commit documentaire sur la branche existante de la PR #86).

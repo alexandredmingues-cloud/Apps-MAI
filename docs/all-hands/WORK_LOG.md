@@ -3533,7 +3533,7 @@ Note de numérotation : les blocs **00-107 à 00-120** sont déjà publiés par 
 **6. Statuts.** Réalisé : vérification du push, contrôle A-31, contrôle CI, mise à jour des registres, rapport `#87`. Testé : **aucun test produit par 00** ; les comptes cités sont ceux du job CI `161418435300`. Fusionné : non. Déployé : non. **Non vérifié** : résultat des délégations 09 (A-43) et 08 (A-44) ; fermeture d'A-43/A-44 ; production (B-001). **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
 
 
-## 2026-12-29T00:06–00:35Z — Cycle 00-124 : ordre humain « clôture des réserves A-44 » — les trois réserves P3 reproduites par exécution, délégation 06, créneau réservé à la revue 09
+## 2026-12-29T00:06–00:31Z — Cycle 00-124 : ordre humain « clôture des réserves A-44 » — les trois réserves P3 reproduites par exécution, délégation 06, créneau réservé à la revue 09
 
 Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). **Aucune fusion, aucun push sur `main`, aucune modification de code.**
 
@@ -3575,4 +3575,52 @@ Poste : PostgreSQL **17.12** (`postgres:17-alpine`, port 55432), base `monty_tes
 - **Réalisé** : audit, reproduction par exécution des 3 réserves, mise à jour des 4 registres, délégation 06.
 - **Testé** : harnais CTO (17/17 sur `15af38a8`, `32.68 s`) et 4 mesures de sonde. **Aucun test produit par 00 dans le dépôt.**
 - **Fusionné** : non. **Déployé** : non. **Non vérifié** : livrable de 06, revue 09, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## 2026-12-29T00:32–00:40Z — Cycle 00-125 : vérification du push documentaire `7bd7c26` (cycle 00-124) — CI verte hors B-003, chiffres exacts, trois réserves recoupées au niveau du code, un horodatage futur corrigé
+
+Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). **Aucune fusion, aucun push sur `main`, aucune modification de code.**
+
+### 1. Le push
+
+- `7bd7c26bb6077523f2c40fe69a8ca84d041af517` (`2026-12-29T00:31:55Z`, auteur et committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent `70a6562`), sur `refs/heads/docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**.
+- 4 fichiers, **documentation seule** : `BLOCKERS.md` `+15/−0`, `DECISIONS.md` `+7/−0`, `STATUS.md` `+2/−1`, `WORK_LOG.md` `+44/−0`. Aucun fichier applicatif, aucune migration, aucun workflow, aucun secret. Le push ne présente aucun caractère suspect.
+
+### 2. CI du commit — aucun échec lié au push
+
+| Check | Résultat |
+|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **`success`** (job `162145175364`, `00:35:30Z`, `Ran 556 tests in 109.730s` **`OK (skipped=11)`** + `Ran 4 tests in 1.368s`) |
+| `Frontend Next.js Typecheck & Build` | `success` (`00:33:08Z`) |
+| `Firestore Security Rules` | `success` (`00:33:15Z`) |
+| `Android Release — Firebase stub & signing guard` | `success` (`00:32:31Z`) |
+| `Vercel Preview Comments` (+ statuts `Vercel – apps-mai`, `Vercel – apps-monagent`) | `success` |
+| `Supabase Preview` | `skipped` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **`failure`** = **B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, exit 4) |
+| `Emulator install, launch, auth & backend calls` | **`failure`** = **B-003** |
+
+Les deux rouges sont **identiques sur le parent `70a6562` et sur `main` `03c5933`** (mêmes 8 check-runs, mêmes conclusions) : échec **préexistant**, sans lien avec le diff. **Rien à corriger.**
+
+### 3. Chiffres publiés par le cycle 00-124 — tous exacts
+
+Mesures indépendantes par API à `00:34Z` : `main` `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, `protected: false`, `GET /branches/main/protection` → **`403`**, `rulesets: []` (B-002) ; **81 PR ouvertes / 79 brouillons / 474 branches / 24 issues pures / 0 PR `APPROVED`** ; `#87` **261** commentaires (dernier `8135372736`, `2026-12-28T01:19:47Z`), `#93` **32** (dernier ordre `8160073984`, `2026-12-28T18:25:27Z`) ; **PR #142** `open`, `draft`, tête `15af38a8`, 7 fichiers `+548/−17`, **1 seule revue** (`COMMENTED`, `6524931085`), CI `52195754805` et `52195790374` **`success`** ; **PR #133** `open`, brouillon, tête `7850885`, `review_comments: 0`. Aucun écart.
+
+### 4. Les trois réserves d'A-44 recoupées sur `15af38a8` (lecture du code, worktree détaché)
+
+- **R1** — `get_agents_catalog` (`app/api/v1/legal_agents_router.py:200-220`) ne dépend que de `get_current_tenant`, **sans `require_permission`**, et rend `daily_spend_euro` **et** `daily_budget_euro` : un jeton `BUYER` obtient bien `200` avec les deux montants.
+- **R2** — `get_daily_spend` appelle l'agrégat `SELECT public.monty_agent_daily_spend()` (`app/db/postgres_v2_ops_repository.py:194-200`) ; `POST /agents/run` l'enveloppe dans `try/except` → **503** (`legal_agents_router.py:240-247`) alors que le catalogue l'appelle **nu** (`:209`) → une révocation d'`EXECUTE` donne **500** au catalogue. Asymétrie réelle.
+- **R3** — `get_admin_overview` exige `PROPERTY_READ` (`app/db/postgres_interconnections_repository.py:537`) puis somme `agent_execution_logs` en direct (`:547`) ; la policy `tenant_isolation_agent_logs` (`alembic/versions/0043_agency_policy_role_gates.sql:148-166`) réserve cette table à `DIRECTOR`/`ADMIN`/`AGENT` → un rôle non staff porteur de `PROPERTY_READ` (`ASSISTANT`, `app/core/rbac.py:129-136`) lit **0.0**. `BUYER`/`SELLER` n'ont pas `PROPERTY_READ` (`rbac.py:137-146`) : le périmètre décrit par 00-124 est exact.
+- **Contrainte frontend** — `monty-saas/frontend/src/components/ai/AgentsAndScoutPanel.tsx:184` appelle `catalog.daily_spend_euro.toFixed(3)` / `daily_budget_euro.toFixed(2)` **sans garde** ; `lib/types.ts:596-597` les type `number` non optionnels. Exact.
+- **Étalonnage** — le module `tests/test_postgres_a44_daily_budget.py` compte **17** fonctions `test_` sur `15af38a8`, conforme au compte publié. **Le harnais PostgreSQL 17 n'est pas réexécuté par ce cycle** (démon Docker indisponible dans la session) : les valeurs de sonde (`0.05`, `0.068 €`, `0.0500`) ne sont donc pas remesurées ici, seulement recoupées au niveau du code et des policies.
+- **Délégation 06** — branche `fix/a44-portal-cost-contract-2026-12-28` **`404`** au contrôle `00:34Z`, comme au `00:31Z` du cycle 00-124 : aucun livrable, **revue 09 toujours due**, **A-44 reste ouvert**.
+
+### 5. Défaut corrigé (P3, classe A-31)
+
+L'en-tête du bloc 00-124 annonçait la fenêtre `2026-12-29T00:06–00:35Z` alors que le commit est daté `00:31:55Z` : fin de fenêtre **postérieure au commit de 3 min 5 s**, 4e occurrence de la classe **A-31** (règle du cycle 00-70 : aucun horodatage de cycle au-delà de l'heure réelle du commit). Corrigé **en place** en `00:06–00:31Z` ; aucun autre horodatage du bloc ne dépasse `00:31Z`.
+
+### 6. Statuts
+
+- **Réalisé** : identification du commit, contrôle CI, recoupement des chiffres, recoupement statique des trois réserves, correction de l'horodatage, rapport `#87`.
+- **Testé** : **aucun test produit par 00** ; les comptes cités sont ceux du job `162145175364` ; le harnais PostgreSQL 17 du cycle 00-124 **n'est pas réexécuté** (pas de PostgreSQL 17 disponible dans cette session).
+- **Fusionné** : non. **Déployé** : non. **Non vérifié** : exécution des sondes R1/R1-bis/R2/R3 (recoupement statique seulement), livrable de 06, revue 09, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
