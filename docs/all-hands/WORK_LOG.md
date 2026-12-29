@@ -3818,3 +3818,44 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : livrable de l'agent 06 (branche `fix/a44-portal-cost-contract-2026-12-28` à `15af38a8`, **aucun commit**), revue 09 d'A-44, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## Cycle 00-130 — 2026-12-29T01:22Z → 01:32Z — agent 00 (CTO) — push `c6f0953` (A-44, contrat de coût portail fail-closed) vérifié : 10 fichiers, CI verte, livrable de l'agent 06 enfin présent ; aucune correction de code nécessaire
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- Événement `push`, `ref` = `refs/heads/fix/a44-portal-cost-contract-2026-12-28` (**pas `main`**), `before` **`15af38a8`** → `after` **`c6f0953eff2351dc23ac632d2b8988a010b9abaf`**, `forced: false`, `created: false`, `deleted: false`, auteur et committer `openhands <openhands@all-hands.dev>`, `2026-12-29T01:19:34Z`.
+- **10 fichiers `+337/−25`** : 6 fichiers backend (`interconnect_router.py`, `legal_agents_router.py`, `core/rbac.py`, `db/postgres_interconnections_repository.py`, `domain/ai_agents_service.py`, `tests/test_interconnections_tenant_sql_guards.py`), 2 tests backend (`test_postgres_a44_daily_budget.py` modifié, `test_postgres_a44_portal_cost_contract.py` **nouveau, 228 lignes**), 2 fichiers frontend (`AgentsAndScoutPanel.tsx`, `lib/types.ts`). **Aucune migration, aucun workflow, aucun secret.**
+- C'est le **livrable de l'agent 06** attendu par A-44 : le bloc 00-129 notait la branche à `15af38a8` « **aucun commit** ». La tête est désormais **`c6f0953`**.
+- **PR #145** (`open`, **`draft: true`**, tête **`c6f0953`**, base **`fix/a44-monty-ai-daily-budget-2026-12-27`** = PR #142 brouillon, elle-même sur #133 brouillon) : **1 commit, 0 revue, `mergeable: MERGEABLE`** → empilement à ≥ 3 niveaux, revues 08/09 dues.
+
+### 2. CI du SHA `c6f0953` (run `52424557142`, workflow « MON-AGENT Web CRM Validation »)
+
+- `Backend tests with PostgreSQL 16` **`success`** (job `162168680794`, **`Ran 703 tests in 306.931s` `OK`**), `Frontend lint, typecheck and production build` **`success`** (job `162168681140`, 38 s), `Playwright E2E (CRM acquéreur/vendeur)` **`success`** (job `162171431208`). `Vercel` (apps-mai, apps-monagent) `success`, `Supabase Preview` `skipped`, `Vercel Preview Comments` `success`.
+- **Aucun échec** : ce workflow n'exécute pas les jobs Android (B-003 ne s'applique donc pas ici). **Aucun échec lié au push → aucune correction de code nécessaire.**
+- Le log confirme l'exécution des **13 cas** de `test_postgres_a44_portal_cost_contract` (`PortalCatalogConfidentialityTests`, `CatalogFailClosedTests`, `AdminOverviewSpendTests`) sous PostgreSQL réel.
+
+### 3. Contenu vérifié (lecture du diff + exécution CI)
+
+- **R1** — `get_agents_catalog` ne rend `daily_spend_euro`/`daily_budget_euro` qu'aux rôles de `may_view_agency_ai_spend` (SUPER_ADMIN/DIRECTOR/ADMIN/AGENT) ; le 429 de `POST /agents/run` renvoie un message **générique** (`_PORTAL_BUDGET_EXCEEDED_DETAIL`) aux rôles portail, les montants exacts restant réservés au staff. Plafond toujours appliqué serveur.
+- **R2** — catalogue staff **fail-closed 503** si `get_daily_spend` échoue (`_SPEND_COUNTER_UNAVAILABLE_DETAIL`), jamais de repli à zéro, cohérent avec `POST /agents/run`. Le portail n'appelle plus l'agrégat (test `test_portal_catalog_does_not_500_when_aggregate_unavailable`).
+- **R3** — `get_admin_overview` (dépôt) passe par l'agrégat protégé `public.monty_agent_daily_spend()` (0045) au lieu d'un `SELECT` direct sur `agent_execution_logs` ; le champ est **omis** pour les rôles non internes (ASSISTANT) au lieu d'un `0` muet. Le routeur (`interconnect_router.py`) applique la même garde `may_view_agency_ai_spend`.
+- **R4** — `AgentsAndScoutPanel.tsx` n'affiche le budget que si `daily_spend_euro`/`daily_budget_euro` sont non nuls ; types frontend rendus optionnels. Typecheck vert.
+- **Garde SQL** — `test_interconnections_tenant_sql_guards.py` : `get_admin_overview` compte **7** requêtes filtrées par agence, exige `monty_agent_daily_spend()` et interdit `FROM agent_execution_logs`.
+- **Sûreté du plafond** — `DailyBudgetExceededError` (sous-classe de `RuntimeError`) levée **avant** toute écriture de `agent_execution_logs` ; le routeur la capte **avant** le `except RuntimeError` générique.
+
+### 4. Gouvernance mesurée (`≈01:31Z`, API REST)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **82 PR ouvertes / 80 brouillons / 0 `APPROVED` / 475 branches** ; `#87` **271** commentaires.
+- **PR #142** tête `15af38a8` (brouillon) ; **PR #133** tête `7850885` (brouillon) ; **PR #4** (`aed6a55`) **intouchée**.
+- **475 branches** inchangé : le push avance une branche existante, **aucune branche créée**.
+
+### 5. Statuts
+
+- **Réalisé** : vérification du push, de son auteur, de la branche et des fichiers ; contrôle de la CI (backend PG16, frontend, Playwright) ; lecture du diff R1/R2/R3/R4 ; audit de gouvernance ; mise à jour documentaire ; rapport `#87`.
+- **Testé** : CI du SHA `c6f0953` — **`Ran 703 tests` `OK`** (dont les 13 cas A-44 portail), frontend et Playwright verts. **Aucun test écrit par 00 ; aucune exécution locale** (pas de PostgreSQL sur ce poste) : les preuves d'exécution sont celles du job CI.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : revue indépendante 08 (cybersécurité) et 09 (QA) sur `c6f0953` (PR #145 : **0 revue**), fermeture d'A-44, chaîne de base #142/#133, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
