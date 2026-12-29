@@ -3599,7 +3599,7 @@ Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-tea
 | `Android Kotlin Unit Tests & Firebase Config Check` | **`failure`** = **B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, exit 4) |
 | `Emulator install, launch, auth & backend calls` | **`failure`** = **B-003** |
 
-Les deux rouges sont **identiques sur le parent `70a6562` et sur `main` `03c5933`** (mêmes 8 check-runs, mêmes conclusions) : échec **préexistant**, sans lien avec le diff. **Rien à corriger.**
+Les deux rouges sont **identiques sur le parent `70a6562` et sur `main` `03c5933`** (mêmes 8 check-runs sur `70a6562`, **7** sur `main` où `Vercel Preview Comments` est absent ; mêmes conclusions) : échec **préexistant**, sans lien avec le diff. **Rien à corriger.**
 
 ### 3. Chiffres publiés par le cycle 00-124 — tous exacts
 
@@ -3623,4 +3623,54 @@ L'en-tête du bloc 00-124 annonçait la fenêtre `2026-12-29T00:06–00:35Z` alo
 - **Réalisé** : identification du commit, contrôle CI, recoupement des chiffres, recoupement statique des trois réserves, correction de l'horodatage, rapport `#87`.
 - **Testé** : **aucun test produit par 00** ; les comptes cités sont ceux du job `162145175364` ; le harnais PostgreSQL 17 du cycle 00-124 **n'est pas réexécuté** (pas de PostgreSQL 17 disponible dans cette session).
 - **Fusionné** : non. **Déployé** : non. **Non vérifié** : exécution des sondes R1/R1-bis/R2/R3 (recoupement statique seulement), livrable de 06, revue 09, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## 2026-12-29T00:41–00:45Z — Cycle 00-126 : vérification du push `ed1c852` (cycle 00-125) — CI verte hors B-003, chiffres exacts, un défaut de forme P3 corrigé
+
+Agent : MON-AGENT 00 (CTO). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (tête de la PR #86, brouillon). **Aucune fusion, aucun push sur `main`, aucune modification de code.**
+
+### 1. Le push
+
+- `ed1c85273e7419a19d51b020ba41360afe5e5b7a` (`2026-12-29T00:40:24Z`, auteur et committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent `7bd7c26`), sur `refs/heads/docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**.
+- 3 fichiers, **documentation seule** : `BLOCKERS.md` `+5/−0`, `STATUS.md` `+2/−1`, `WORK_LOG.md` `+49/−1` (`+56/−2` au total). Aucun fichier applicatif, aucune migration, aucun workflow, aucun secret. Le push ne présente aucun caractère suspect.
+
+### 2. CI du commit — aucun échec lié au push
+
+Run `52418812987` (Monty CI) et run `52418812844` (Android Instrumented), 8 check-runs.
+
+| Check | Résultat |
+|---|---|
+| `Backend FastAPI & PostgreSQL Tests` | **`success`** (job `162149193659`, `00:44:26Z`, `Ran 556 tests in 155.162s` **`OK (skipped=11)`** + `Ran 4 tests in 1.887s`) |
+| `Frontend Next.js Typecheck & Build` | `success` (`00:41:32Z`) |
+| `Firestore Security Rules` | `success` (`00:41:42Z`) |
+| `Android Release — Firebase stub & signing guard` | `success` (`00:40:58Z`) |
+| `Vercel Preview Comments` | `success` (`00:40:39Z`) |
+| `Supabase Preview` | `skipped` |
+| `Android Kotlin Unit Tests & Firebase Config Check` | **`failure`** = **B-003** (job `162149193533`, `00:41:04Z`, étape « Inject real google-services.json when available ») |
+| `Emulator install, launch, auth & backend calls` | **`failure`** = **B-003** (job `162149192534`, `00:41:08Z`, étape « Inject google-services.json from secret (never committed) ») |
+
+Les deux rouges sont **identiques sur le parent `7bd7c26` et sur `main` `03c5933`** : mêmes deux jobs, mêmes étapes, mêmes conclusions (8 check-runs sur le parent, **7** sur `main` où `Vercel Preview Comments` est absent). Échec **préexistant**, sans lien avec le diff : **rien à corriger**, et B-003 dépend d'une décision humaine sur les secrets Firebase.
+
+### 3. Chiffres publiés par le cycle 00-125 — tous exacts
+
+Mesures indépendantes par API à `00:42Z` : `main` `03c59332228ea8acb2fbb745ef033c55f2dc95ad`, `GET /branches/main/protection` → **`403`**, `rulesets: []` (B-002) ; **81 PR ouvertes / 79 brouillons / 0 PR `APPROVED`** (GraphQL `pullRequests(states:OPEN)`) ; **474 branches** (`branches?per_page=1` → `rel="last"` page 474) ; **24 issues pures** (`search type:issue`) ; `#87` **261** commentaires (dernier `8135372736`, `2026-12-28T01:19:47Z`), `#93` **32** (dernier ordre `8160073984`, `2026-12-28T18:25:27Z`) ; **PR #142** `open`, `draft`, tête `15af38a8`, 7 fichiers `+548/−17`, **1 seule revue** (`COMMENTED`, `6524931085`, `2026-12-28T01:19:38Z`, visant bien `15af38a8`), runs `52195754805` et `52195790374` **`success`** ; **PR #133** `open`, brouillon, tête `7850885`, `review_comments: 0` ; job Backend du parent `162145175364` **`success`** (`00:35:13Z`). Aucun écart.
+
+### 4. Les trois réserves d'A-44 recoupées sur `15af38a8` (contenus lus via l'API à ce SHA)
+
+- **R1** — `get_agents_catalog` (`app/api/v1/legal_agents_router.py:200-220`) ne dépend que de `get_current_tenant`, **sans `require_permission`**, et rend `daily_spend_euro` **et** `daily_budget_euro`.
+- **R2** — l'appel `await repo.get_daily_spend(ctx)` est **nu** au `:209` alors que `POST /agents/run` l'enveloppe dans `try/except` → **503** (`:240-247`) : la révocation d'`EXECUTE` produit **500** au catalogue, **503** à l'exécution.
+- **R3** — `get_admin_overview` exige `PROPERTY_READ` (`app/db/postgres_interconnections_repository.py:537`) puis somme `agent_execution_logs` en direct (`:547`) ; la policy `tenant_isolation_agent_logs` (`alembic/versions/0043_agency_policy_role_gates.sql:148-166`) réserve cette table à `DIRECTOR`/`ADMIN`/`AGENT` → un rôle non staff porteur de `PROPERTY_READ` (`ASSISTANT`, `app/core/rbac.py:129-136`) lit **0.0** ; `BUYER`/`SELLER` n'ont pas `PROPERTY_READ` (`rbac.py:137-146`).
+- **Contrainte frontend** — `monty-saas/frontend/src/components/ai/AgentsAndScoutPanel.tsx:184` appelle `.toFixed(3)` / `.toFixed(2)` **sans garde**. Exact.
+- **Non réexécuté par ce cycle** : le harnais PostgreSQL 17 et les sondes R1/R1-bis/R2/R3 par exécution ; elles restent des mesures du cycle 00-124, seulement recoupées ici au niveau du code et des policies.
+
+### 5. Défaut corrigé (P3, forme — classe A-31 voisine)
+
+Le §2 du bloc 00-125 affirmait « mêmes 8 check-runs » sur `main` `03c5933` : la mesure donne **7** check-runs sur `main` (`Vercel Preview Comments` absent, `Supabase Preview` présente). Les deux rouges, leurs étapes et leurs conclusions sont bien identiques — seul le compte était faux. Phrase corrigée en place ; aucun autre chiffre du bloc 00-125 n'est en écart.
+
+### 6. Statuts
+
+- **Réalisé** : identification du commit, contrôle CI complet (8 check-runs), recoupement de tous les chiffres de 00-125, recoupement statique des trois réserves d'A-44, correction du défaut de forme, rédaction de ce bloc et du tableau de bord, rapport `#87`.
+- **Testé** : **aucun test produit par 00** ; les comptes cités sont ceux des jobs `162149193659` et `162145175364`. Le harnais PostgreSQL 17 **n'est pas réexécuté** dans cette session.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : sondes R1/R1-bis/R2/R3 par exécution, livrable de l'agent 06 (branche `fix/a44-portal-cost-contract-2026-12-28` toujours **`404`** au `00:44Z`), revue 09 d'A-44, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
