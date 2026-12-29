@@ -593,8 +593,9 @@ export interface AgentCatalogResponse {
   agents: AutonomousAgentInfo[];
   kill_switch_enabled: boolean;
   kill_switch_reason: string;
-  daily_spend_euro: number;
-  daily_budget_euro: number;
+  // Absents pour les rôles portail (BUYER/SELLER) : aucun montant exact d'agence.
+  daily_spend_euro?: number;
+  daily_budget_euro?: number;
 }
 
 export interface AgentExecutionLog {
@@ -911,7 +912,8 @@ export interface AdminOverview {
   open_followups_count: number;
   new_public_leads_count: number;
   unread_notifications_count: number;
-  ai_daily_spend_euro: number;
+  // Absent pour les rôles non internes (ex. ASSISTANT) : aucun total muet.
+  ai_daily_spend_euro?: number;
 }
 
 export interface AuditLogEntry {

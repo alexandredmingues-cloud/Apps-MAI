@@ -73,6 +73,25 @@ def can_assign_role(actor: MontyRole, target: MontyRole) -> bool:
     return role_rank(actor) > role_rank(target)
 
 
+# Rôles internes qui peuvent légitimement lire la dépense IA agrégée de l'agence.
+# BUYER/SELLER (portail) et ASSISTANT (non staff) n'y ont pas droit : aucun montant
+# exact d'agence ne doit leur être exposé, pas même un total présenté comme nul.
+AGENCY_SPEND_VISIBLE_ROLES: frozenset[MontyRole] = frozenset({
+    MontyRole.SUPER_ADMIN,
+    MontyRole.DIRECTOR,
+    MontyRole.ADMIN,
+    MontyRole.AGENT,
+})
+
+
+def may_view_agency_ai_spend(role: MontyRole | str) -> bool:
+    """Vrai si le rôle peut voir la dépense IA agrégée de son agence."""
+    try:
+        return MontyRole(role) in AGENCY_SPEND_VISIBLE_ROLES
+    except ValueError:
+        return False
+
+
 ROLE_PERMISSIONS: dict[MontyRole, frozenset[Permission]] = {
     MontyRole.SUPER_ADMIN: frozenset(Permission),
     MontyRole.DIRECTOR: frozenset({

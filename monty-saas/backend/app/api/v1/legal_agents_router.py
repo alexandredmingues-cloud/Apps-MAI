@@ -17,12 +17,13 @@ from app.api.v1.deps import (
     require_permission,
 )
 from app.core.config import Settings
-from app.core.rbac import Permission, TenantContext
+from app.core.rbac import Permission, TenantContext, may_view_agency_ai_spend
 from app.core.rls_errors import is_rls_privilege_error
 from app.db.postgres_v2_ops_repository import PostgresV2OpsRepository
 from app.domain.ai_agents_service import (
     AGENTS_CATALOG,
     APPROVED_WHATSAPP_TEMPLATES,
+    DailyBudgetExceededError,
     MontyAgentsGovernanceService,
 )
 from app.domain.dvf_sync_service import DvfSyncService
@@ -40,6 +41,10 @@ _AGENT_LOG_DENIED_DETAIL = (
     "Exécution refusée par l'isolation RLS : le journal d'exécution ne peut être écrit "
     "que pour votre propre compte, avec une adhésion active."
 )
+
+# Refus de plafond rendu aux rôles portail : aucun montant exact d'agence.
+_PORTAL_BUDGET_EXCEEDED_DETAIL = "Budget quotidien IA de l'agence atteint. Réessayez demain."
+_SPEND_COUNTER_UNAVAILABLE_DETAIL = "Compteur de dépense IA indisponible : exécution refusée avant tout coût."
 
 
 _agents_service = MontyAgentsGovernanceService()
@@ -203,20 +208,36 @@ async def get_agents_catalog(
     settings: Settings = Depends(get_settings),
     sf=Depends(get_db_session_factory),
 ) -> dict[str, Any]:
+    # La dépense exacte de l'agence n'est rendue qu'aux rôles internes autorisés.
+    # Pour le portail (BUYER/SELLER), l'agrégat n'est ni lu ni exposé : le plafond
+    # reste appliqué côté serveur par POST /agents/run.
+    may_view_spend = may_view_agency_ai_spend(ctx.role)
+    daily_spend: float | None = None
     if sf is not None:
         repo = PostgresV2OpsRepository(sf)
         ks_enabled, ks_reason = await repo.get_kill_switch_state()
-        daily_spend = await repo.get_daily_spend(ctx)
+        if may_view_spend:
+            try:
+                daily_spend = await repo.get_daily_spend(ctx)
+            except Exception as exc:  # noqa: BLE001 - fail-closed : jamais de repli à zéro
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=_SPEND_COUNTER_UNAVAILABLE_DETAIL,
+                ) from exc
     else:
         ks_enabled, ks_reason = _agents_service.is_kill_switch_active()
-        daily_spend = _agents_service.get_daily_spend(ctx.agency_id)
-    return {
+        if may_view_spend:
+            daily_spend = _agents_service.get_daily_spend(ctx.agency_id)
+
+    payload: dict[str, Any] = {
         "agents": [a.__dict__ for a in AGENTS_CATALOG],
         "kill_switch_enabled": ks_enabled,
         "kill_switch_reason": ks_reason,
-        "daily_spend_euro": daily_spend,
-        "daily_budget_euro": settings.ai_daily_budget_euro,
     }
+    if may_view_spend:
+        payload["daily_spend_euro"] = daily_spend
+        payload["daily_budget_euro"] = settings.ai_daily_budget_euro
+    return payload
 
 
 class RunAgentRequest(BaseModel):
@@ -242,7 +263,7 @@ async def run_autonomous_agent(
         except Exception as exc:  # noqa: BLE001 - fail-closed : aucun coût sans agrégat fiable
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Compteur de dépense IA indisponible : exécution refusée avant tout coût.",
+                detail=_SPEND_COUNTER_UNAVAILABLE_DETAIL,
             ) from exc
         _agents_service._daily_spend_by_agency[(ctx.agency_id, date.today().isoformat())] = db_spend
 
@@ -258,6 +279,9 @@ async def run_autonomous_agent(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except DailyBudgetExceededError as exc:
+        detail = str(exc) if may_view_agency_ai_spend(ctx.role) else _PORTAL_BUDGET_EXCEEDED_DETAIL
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail) from exc
     except RuntimeError as exc:
         ks_active, _ = _agents_service.is_kill_switch_active()
         code = status.HTTP_503_SERVICE_UNAVAILABLE if ks_active else status.HTTP_429_TOO_MANY_REQUESTS

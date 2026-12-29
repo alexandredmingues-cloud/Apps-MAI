@@ -41,6 +41,7 @@ BUDGET = "0.07"
 # Même valeur que JWT_SECRET posé par tests/test_postgres_migrations_integration.py.
 TEST_JWT_SECRET = "monty-test-jwt-secret-0123456789abcdefghij"
 USER_BUYER_B = "b4b4b4b4-b4b4-b4b4-b4b4-b4b4b4b4b4b4"
+PORTAL_BUDGET_DETAIL = "Budget quotidien IA de l'agence atteint. Réessayez demain."
 
 
 class A44Harness(RlsHarness):
@@ -85,6 +86,7 @@ class A44Harness(RlsHarness):
 
         _cached_session_factory.cache_clear()
         deps._rate_limiter._buckets.clear()
+        _agents_service._rate_limiter._buckets.clear()
         _agents_service._response_cache.clear()
         _agents_service._daily_spend_by_agency.clear()
         _agents_service._kill_switch_enabled = False
@@ -193,9 +195,11 @@ class A44BudgetOpposableTests(A44Harness):
         with self._client() as client:
             catalog = client.get("/api/v1/agents/catalog", headers=headers)
             self.assertEqual(catalog.status_code, 200, catalog.text)
-            self.assertAlmostEqual(
-                float(catalog.json()["daily_spend_euro"]), 0.05, places=4,
-                msg=f"{role} doit lire le coût agence du jour, pas 0",
+            # Le portail n'obtient aucun montant exact d'agence (R1), mais le plafond
+            # reste appliqué côté serveur : la 2e exécution doit être refusée.
+            self.assertNotIn(
+                "daily_spend_euro", catalog.json(),
+                f"{role} ne doit pas recevoir la dépense exacte de l'agence",
             )
 
             first = client.post(
@@ -212,7 +216,7 @@ class A44BudgetOpposableTests(A44Harness):
                 json={"agent_id": "dvf_analyst", "prompt_text": f"Estimation {role} 2"},
             )
             self.assertEqual(second.status_code, 429, f"{role}: 2e exécution non plafonnée -> {second.text}")
-            self.assertIn("Budget quotidien IA dépassé", second.json()["detail"])
+            self.assertEqual(second.json()["detail"], PORTAL_BUDGET_DETAIL)
             n2, a2 = self._count_and_sum(AGENCY_A)
             self.assertEqual(n2, 2, "le refus ne doit journaliser aucune nouvelle ligne")
             self.assertAlmostEqual(a2, 0.068, places=4, msg="le refus ne doit ajouter aucun coût")
@@ -259,8 +263,14 @@ class A44IsolationTests(A44Harness):
         with self._client() as client:
             catalog_b = client.get("/api/v1/agents/catalog", headers=buyer_b)
             self.assertEqual(catalog_b.status_code, 200, catalog_b.text)
+            self.assertNotIn(
+                "daily_spend_euro", catalog_b.json(),
+                "l'agence B (portail) ne reçoit aucun montant exact",
+            )
+            # L'isolation du montant se prouve sur l'agrégat protégé : B lit sa propre
+            # dépense (0,01 €), jamais les 0,05 € de l'agence A.
             self.assertAlmostEqual(
-                float(catalog_b.json()["daily_spend_euro"]), 0.01, places=4,
+                self._daily_spend_sql(USER_BUYER_B, "BUYER", AGENCY_B), 0.01, places=4,
                 msg="l'agence B lit sa propre dépense, jamais les 0,05 € de l'agence A",
             )
             # L'agence A est déjà au-dessus de son plafond (0,068 > 0,07 une fois +0,018) ;

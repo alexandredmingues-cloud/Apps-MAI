@@ -95,6 +95,14 @@ class WhatsAppConsentEvent:
     created_at: str
 
 
+class DailyBudgetExceededError(RuntimeError):
+    """Plafond quotidien IA dépassé.
+
+    Le message porte les montants exacts de l'agence : il ne doit être rendu qu'aux
+    rôles internes autorisés à voir la dépense agrégée, jamais aux rôles portail.
+    """
+
+
 class MontyAgentsGovernanceService:
     """Orchestration sécurisée des 11 agents, Claude Sonnet/Haiku avec rotation, kill-switch admin, budget, cache, Monty Scout & WhatsApp."""
 
@@ -311,7 +319,7 @@ class MontyAgentsGovernanceService:
         today = date.today().isoformat()
         current_spend = self._daily_spend_by_agency.get((ctx.agency_id, today), 0.0)
         if current_spend + agent.estimated_cost_euro > settings.ai_daily_budget_euro:
-            raise RuntimeError(
+            raise DailyBudgetExceededError(
                 f"Budget quotidien IA dépassé ({current_spend:.3f} € / {settings.ai_daily_budget_euro:.2f} €)."
             )
 

@@ -177,7 +177,7 @@ export function AgentsAndScoutPanel({ role }: AgentsAndScoutPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {catalog && (
+          {catalog && catalog.daily_spend_euro != null && catalog.daily_budget_euro != null && (
             <div className="rounded-xl bg-emeraldSurface border border-goldAntique/30 px-3 py-2 text-xs">
               <span className="text-ivoryWarm/70">Budget jour : </span>
               <strong className="text-goldChampagne">

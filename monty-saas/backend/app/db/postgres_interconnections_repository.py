@@ -6,7 +6,7 @@ import json
 from typing import Any, Callable
 import uuid
 
-from app.core.rbac import MontyRole, Permission, TenantContext
+from app.core.rbac import MontyRole, Permission, TenantContext, may_view_agency_ai_spend
 from app.core.security import InputSanitizer
 from app.domain.interconnections_service import (
     AgencyFeatureFlags,
@@ -544,8 +544,7 @@ class PostgresInterconnectionsRepository:
             open_tasks = int((await session.execute(self._text("SELECT COUNT(*) FROM follow_up_tasks WHERE agency_id = CAST(:aid AS uuid) AND status IN ('OPEN', 'À faire', 'En cours')"), params)).scalar() or 0)
             new_leads = int((await session.execute(self._text("SELECT COUNT(*) FROM public_inbound_leads WHERE agency_id = CAST(:aid AS uuid) AND status = 'NEW'"), params)).scalar() or 0)
             unread_notifs = int((await session.execute(self._text("SELECT COUNT(*) FROM agency_notifications WHERE agency_id = CAST(:aid AS uuid) AND is_read = false"), params)).scalar() or 0)
-            ai_spend = float((await session.execute(self._text("SELECT COALESCE(SUM(cost_euro), 0.0) FROM agent_execution_logs WHERE agency_id = CAST(:aid AS uuid) AND created_at >= date_trunc('day', now())"), params)).scalar() or 0.0)
-            return {
+            result: dict[str, Any] = {
                 "agency_id": ctx.agency_id,
                 "properties_count": props_count,
                 "active_contacts_count": contacts_count,
@@ -555,8 +554,22 @@ class PostgresInterconnectionsRepository:
                 "open_followups_count": open_tasks,
                 "new_public_leads_count": new_leads,
                 "unread_notifications_count": unread_notifs,
-                "ai_daily_spend_euro": round(ai_spend, 4),
             }
+            # Le total IA passe par l'agrégat protégé (0045), jamais par un SELECT direct
+            # sur `agent_execution_logs` (staff-only sous RLS). Les rôles non internes
+            # (ASSISTANT) n'ont pas droit au total : on omet le champ au lieu d'un 0 muet.
+            if may_view_agency_ai_spend(ctx.role):
+                try:
+                    async with session.begin_nested():
+                        spend = (
+                            await session.execute(
+                                self._text("SELECT public.monty_agent_daily_spend()")
+                            )
+                        ).scalar()
+                    result["ai_daily_spend_euro"] = round(float(spend or 0.0), 4)
+                except Exception:  # noqa: BLE001 - agrégat indisponible : omettre, jamais simuler 0
+                    pass
+            return result
 
     async def list_audit_logs(self, ctx: TenantContext, *, limit: int = 40) -> list[dict[str, Any]]:
         ctx.require_permission(Permission.AUDIT_LOGS_READ)
