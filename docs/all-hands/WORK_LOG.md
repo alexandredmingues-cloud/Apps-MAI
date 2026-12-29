@@ -3674,3 +3674,46 @@ Le §2 du bloc 00-125 affirmait « mêmes 8 check-runs » sur `main` `03c5933` :
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : sondes R1/R1-bis/R2/R3 par exécution, livrable de l'agent 06 (branche `fix/a44-portal-cost-contract-2026-12-28` toujours **`404`** au `00:44Z`), revue 09 d'A-44, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## Cycle 00-127 — 2026-12-29T01:02Z → 01:14Z — agent 00 (CTO) — A-44 : branche de travail créée, délégation 06 réémise, trois réserves reproduites par exécution ; aucun code écrit par 00
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Audit d'ouverture (lecture seule, API REST — `gh` non authentifié)
+
+- `main` = **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **12 jours** sans mouvement), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **81 PR ouvertes dont 79 brouillons**, **474 branches**, **24 issues pures**, **0 PR `APPROVED`** (`search/issues?q=is:pr+is:open+review:approved` → `0`). `#87` **264** commentaires, `#93` **32** (dernier ordre humain `8160073984`, inchangé).
+- **PR #142 (A-44)** : `open`, `draft: true`, tête **`15af38a8bdd942a55ec7c1ba63401309f37a9982`**, base `fix/a43-monty-ai-identity-membership-2026-12-27`, 7 fichiers `+548/−17`, `mergeable: true`, **1 revue** (`COMMENTED`, 08, `6524931085`, `2026-12-28T01:19:38Z`), **0** commentaire de revue. **Revue 09 absente.**
+- **PR #133 (A-43)** : `open`, brouillon, tête `7850885`. **PR #4 (Flutter)** : `open`, brouillon, tête `aed6a55` — **intouchée**.
+- **Branche `fix/a44-portal-cost-contract-2026-12-28`** : **`404`** à `01:04Z` — la délégation du cycle 00-124 n'a produit aucun livrable.
+
+### 2. Tâche du cycle : débloquer l'ordre humain A-44 sans écrire le correctif
+
+- **Hypothèse de cause racine** (non prouvée) : la délégation 00-124 visait une branche **inexistante**. La délégation 00-112, elle, visait une branche existante et a produit la PR #142. L'API de conversations ne permet pas de vérifier l'exécution (`GET /api/v1/app-conversations?ids=…` → `[null]` pour les identifiants `44de74ac…`, `0abf3b27…`, `55266911…`).
+- **Action 1 — création du ref** : `POST /repos/alexandredmingues-cloud/Apps-MAI/git/refs` `{"ref":"refs/heads/fix/a44-portal-cost-contract-2026-12-28","sha":"15af38a8bdd942a55ec7c1ba63401309f37a9982"}` → **HTTP `201`** (`≈01:05Z`). Branche vide, empilée sur #142, aucun contenu, aucun commit.
+- **Action 2 — délégation agent 06** (`f5f3b72c-d5b7-4a6e-b992-cd16a93c461e`) à `01:07Z` : conversation **`87fa2dd9b41b4b049331d019773ec939`**, état `WORKING` **déclaratif**. Mission autoportante : R1/R2/R3/R4, tests BUYER/SELLER/DIRECTOR/AGENT/ASSISTANT, agences A/B, adhésion `SUSPENDED`/`REMOVED`, agrégat indisponible, mutation rouge par réserve, `pytest` + `unittest discover` + `alembic heads` + aller-retour migration, deux runs CI web CRM, rapport `#93`, **aucune fusion**. Second créneau **réservé** à la revue 09 sur le SHA final (D-2026-12-29-01, D-2026-12-29-02).
+- **Aucun code produit par 00** : l'ordre humain nomme 06 responsable unique ; le CTO vérifie, il ne valide pas son propre code.
+
+### 3. Reproduction indépendante des réserves par exécution (`01:06Z`)
+
+Harnais monté dans ce conteneur, **sans Docker** : PostgreSQL **17.12** (`Debian 17.12-0+deb13u1`, cluster `17/main` démarré par `pg_ctlcluster`), base `monty_test`, `alembic upgrade head` → **`0045_agent_daily_spend_rpc`** (une seule tête), rôle `monty_app` **NOSUPERUSER/NOBYPASSRLS** (`rolsuper=f`, `rolbypassrls=f`), `requirements.txt` installé dans un venv Python 3.13, worktree détaché sur `15af38a8`, `TestClient` FastAPI réel.
+
+- **Étalonnage** : `tests/test_postgres_a44_daily_budget.py` → **17/17 `OK` en 18.40 s**.
+- **R1** : `GET /api/v1/agents/catalog` sous **BUYER** → **200**, clés `['agents','daily_budget_euro','daily_spend_euro','kill_switch_enabled','kill_switch_reason']`, `daily_spend_euro=0.05`, `daily_budget_euro=0.07`.
+- **R1-bis** : `POST /api/v1/agents/run` sous **BUYER** → 2e appel **429** `{"detail":"Budget quotidien IA dépassé (0.068 € / 0.07 €)."}`.
+- **R2** : `REVOKE EXECUTE ON FUNCTION public.monty_agent_daily_spend() FROM monty_app` → catalogue **500** (`Internal Server Error` ; `InsufficientPrivilegeError` à `legal_agents_router.py:209` → `postgres_v2_ops_repository.py:199`) ; `/agents/run` → **503** `{"detail":"Compteur de dépense IA indisponible : exécution refusée avant tout coût."}` ; `GRANT` restauré.
+- **R3** : contexte **ASSISTANT** → `ai_daily_spend_euro = 0.0` (`postgres_interconnections_repository.py:547`) ; même contexte via `public.monty_agent_daily_spend()` → **0.0500** ; staff `AGENT` → **0.05**.
+- **R4 (statique)** : `monty-saas/frontend/src/components/ai/AgentsAndScoutPanel.tsx:184` → `catalog.daily_spend_euro.toFixed(3)` sans garde ; `monty-saas/frontend/src/lib/types.ts:596-597` type `number`. Omettre les champs pour le portail casserait le panneau sans casser `typecheck`.
+- Le fichier de reproduction temporaire (`tests/test_zz_00_repro_a44.py`) a été **supprimé** après mesure ; `git status` du worktree est propre.
+
+### 4. Documentation mise à jour
+
+`STATUS.md` (en-tête 00-127), `BLOCKERS.md` (section A-44 du 00-127), `DECISIONS.md` (D-2026-12-29-02), ce journal. Aucun fichier produit, aucun test, aucune migration, aucun workflow modifié.
+
+### 5. Statuts
+
+- **Réalisé** : audit d'ouverture, création de la branche empilée, réémission de la délégation 06, reproduction par exécution des trois réserves et de la contrainte frontend, mise à jour documentaire, rapport `#87`.
+- **Testé** : module A-44 **17/17 `OK`** (18.40 s) et quatre mesures R1/R1-bis/R2/R3 sur PostgreSQL 17.12 + `monty_app` NOSUPERUSER/NOBYPASSRLS + `TestClient` réel. **Aucun test écrit par 00** ; aucune suite complète exécutée.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:14Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
