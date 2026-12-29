@@ -3934,7 +3934,7 @@ YAML validé par chargement : la séquence repliée `>-` produit exactement `pyt
 
 ### 5. Correctif — PR **#147** (brouillon, empilée sur #133), commit **`a105af7`**
 
-- 1 fichier, **`+4/−1`**, `.github/workflows/monty-ci.yml` uniquement : le module A-43 est ajouté à l'étape déjà dotée du DSN applicatif. **Aucune policy, aucune migration, aucun fichier applicatif, aucun test modifié.**
+- 1 fichier, **`+5/−1`**, `.github/workflows/monty-ci.yml` uniquement : le module A-43 est ajouté à l'étape déjà dotée du DSN applicatif. **Aucune policy, aucune migration, aucun fichier applicatif, aucun test modifié.**
 - **CI du SHA `a105af7`** : run `52430545853` (`MON-AGENT Web CRM Validation`, `push`) **`success`**, 3/3 jobs — `Frontend lint, typecheck and production build` (`162188615703`, `02:08:19Z`), `Backend tests with PostgreSQL 16` (`162188616049`, `02:13:19Z`, **`Ran 673 tests in 300.601s` `OK`**, 4 × `A43ApplicationPathTests … ok`), `Playwright E2E` (`162191313668`, `02:17:56Z`). `Vercel Preview Comments` `success`, `Supabase Preview` `skipped`.
 - **Limite assumée** : `monty-ci.yml` ne se déclenche que sur `main`/`develop` → **aucun run CI ne prouve ce diff sur cette branche** ; la preuve est l'exécution locale de la commande exacte (§4), conformément à D-2026-12-29-03 §4.
 - **PR #146 fermée** (même commit, branche `ci/**` non couverte par les déclencheurs du workflow de validation, donc aucun run CI possible) et branche `ci/a43-app-path-monty-ci-2026-12-29` supprimée : **aucun contenu perdu, aucune branche en dette**.
