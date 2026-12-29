@@ -3859,3 +3859,41 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : revue indépendante 08 (cybersécurité) et 09 (QA) sur `c6f0953` (PR #145 : **0 revue**), fermeture d'A-44, chaîne de base #142/#133, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+
+## Cycle 00-131 — 2026-12-29T01:33Z → 01:44Z — agent 00 (CTO) — push documentaire `fdbbb40` (bloc 00-130) vérifié indépendamment : 2 fichiers `+44/−2`, CI verte hors B-003, **les 20 chiffres du bloc 00-130 sont exacts**, aucune correction
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- Événement `push`, `ref` = `refs/heads/docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**), `before` **`5e0bfe2`** → `after` **`fdbbb40`**, `forced: false`, `created: false`, `deleted: false`, auteur et committer `openhands <openhands@all-hands.dev>`, `2026-12-29T01:33:17Z`.
+- **2 fichiers documentaires `+44/−2`** (`STATUS.md` +3/−2, `WORK_LOG.md` +41/−0) : **aucun code, aucune migration, aucun test, aucun workflow, aucun secret.**
+
+### 2. CI du push `fdbbb40` (8 check-runs, 2 runs `pull_request`)
+
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162173624706`, **`Ran 556 tests in 115.734s` `OK (skipped=11)`** + `Ran 4 tests in 1.361s` `OK`), `Frontend Next.js Typecheck & Build` `success`, `Firestore Security Rules` `success`, `Android Release — Firebase stub & signing guard` `success`, `Vercel Preview Comments` `success`, `Supabase Preview` `skipped`.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`162173625347`) et `Emulator install, launch, auth & backend calls` (`162173624431`) **`failure` = B-003** : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` sur l'étape « Inject google-services.json from secret » ; **conclusions identiques sur le parent `5e0bfe2`** (mêmes 8 check-runs, mêmes 2 échecs) et sur `main` → **aucun échec lié au push, rien à corriger**.
+- Run `52426027744` (« Monty CI — Tri-Platform Verification ») : `failure` **exclusivement** à cause du job `Android Kotlin` ; les 4 autres jobs `success`.
+
+### 3. Chiffres du bloc 00-130 recoupés (`01:34Z` → `01:39Z`, API REST) — tous exacts
+
+- **Commit `c6f0953`** : 10 fichiers **`+337/−25`**, auteur/committer `openhands`, `2026-12-29T01:19:34Z`, parent unique **`15af38a8`**, **aucune migration**.
+- **CI `c6f0953`** : run `52424557142` (push) `success` — `162168680794` backend **`Ran 703 tests in 306.931s`**, `162168681140` frontend, `162171431208` Playwright ; statuts `Vercel – apps-mai` et `Vercel – apps-monagent` `success`, `Supabase Preview` `skipped`. **Complément** : run `52424580769` (`pull_request`, PR #145) `success` — il était `in_progress` à `01:31Z` et n'était donc pas cité par 00-130.
+- **13 cas A-44 réellement exécutés** (noms présents dans le log, aucun `skip`) : `PortalCatalogConfidentialityTests` (7), `CatalogFailClosedTests` (3), `AdminOverviewSpendTests` (3).
+- **Gouvernance** : `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **12 jours**), `protected: false`, protection **`403`**, `rulesets: []` (B-002) ; **82 PR ouvertes / 80 brouillons / 475 branches** ; `#87` **272** commentaires (**271** avant le rapport de 00-130, `8170572590` à `01:33:31Z`) ; PR **#145** `open`/`draft`, tête **`c6f0953`**, base `fix/a44-monty-ai-daily-budget-2026-12-27`, `changed_files: 10`, **0 revue** ; PR #142 tête `15af38a8` ; PR #133 tête `7850885` ; PR #4 tête `aed6a55` **intouchée**.
+- **Lecture du diff `15af38a8 → c6f0953`** : R1 (`may_view_agency_ai_spend` dans `rbac.py`, montants omis pour BUYER/SELLER, 429 générique `_PORTAL_BUDGET_EXCEEDED_DETAIL`) ; R2 (catalogue staff `503` `_SPEND_COUNTER_UNAVAILABLE_DETAIL`, portail n'appelle plus l'agrégat) ; R3 (`get_admin_overview` via `public.monty_agent_daily_spend()`, champ omis hors rôles internes, garde SQL `7` requêtes + `assertNotIn("FROM agent_execution_logs")`) ; R4 (`AgentsAndScoutPanel.tsx` garde les deux montants non nuls, types optionnels). `DailyBudgetExceededError` (sous-classe de `RuntimeError`) est captée **avant** le `except RuntimeError` générique. Le cœur d'A-44 (`get_daily_spend` via l'agrégat `0045`) était déjà en place sur `15af38a8`.
+
+### 4. Réserves de forme relevées (P3, **aucune correction demandée** — à trancher par 08/09)
+
+- **P3-a (observabilité)** : dans `postgres_interconnections_repository.get_admin_overview`, l'agrégat est enveloppé d'un `except Exception: pass` → pour un rôle **interne** (DIRECTOR/AGENT), un compteur indisponible **supprime le KPI** en `200` sans journal ni signal, alors que le catalogue est **fail-closed `503`**. Le test `test_director_overview_never_falls_back_to_zero` **codifie** cette omission silencieuse : cohérent avec « jamais de zéro muet », mais l'exploitant n'a aucun moyen de distinguer « pas de dépense » de « compteur cassé ».
+- **P3-b (qualité de preuve)** : `_assert_no_exact_amount` s'appuie sur l'absence des sous-chaînes `"0.05"`/`"0.068"` dans le JSON sérialisé ; la preuve réelle reste l'absence des **clés** `daily_spend_euro`/`daily_budget_euro` (bien assertée). Les deux assertions ne sont pas indépendantes.
+- Aucun défaut de fond : aucun montant exact d'agence vers le portail, plafond toujours appliqué **côté serveur**, aucune policy RLS élargie, `may_view_agency_ai_spend` rend `False` pour un rôle inconnu (fail-closed).
+
+### 5. Statuts
+
+- **Réalisé** : vérification du push, de l'auteur, de la branche et des fichiers ; contrôle des 8 check-runs et des 2 runs du push documentaire ; recoupement des 20 chiffres du bloc 00-130 ; contrôle des deux runs de `c6f0953` (dont celui de la PR #145, absent de 00-130) ; lecture du diff R1/R2/R3/R4 ; audit de gouvernance ; mise à jour documentaire ; rapport `#87`.
+- **Testé** : **aucun test exécuté localement** (pas de PostgreSQL sur ce poste) — les preuves sont les logs CI (`Ran 703 tests`, `Ran 556 tests`), lus par API et par log de job.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : revues 08/09 sur `c6f0953` (PR #145 : 0 revue), fermeture d'A-44, chaîne de base #142/#133, `0 APPROVED` (chiffre repris de 00-130, non remesuré), production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
