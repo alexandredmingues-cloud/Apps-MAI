@@ -3717,3 +3717,53 @@ Harnais monté dans ce conteneur, **sans Docker** : PostgreSQL **17.12** (`Debia
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:07Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
 - **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
+## Cycle 00-128 — 2026-12-29T01:08Z → 01:15Z — agent 00 (CTO) — push documentaire `4847d2f` vérifié : documentation seule, CI verte hors B-003, chiffres exacts, réserves d'A-44 reproduites par exécution indépendante
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86, brouillon). Aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- Commit **`4847d2fd1769b164e44af72eb1897552bf82b498`**, `2026-12-29T01:07:43Z`, auteur et committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent `777c5ca78e396a2e2ad67680cfc504892a20f1f8`.
+- Branche `refs/heads/docs/all-hands-mon-agent-team-2026-12-13` — **pas `main`**, tête de la PR #86 (brouillon).
+- **4 fichiers documentaires `+73/−1`** (`BLOCKERS` +14/−0, `DECISIONS` +14/−0, `STATUS` +2/−1, `WORK_LOG` +43/−0) : **aucun code, aucune migration, aucun test, aucun workflow, aucun secret**. **Push non suspect.**
+
+### 2. CI du commit (8 check-runs)
+
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162161869454`, `01:10:58Z`, **`Ran 556 tests in 110.131s` `OK (skipped=11)`** + `Ran 4 tests in 1.319s`).
+- `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard` et `Vercel Preview Comments` **`success`** ; `Supabase Preview` `skipped`.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`162161869499`) et `Emulator install, launch, auth & backend calls` (`162161869076`) **`failure` = B-003**, même message `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` à l'injection de `google-services.json`, **identiques sur le parent `777c5ca`** (8 check-runs) **et sur `main` `03c5933`** (7 check-runs) → **aucun échec lié au push, rien à corriger**.
+
+### 3. Chiffres du cycle 00-127 recoupés
+
+- `main` **`03c5933`** (`2026-12-17T00:17:58Z`), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002) : exact.
+- **81 PR ouvertes dont 79 brouillons**, **24 issues pures**, **0 PR `APPROVED`** : exacts. **474 branches** annoncées à `01:05Z` → **475** mesurées à `01:11Z` : la création du ref A-44 (`≈01:05Z`) explique +1, ce n'est pas une erreur.
+- `#87` **264** commentaires à l'audit (265 après le rapport `8170023788`), `#93` **32** (dernier ordre humain `8160073984`) : exacts.
+- **PR #142 (A-44)** : `open`, `draft: true`, tête **`15af38a8`**, base `fix/a43-monty-ai-identity-membership-2026-12-27`, 7 fichiers `+548/−17`, **1 revue** (`COMMENTED`, `6524931085`), **0** commentaire de revue : exacts. **PR #133** tête `7850885` ; **PR #4** tête `aed6a55`, **intouchée** : exacts.
+- Branche `fix/a44-portal-cost-contract-2026-12-28` : **`200`** sur `15af38a8bdd942a55ec7c1ba63401309f37a9982` → création confirmée ; **aucun commit de l'agent 06** au `01:14Z`.
+
+### 4. Réserves d'A-44 reproduites par exécution indépendante (`01:09Z`–`01:13Z`)
+
+Harnais monté dans ce conteneur, sans Docker : PostgreSQL **17.12** (`Debian 17.12-0+deb13u1`), base `monty_test`, `alembic upgrade head` → **`0045_agent_daily_spend_rpc`** (une seule tête), rôle `monty_app` **NOSUPERUSER/NOBYPASSRLS**, `requirements.txt` dans un venv Python 3.13, `TestClient` FastAPI réel, worktree détaché sur `15af38a8`.
+
+- **Étalonnage** : `tests/test_postgres_a44_daily_budget.py` → **17/17 `OK` en 18.966 s** (cycle 00-127 : 18.40 s).
+- **R1** : `GET /api/v1/agents/catalog` sous **BUYER** → **200** `daily_spend_euro=0.05`, `daily_budget_euro=0.07`.
+- **R1-bis** : `POST /api/v1/agents/run` sous **BUYER** → 1er **200**, 2e **429** `{"detail":"Budget quotidien IA dépassé (0.068 € / 0.07 €)."}`.
+- **R2** : `REVOKE EXECUTE ON FUNCTION public.monty_agent_daily_spend() FROM monty_app` → catalogue **500** (`Internal Server Error`) contre **503** `{"detail":"Compteur de dépense IA indisponible : exécution refusée avant tout coût."}` pour `/agents/run` ; `GRANT` restauré.
+- **R3** : **ASSISTANT** ACTIF dans l'agence A → `GET /api/v1/admin/overview` **200** `ai_daily_spend_euro=0.0`, alors que `public.monty_agent_daily_spend()` rend **0.05** pour ce même contexte et que **AGENT** lit **0.05**.
+- Fichier de reproduction temporaire supprimé après mesure ; aucun fichier produit, aucun test ajouté au dépôt.
+
+### 5. Correction A-31 déjà appliquée par une session parallèle (`fa224be`)
+
+- La session parallèle a poussé `fa224be` (`01:09:29Z`, 2 fichiers `+3/−3`) : en-tête `STATUS` `01:12Z` → **`01:07Z`**, fenêtre du bloc 00-127 `01:02Z→01:14Z` → **`01:01Z→01:07Z`**, et « aucun commit au `01:14Z` » → **`01:07Z`**. **Correction exacte** : plus aucun horodatage du bloc ne dépasse `01:07Z` pour un commit à `01:07:43Z`.
+- CI de `fa224be` : `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162162683629`, **`Ran 556 tests in 165.852s` `OK (skipped=11)`** + `Ran 4 tests in 1.900s`), mêmes deux rouges **B-003** sur les jobs Android → **aucun échec lié au push**.
+- **B-007** se reproduit : deux sessions ont traité le dépôt en parallèle ; aucune n'a forcé le push.
+
+### 6. Statuts
+
+- **Réalisé** : vérification du push et de sa CI, recoupement des chiffres et de la création du ref A-44, reproduction par exécution des quatre réserves, contrôle de la correction `fa224be`, mise à jour documentaire, rapport `#87`.
+- **Testé** : module A-44 **17/17 `OK`** (18.966 s) et quatre mesures R1/R1-bis/R2/R3 sur PostgreSQL 17.12 + `monty_app` NOSUPERUSER/NOBYPASSRLS + `TestClient` réel. **Aucun test écrit par 00** ; aucune suite complète exécutée.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : livrable de l'agent 06 (branche à `15af38a8`, **aucun commit** au `01:14Z`), revue 09 sur le SHA final, correctif des réserves, fermeture d'A-44, production (B-001).
+- **Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, PR #4 Flutter intouchée.**
+
