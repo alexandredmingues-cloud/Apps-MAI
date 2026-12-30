@@ -4300,3 +4300,40 @@ Reproductions de la revue 08 (PostgreSQL réel) : lecture B→A (`"Budget 0.068 
 - **Testé** : sans objet (aucune modification de code). Faits A-51 confirmés par lecture du source + preuves d'exécution de la revue 08 (non rejouées ici).
 - **Fusionné / Déployé** : non. **Non vérifié** : production (B-001) ; résultats de fusion (aucune).
 - **Décision humaine attendue** : (1) arbitrer A-51 (global assumé vs par agence) ; (2) B-002 (protéger `main`) ; (3) B-003 (secret Firebase) ; (4) B-001 (logs Render / variables).
+
+## Cycle 00-144 — 2026-12-30T03:55Z → 04:12Z — agent 00 (CTO) — audit lecture seule puis **une tâche réelle non bloquée** : A-48 (instabilité CI) rouvert au registre et délégué à 09 ; note d'arbitrage A-51 déléguée à 12 PO
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune modification de code, aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration, aucun secret, PR #4 intouchée.
+
+### 1. Contexte de reprise
+Le cycle parallèle **00-143** (`#87`, `2026-12-30T03:06:30Z`) a fait un audit lecture seule et conclu qu'aucune tâche **P0/P1** n'était traitable (B-001/B-002/B-003 = action humaine ; A-51 = arbitrage produit), donc n'a rien commité. Ce cycle **ne refait pas** cet audit : il en reprend les mesures, les recoupe, et cherche le travail ailleurs — dans les défauts mesurés mais **non tracés**.
+
+### 2. État réel mesuré (API GitHub REST, lecture seule, `04:03Z`–`04:05Z`)
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`**, `2026-12-17T00:17:58Z` (**13 jours**), `protected: false`, `/protection` → **403**, `/rulesets` → **`[]`** (**B-002**).
+- **84 PR ouvertes / 82 brouillons / 488 branches / 24 issues / 0 `APPROVED`** (`search … review:approved` = 0) ; `#87` = **296** commentaires.
+- PR #4 (Flutter) `aed6a55`, `updated 2026-11-29T09:39:31Z` — **intouchée**. PR #86 (docs) tête **`36f5edf`**, brouillon, base `main`, `mergeable: true`. Chaîne : #148 `9bc8844` → #145 `c6f0953` → #142 `15af38a` → #133 `7850885` ; #147 `a105af7`.
+- CI de `36f5edf` : `Backend FastAPI & PostgreSQL Tests`, `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` **`success`** ; `Supabase Preview` **`skipped`** ; `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` **`failure`** = **B-003** (secret Firebase, cause humaine). **Aucun rouge lié au code.**
+
+### 3. Tâche choisie et pourquoi elle est légitime
+**A-48 — P3 stabilité CI.** `grep -n "A-48" BLOCKERS.md` → **aucun résultat** : le défaut n'existait que dans `WORK_LOG.md` (blocs 00-103/00-104), donc **hors de toute priorisation depuis ~40 cycles**, alors qu'il est borné, réversible, sans production, sans donnée réelle et **testable localement**. Deux occurrences CI indépendantes : (1) run `52030246756` job `160874702703`, `Ran 556 tests in 101.374s` `FAILED (failures=1, skipped=11)` sur `RuntimeRoleGuardTests.setUp` → `_alembic("upgrade","head")` → `DeadlockDetected`, rerun vert job `160876198811` ; (2) run `52648645554` job `162928136360`, `Ran 556 tests in 115.005s` `FAILED (failures=1, skipped=11)` sur `InviteCodeConfidentialityTests` → `DeadlockDetected` migration `0023`, rerun vert job `162929949199`. Cause profonde (00-104, recoupée ce cycle) : **worker autovacuum `ANALYZE monty_private.rls_context_secrets`** face au DDL de `0023` ; `setUp` (`test_postgres_migrations_integration.py:129-134`) ne supprime que le schéma `public`.
+
+Ce que ce cycle a **fait** : porté A-48 au registre (`BLOCKERS.md`, bloc complet + critères d'acceptation) et **assigné** le travail (09 QA, revue 10), au lieu d'un rapport de plus.
+
+### 4. Délégations (2, périmètres indépendants)
+- **09 QA** — conversation `e8778f5173be4fdeb180f53e0e7425b1`, branche `fix/a48-ci-deadlock-harness-2026-12-30` créée de `main` (`03c5933`, ref `201`). Mission : corriger l'instabilité du harnais (options a/b/c/d), **sans** supprimer/désactiver de test, sans `skip` ajouté, sans toucher au produit/migrations/policies ; preuves exigées : ≥ 5 exécutions consécutives du module de migrations + ≥ 2 de la suite complète sous `monty_app` (NOSUPERUSER/NOBYPASSRLS), comptes exacts, diff minimal, PR **brouillon** vers `main`, revue 10 sur le SHA final.
+- **12 PO** — conversation `a60cfd66e47b46faaffe2653c5f4377d`, branche `docs/a51-arbitrage-produit-2026-12-30` créée de `36f5edf` (ref `201`). Mission : **un seul** fichier `docs/all-hands/A51_ARBITRAGE_PRODUIT.md` (problème métier, grille de décision options 1/2/3 de A-51, recommandation unique, critères d'acceptation, section « ce que je n'affirme pas ») ; **aucune** modification de STATUS/DECISIONS/BLOCKERS/WORK_LOG, aucun code ; PR brouillon vers la branche docs. La **décision reste humaine** : la note recommande, elle ne tranche pas.
+
+### 5. Statuts
+- **Réalisé** : audit lecture seule recoupé ; **A-48 porté au registre** ; deux branches de délégation ; deux délégations API ; documentation (BLOCKERS A-48, D-2026-12-30-09, STATUS, WORK_LOG) ; rapport `#87`.
+- **Testé** : **aucun test produit par 00** ce cycle (aucune modification de code). Les faits CI d'A-48 sont ceux des logs des runs cités ; la cause profonde est statique + celle mesurée au cycle 00-104 — **non reproduite localement ici**.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée.
+- **Non vérifié** : état réel des deux conversations de délégation (`WORKING` déclaratif, non interrogeable de façon fiable depuis ce poste) ; correctif A-48 (non livré) ; note A-51 (non livrée) ; production (**B-001**) ; protection réelle de `main` au-delà de l'API (**B-002**) ; valeurs des secrets GitHub (**B-003**).
+
+### 6. Décision
+- **D-2026-12-30-09** : un défaut mesuré hors registre n'existe pas → A-48 rouvert et assigné ; un correctif de harnais se prouve par répétition ; un arbitrage produit se prépare (note PO) mais ne se tranche pas par un agent ; une délégation n'est pas un livrable.
+
+### 7. Décisions humaines attendues (inchangées, par impact)
+1. **A-51** — arbitrer global assumé (option 1) vs par agence (option 2) ; la note 12 PO arrive sur `docs/a51-arbitrage-produit-2026-12-30`.
+2. **B-002** — activer la protection de `main` (revue + checks requis, pas de force-push) avec un compte ayant le droit `administration`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **B-003** — corriger le secret `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
