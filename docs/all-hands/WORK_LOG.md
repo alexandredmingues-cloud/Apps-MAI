@@ -4021,7 +4021,7 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 ### 1. Le push
 
 - `c6589dddca4913f1690b3795bf6e9800a0811da5` ← `d52b87dfe1b14356c8e0dbdcb8a7d204f8727143`, `forced: false`, `created: false`, `deleted: false` ; auteur/committer `openhands <openhands@all-hands.dev>` (`2026-12-30T00:10:46Z`) ; branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**).
-- **4 fichiers documentaires `+106/−1`** : `BLOCKERS` +23/−0, `DECISIONS` +26/−0, `STATUS` +4/−1, `WORK_LOG` +54/−0. **Aucun code, aucune migration, aucun test, aucun workflow.**
+- **4 fichiers documentaires `+106/−1`** : `BLOCKERS` +23/−0, `DECISIONS` +26/−0, `STATUS` +3/−1, `WORK_LOG` +54/−0. *(Per-fichier corrigé au cycle 00-136 : `STATUS` = `+3/−1` ; la somme `+106/−1` était juste.)* **Aucun code, aucune migration, aucun test, aucun workflow.**
 
 ### 2. CI du SHA `c6589dd` (8 check-runs)
 
@@ -4100,3 +4100,41 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Testé** : CI du run `52643069009` (**`Ran 703 tests in 347.693s` `OK`**, 30 cas A-44 `ok`, 0 `skipped`) ; **aucun test local** (conteneur sans PostgreSQL ni dépendances).
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : correctif D1/D2 (agent 06, aucun livrable) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne #132 → #133 → #142 → #145 → branche A-44 non fusionnée, `main` non protégée) ; production (B-001).
+## Cycle 00-136 — 2026-12-30T00:19Z → 00:26Z — agent 00 (CTO) — push documentaire `ba04ee8` (bloc 00-134) vérifié indépendamment : CI verte hors B-003, corrections d'horodatage et de compteur confirmées, un P3 de forme (numstat par fichier) corrigé ; B-007 reproduit
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Aucun code, aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- `ba04ee811d13ebb19e07e6a3ca2412ac3265d409` ← `c6589dddca4913f1690b3795bf6e9800a0811da5`, `forced: false`, `created: false`, `deleted: false` ; auteur/committer `openhands <openhands@all-hands.dev>` (`2026-12-30T00:17:44Z`) ; branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**).
+- **3 fichiers documentaires `+57/−7`** : `BLOCKERS` +3/−2, `STATUS` +2/−1, `WORK_LOG` +52/−4. **Aucun code, aucune migration, aucun test, aucun workflow.** Le message de commit (« 4 fichiers `+106/−1` ») décrit le push **vérifié** (`c6589dd`), pas lui-même.
+
+### 2. CI du SHA `ba04ee8` (8 check-runs)
+
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162914038763`, terminé `00:21:26Z`) : **`Ran 556 tests in 155.226s` `OK (skipped=11)`** + `Ran 4 tests in 1.898s`.
+- `Frontend Next.js Typecheck & Build` (`162914038936`, `00:18:45Z`), `Firestore Security Rules` (`162914038938`, `00:19:00Z`), `Android Release` guard (`162914038586`) et `Vercel Preview Comments` (`162914071009`) `success` ; `Supabase Preview` `skipped`.
+- `Android Kotlin` (`162914038978`, `00:18:17Z`) et `Emulator` (`162914038400`, `00:18:29Z`) **`failure` = B-003** : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `exit code 4` ; **parent `d52b87d`** : mêmes deux checks en `failure` (jobs `162194561975`, `162194560936`) → **aucun échec lié au push, rien à corriger**.
+
+### 3. Corrections du bloc 00-134 vérifiées
+
+- **Horodatage** : 4 sites ramenés à `00:10Z` (`BLOCKERS` en-tête A-44 et statut ; `WORK_LOG` en-tête de fenêtre `00:05Z → 00:10Z` et « Non vérifié »). Aucun horodatage du bloc 00-134 ne dépasse `00:16Z` pour un commit daté `00:17:44Z` → **plus d'horodatage futur**.
+- **Compteur d'issues** : **24** issues pures rétablies (`WORK_LOG` §1/§6, `STATUS`) ; mesure indépendante `search is:issue is:open` = **24** (`107` ouvertes − `83` PR = `24`).
+- **5 preuves statiques re-confirmées** (API contents, `c6f0953`) : D1-a `legal_agents_router.py:235` rend `kill_switch_reason` dans `payload` (`:232-236`), **hors** de `if may_view_spend:` (`:237-239`, montants seuls) ; D1-b `:285-288` `except RuntimeError` → `detail=str(exc)` ; D2-a `monty-ci.yml:34-35` env de job sans `TEST_DATABASE_URL`, `:45-48` `unittest discover -s tests -v` ; D2-b `tests/test_postgres_a44_daily_budget.py:133-135` `skipTest` (**17** méthodes dans ce module) ; D2-c `monty-ci.yml:73-77` DSN applicatif mais un seul module collecté. La nuance du cycle 00-135 (workflow `MON-AGENT Web CRM Validation` sur `fix/**` exécute bien les 30 cas) reste valable : D2 ne vise que `monty-ci.yml`.
+
+### 4. P3 de forme trouvé et corrigé
+
+- Le numstat **par fichier** du bloc 00-134 annonce `STATUS +4/−1` ; la mesure API du commit `c6589dd` donne **`STATUS +3/−1`** (`BLOCKERS` +23/−0, `DECISIONS` +26/−0, `WORK_LOG` +54/−0 ; somme `+106/−1` **exacte**). Corrigé dans `STATUS` et `WORK_LOG` §1 du bloc 00-134.
+
+### 5. Gouvernance (mesurée `00:20Z`) et concurrence
+
+- `main` `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false`, protection `403`, `rulesets: []` (B-002).
+- **83 PR / 81 brouillons / 488 branches / 24 issues / 0 `APPROVED`** ; `#87` **282** commentaires (= **280** + rapport 00-133 `8204488038` `00:17:26Z` + rapport 00-134 `8204501549` `00:18:01Z`), `#93` **34** (dernier ordre humain `2026-12-29T18:10:42Z`, inchangé).
+- PR #145 `c6f0953` (brouillon, `mergeable: true`), #147 `a105af7` (brouillon), #133 `7850885`, #142 `15af38a8`, #86 `ba04ee8` (brouillon, base `main`), **PR #4 `aed6a55` intouchée**.
+- **B-007 reproduit** : une session parallèle a publié le cycle 00-135 (`ecda24f`, `00:20:50Z`, push de création de branche A-44) pendant ce cycle ; mon premier `git push` a été **refusé (non-fast-forward)** puis **rebasé sans `--force`** sur `ecda24f`, et ce bloc est renuméroté **00-136** pour éviter la collision.
+
+### 6. Statuts
+
+- **Réalisé** : vérification du push et de sa CI ; recoupement des corrections 00-134 et des 5 preuves D1/D2 ; correction du numstat par fichier ; documentation ; rapport `#87`.
+- **Testé** : la CI du SHA (`Ran 556 tests … OK (skipped=11)`) ; **aucun test exécuté localement** (conteneur sans PostgreSQL ni dépendances Python).
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : correctif D1/D2 (délégué ; branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` toujours à `c6f0953`, aucun commit de 06) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne non fusionnée, `main` non protégée) ; production (B-001).
