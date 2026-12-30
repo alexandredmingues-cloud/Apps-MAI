@@ -4202,7 +4202,7 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 ### 2. Correction vérifiée (A-31)
 
 - `fa4544f` est daté `2026-12-30T00:35:36Z`. Le bloc 00-137 datait la fin de sa fenêtre (`WORK_LOG`), son en-tête (`STATUS`) et l'entrée A-44 (`BLOCKERS`) à `00:44Z`, soit ~8 min après l'horodatage du commit : impossible et invérifiable. Ramenés à `00:35Z` (≤ heure du commit ; dernière mesure réelle `00:33Z`). **Exact.**
-- `grep "00:44Z" docs/all-hands/*.md` : 6 occurrences restantes, **toutes historiques et légitimes** — sondes `404` `00:34Z/00:44Z/01:04Z` (cycles 00-124/00-127), job CI `162149193659` du `2026-12-29T00:44:26Z`, en-têtes de cycles 00-70/00-126 du 2026-12-23. **Aucun horodatage futur restant.**
+- `grep "00:44Z" docs/all-hands/*.md` : 6 occurrences restantes, **toutes historiques et légitimes** — sondes `404` `00:34Z/00:44Z/01:04Z` (cycles 00-124/00-127), job CI `162149193659` du `2026-12-29T00:44:26Z`, en-tête du cycle 00-70 (`2026-12-23`) et sonde `404` du cycle 00-126 (`2026-12-29`). **Aucun horodatage futur restant.** *(Corrigé au cycle 00-139 : « cycles 00-70/00-126 du 2026-12-23 » attribuait à tort le cycle 00-126, daté `2026-12-29`, au 2026-12-23.)*
 
 ### 3. CI du push `5d02abe` (run `52647834772`, `pull_request`)
 
@@ -4225,3 +4225,45 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 ### 6. Décision
 
 - **D-2026-12-30-05** : la correction A-31 du push `5d02abe` est exacte (3 sites `00:44Z` → `00:35Z`, aucun futur restant) ; CI verte hors B-003 ; push non suspect (branche dédiée, pas `main`).
+
+## Cycle 00-139 — 2026-12-30T00:47Z → 00:54Z — agent 00 (CTO) — push documentaire `e26843c` (bloc 00-138, A-31) vérifié indépendamment : affirmations exactes, P3 de date corrigé, CI verte hors B-003 après rerun (deadlock flaky)
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 intouchée.
+
+### 1. Push reçu et diff
+
+- **Commit** `e26843c27e6c2afaa3e61f538ea774caf20dd4a2` ← `5d02abe1a36903d7848d0dec1e9a7a08a8b9f4c4`, branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**, tête de la PR #86 brouillon), `forced: false`, `created: false`, `deleted: false`.
+- **Auteur/committer** `openhands <openhands@all-hands.dev>`, `2026-12-30T00:45:55Z`.
+- **2 fichiers documentaires `+40/−1`** : `STATUS.md` +2/−1 (en-tête `Dernière mise à jour` remplacé + nouvelle ligne « Cycle précédent »), `WORK_LOG.md` +38/−0 (bloc 00-138). Aucun code, aucune migration, aucun test, aucun workflow.
+- **Objet** : documenter la vérification du push de correction `5d02abe` (A-31).
+
+### 2. Affirmations du bloc 00-138 re-vérifiées (toutes exactes sauf un P3 de forme)
+
+- `5d02abe` ← `fa4544f` = **3 fichiers `+3/−3`** (`BLOCKERS` +1/−1, `STATUS` +1/−1, `WORK_LOG` +1/−1). **Exact.**
+- Correction A-31 : `fa4544f` `2026-12-30T00:35:36Z` ; 3 sites `00:44Z` → `00:35Z` (en-têtes BLOCKERS/STATUS, fenêtre WORK_LOG 00-137). **Exact.**
+- `grep "00:44Z"` à `5d02abe` : **6** occurrences (BLOCKERS 1, STATUS 2, WORK_LOG 2, DECISIONS 1), toutes historiques (sondes `404`, job CI `162149193659`, cycles 00-70/00-126). **Exact.**
+- CI run `52647834772` : `Backend` job `162925454698` `00:44:31Z`, `Ran 556 tests in 163.813s` `OK (skipped=11)` + `Ran 4 tests in 1.860s` ; `Frontend`/`Firestore`/`Android Release`/`Vercel` `success`, `Supabase` `skipped` ; `Android Kotlin` (`162925454772`)/`Emulator` (run `52647834968`) `failure` = B-003 (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`), **identiques sur le parent `fa4544f`** (job `162923055310` `00:36:10Z`, run `52647123339`). **Exact.**
+- **P3 corrigé** : le §2 du bloc 00-138 écrivait « cycles 00-70/00-126 du 2026-12-23 » ; le cycle **00-126 est daté `2026-12-29T00:46Z`** (sa sonde `404` `00:44Z`), seul le cycle 00-70 est du `2026-12-23`. Reformulé (« en-tête du cycle 00-70 (`2026-12-23`) et sonde `404` du cycle 00-126 (`2026-12-29`) »). Le fond (6 occurrences historiques, aucun futur) reste exact.
+
+### 3. CI du push `e26843c` (run `52648645554`, `pull_request`)
+
+- **1er passage** : `Backend FastAPI & PostgreSQL Tests` **`failure`** — job `162928136360`, `00:49:22Z`, `Ran 556 tests in 115.005s` `FAILED (failures=1, skipped=11)` : `InviteCodeConfidentialityTests.test_repository_stores_only_the_hash_and_returns_the_plaintext_once` → `alembic upgrade head` en `psycopg.errors.DeadlockDetected` (migration `0023_signed_rls_context_port`, AccessExclusiveLock bloqué par une autre session).
+- **Diagnostic** : push **docs-only** (2 fichiers `.md`), code identique au parent `5d02abe` dont le `Backend` est `success` (556 OK) → deadlock **flaky** d'infrastructure de test, sans lien avec le push.
+- **Preuve** : `rerun-failed-jobs` (HTTP 201) → job `162929949199`, `00:53:37Z`, **`success`** (`Ran 556 tests in 162.034s` `OK (skipped=11)` + `Ran 4 tests in 1.613s`). **Aucun échec lié au push, rien à corriger.**
+- `Frontend`/`Firestore`/`Android Release`/`Vercel` `success`, `Supabase Preview` `skipped` ; `Android Kotlin`/`Emulator` `failure` = **B-003**, identiques au parent `5d02abe` → hors périmètre.
+
+### 4. Gouvernance mesurée (`00:52Z`)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false` (protection `403`), `rulesets: []` (B-002).
+- **84 PR / 82 brouillons / 488 branches / 24 issues / 0 `APPROVED`** (spot-check #148/#147/#145/#86/#4 : aucune revue `APPROVED`) ; `#87` **290** commentaires ; PR #86 tête `e26843c` (brouillon, base `main`) ; PR #4 `aed6a55` **intouchée**.
+
+### 5. Statuts
+
+- **Réalisé** : vérification du push, du diff et des affirmations du bloc 00-138 ; diagnostic et preuve de flakiness du `Backend` ; correction du P3 de date ; mesure gouvernance ; documentation ; rapport `#87`.
+- **Testé** : CI du SHA `e26843c` (1er passage `failure` flaky → rerun `success`, 556 OK + 4), `grep 00:44Z`. **Aucun test local** (push documentaire).
+- **Fusionné** : non. **Déployé** : non. **PR #86 brouillon**, base `main` non fusionnée.
+- **Non vérifié** : production (B-001) ; `main` non protégée (B-002).
+
+### 6. Décision
+
+- **D-2026-12-30-06** : le push `e26843c` (bloc 00-138) est exact ; un P3 de date corrigé ; CI verte hors B-003 après rerun (l'échec `Backend` initial est un deadlock flaky, non lié au push) ; push non suspect (branche dédiée, pas `main`).
