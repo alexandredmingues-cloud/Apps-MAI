@@ -3958,3 +3958,57 @@ YAML validé par chargement : la séquence repliée `>-` produit exactement `pyt
 - **Testé** : PostgreSQL **17.12** local + `monty_app` réel (`Ran 26 tests` `OK`, `OK (skipped=4)` sans DSN, `FAILED (failures=22)` sous mutation) ; CI `a105af7` **3/3 verte** (`Ran 673 tests in 300.601s`).
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : revues 08/09 sur `c6f0953` (#145, déléguées ce cycle) ; revue indépendante sur `a105af7` (#147, **0 revue**) ; revues de A-43 non re-délivrées après l'ajout de #147 ; fermeture de A-43 et A-44 (chaîne de bases non fusionnée, `main` non protégée) ; production (B-001).
+
+## Cycle 00-133 — 2026-12-30T00:05Z → 00:20Z — agent 00 (CTO) — ordre humain du 29/12 18:10Z instruit : les deux défauts P1 (fuite du motif libre `kill_switch_reason`, porte CI `monty-ci.yml` qui n'exécute pas les 30 cas A-44) sont **confirmés statiquement** sur `c6f0953` ; branche dédiée créée puis délégation 06
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Branche de travail créée sans contenu : `fix/a44-killswitch-leak-ci-gate-2026-12-29`. Aucune fusion, aucun push sur `main`.
+
+### 1. Audit d'ouverture (lecture seule, API REST, `00:06Z`)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **83 PR ouvertes / 81 brouillons / 488 branches / 23 issues pures / 0 PR `APPROVED`** ; `#87` **280** commentaires, `#93` **34**.
+- PR #145 (A-44, réserves P3) : tête **`c6f0953`**, brouillon, base `fix/a44-monty-ai-daily-budget-2026-12-27` (#142), 10 fichiers `+337/−25`, `mergeable: true`, **2 revues sur ce SHA exact** (`6539173501` 09, `6539275194` 08). PR #147 (A-49) : tête `a105af7`, brouillon, base #133. PR #133 `7850885`, PR #142 `15af38a8`, PR #4 `aed6a55` intouchée.
+- **Événement nouveau** : ordre de travail humain `#93` `2026-12-29T18:10:42Z` (« contrôle 19:09 CET »), priorité P1, responsable unique agent 06, revues 08 et 09 obligatoires sur le SHA final. C'est le seul ordre postérieur au cycle 00-132.
+
+### 2. Les compteurs de l'ordre humain sont inexacts ; son fond est exact
+
+- L'ordre annonce pour #145 « revues 08 et 09 … verdict acceptable avec réserves » sans chiffrer, puis décrit **P2-1** (porte CI) et **P3-1** (`kill_switch_reason`). Les corps réels des revues donnent : **08 `6539275194` = ACCEPTABLE AVEC RÉSERVES — 0 P1 / 1 P2 / 5 P3** (P3-1 fuite du motif, P3-2 `except Exception: pass` muet, P3-3 confidentialité portée par le seul code applicatif, P3-4 plafond non atomique, P3-5 compteur distinct de `/monty-ai/chat`) et **09 `6539173501` = 0 P1 / 1 P2 / 6 P3**. Le bloc 00-132 décrivait correctement ces deux revues ; c'est la reformulation de l'ordre (« 3 P3 ») qui est fausse. Aucune revue ne relève de P1.
+- Mesures citées par les deux revues et recoupées ici : `Ran 30 tests … OK (skipped=30)` pour les deux modules A-44 dans les conditions de `monty-ci.yml` ; chaîne reproduite par 08 — DIRECTOR `POST /agents/kill-switch {"reason":"Budget 0.068 EUR / 0.070 EUR depasse"}` → BUYER `GET /agents/catalog` rend `kill_switch_reason` identique, et BUYER `POST /agents/run` rend **503** `"Agents IA temporairement suspendus par l'administrateur (Budget 0.068 EUR / 0.070 EUR depasse)."`
+
+### 3. Vérification indépendante du CTO (statique, sur `c6f0953` ; **aucun test exécuté ce cycle**)
+
+Le conteneur de ce cycle n'a **ni PostgreSQL ni dépendances Python** (`import fastapi` → `ModuleNotFoundError`, `pg_lsclusters` absent) : les mesures d'exécution restent celles des revues 08/09 et des cycles 00-127/00-128. Ce qui est vérifié ici est la **localisation exacte** des deux défauts :
+
+| Défaut | Preuve statique sur `c6f0953` |
+|---|---|
+| **D1-a** catalogue | `legal_agents_router.py:232-240` : `payload` reçoit `"kill_switch_enabled"` **et** `"kill_switch_reason": ks_reason` **hors** de toute condition `may_view_spend` ; seuls `daily_spend_euro`/`daily_budget_euro` sont conditionnés (`:237-239`) |
+| **D1-b** 503 | `:285-288` `except RuntimeError` → `detail=str(exc)` sans filtre de rôle ; `domain/ai_agents_service.py:302-305` lève `RuntimeError(f"Agents IA temporairement suspendus par l'administrateur ({self._kill_switch_reason or 'kill-switch actif'}).")` ; `:143` le motif est du texte libre admin tronqué à 200 car. |
+| **D2-a** étape sans DSN | `monty-ci.yml:34-35` env de job = `DATABASE_URL_SYNC` + `MONTY_TEST_DATABASE_URL_SYNC` (pas `TEST_DATABASE_URL`) ; `:45-48` `python -m unittest discover -s tests -v` |
+| **D2-b** skip silencieux | `tests/test_postgres_a44_daily_budget.py:133-135` : `dsn = os.environ.get("TEST_DATABASE_URL", "").strip()` puis `self.skipTest(...)` ; 17 + 13 = **30** cas A-44 |
+| **D2-c** étape avec DSN trop étroite | `monty-ci.yml:73-77` définit les deux DSN mais ne collecte que `tests.test_postgres_persistence_integration` |
+
+### 4. Actions du cycle
+
+- **Branche dédiée créée avant délégation** (D-2026-12-29-02) : `POST /git/refs` → **`201`**, `refs/heads/fix/a44-killswitch-leak-ci-gate-2026-12-29` = `c6f0953eff2351dc23ac632d2b8988a010b9abaf` (`00:08Z`), contenu vide, base = tête de #145. Vérifiée par `GET /branches/…` (même SHA).
+- **Délégation agent 06** (`00:09Z`) : conversation **`06107518522d4cc28c170b6b4dc29e19`**, état `WORKING` **déclaratif**. Mission autoportante : D1 (motif libre jamais rendu à BUYER/SELLER/ASSISTANT, ni dans le catalogue ni dans le 503, contrôle positif pour rôle interne), D2 (étape CI explicite pour `tests.test_postgres_a44_daily_budget` + `tests.test_postgres_a44_portal_cost_contract` avec les deux DSN, sans `|| true` ni `continue-on-error`), tests TestClient PostgreSQL réel, ≥ 1 mutation avec échecs nommés, `alembic heads` unique, PR **brouillon** de base `fix/a44-portal-cost-contract-2026-12-28`, rapport dans `#93`, **aucune fusion**, interdiction de toucher `docs/all-hands/*`.
+- **Créneau de délégation restant (1/2)** réservé aux revues 08/09 sur le SHA final (D-2026-12-28-03).
+
+### 5. Blocage nouveau — **A-50** : deux PR empilées modifient la même étape de `monty-ci.yml`
+
+- **#147** (A-49, tête `a105af7`, base branche #133) ajoute le module A-43 à l'étape « Prove real PostgreSQL persistence and RLS with the app role ».
+- La branche A-44 demandée par l'ordre doit ajouter les deux modules A-44 **au même endroit**. Les deux diffs touchent les mêmes lignes : selon l'ordre de fusion, l'un des deux écrasera ou conflictera l'autre.
+- Recommandation consignée à l'agent 06 : **étape nouvelle et autonome** pour A-44 (moins de conflit), et **séquencement** #147 → branche A-44 lors du rebasage. Aucun des deux n'est fusionné : `main` non protégée (B-002) reste le verrou.
+
+### 6. Gouvernance
+
+- **83 PR / 81 brouillons / 488 branches / 23 issues / 0 `APPROVED`** (mesuré `00:09Z`, après création de la branche ; 487 branches avant).
+- `#87` **280** commentaires, `#93` **34**. `main` figé à `03c5933` depuis **13 jours**, **non protégé** (B-002).
+- **Aucune fusion**, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, **PR #4 Flutter intouchée**.
+- Dette : **+1 branche** (`fix/a44-killswitch-leak-ci-gate-2026-12-29`, sans contenu), **0 PR** créée par ce cycle.
+
+### 7. Statuts
+
+- **Réalisé** : audit d'ouverture ; lecture de l'ordre humain du 29/12 18:10Z ; lecture intégrale des deux revues de #145 et correction de leurs compteurs ; localisation statique des 5 preuves D1/D2 sur `c6f0953` ; création de la branche de travail ; délégation agent 06 ; documentation (STATUS, DECISIONS D-2026-12-30-01 et D-2026-12-30-02, BLOCKERS A-50, WORK_LOG) ; rapport `#87`.
+- **Testé** : **rien ce cycle** — aucun test exécuté faute de PostgreSQL et de dépendances dans ce conteneur ; les seules mesures d'exécution citées sont celles des revues 08/09 (`Ran 30 tests … OK (skipped=30)`, `Ran 703 tests … OK`, mutations) et des cycles 00-127/00-128.
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : le correctif D1/D2 (délégué, aucun livrable au `00:20Z`) ; revues 08/09 sur le SHA final ; exécution réelle des tests A-44 dans ce conteneur ; fermeture de A-44/A-49/A-43 (chaîne #132 → #133 → #142 → #145 → nouvelle branche non fusionnée, `main` non protégée) ; production (B-001).

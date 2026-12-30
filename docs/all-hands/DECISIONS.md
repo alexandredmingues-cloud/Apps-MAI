@@ -757,3 +757,29 @@ Décide :
 
 Motifs : deux revues de sécurité et de QA ont conclu « jamais exécuté » sur la lecture d'un seul workflow, alors que le job qui a produit `Ran 673 tests` sur le même SHA exécutait ces tests ; et l'inverse — un workflow qui skippe silencieusement — est le vrai risque de preuve.
 Preuves : `monty-ci.yml` lignes 45-48 et 73-77 ; `web-crm-validation.yml` lignes 67-69 et 108 ; log du job `160878243060` (`Ran 673 tests in 239.861s`, `OK`, 4 × `A43ApplicationPathTests … ok`) ; mesures `WORK_LOG.md` cycle 00-132 §4 ; PR #147 (commit `a105af7`).
+
+### D-2026-12-30-01 — Un texte libre saisi par un administrateur est un canal de fuite : il se traite comme une donnée sensible, avec contrôle positif et mutation
+
+Contexte : cycle 00-133. La PR #145 avait fermé la fuite des **montants** vers le portail (R1) en conditionnant `daily_spend_euro`/`daily_budget_euro` à `may_view_agency_ai_spend(ctx.role)`. Les deux revues indépendantes de `c6f0953` (08 `6539275194`, 09 `6539173501`) montrent que le contrat « aucun montant exact d'agence vers le portail » reste **incomplet** : `GET /api/v1/agents/catalog` rend `kill_switch_reason` **hors** de cette condition (`legal_agents_router.py:235`), et le 503 de `POST /agents/run` rend `str(exc)` (`:285-288`) alors que `ai_agents_service.py:302-305` concatène ce même motif. Le motif est un texte libre admin de 200 caractères (`:143`) : `"Budget 0.068 EUR / 0.070 EUR depasse"` suffit à rétablir l'oracle financier. L'ordre humain `#93` du 2026-12-29T18:10:42Z élève ce point de P3 à P1.
+
+Décide :
+1. **Un champ de texte libre contrôlé par un rôle interne est une surface de restitution**, pas un champ décoratif : il ne se rend jamais verbatim à un rôle non autorisé, et il ne se concatène jamais dans un message d'erreur.
+2. **La règle se teste par canal, avec contrôle positif.** Un test de non-fuite doit (a) prouver que la donnée existe pour un rôle autorisé, (b) prouver son absence pour BUYER/SELLER/ASSISTANT sur **chaque** canal de restitution (corps de succès, corps d'erreur 4xx/5xx), et (c) exiger au moins un échec nommé quand la fuite est réintroduite.
+3. **L'absence de clé fait foi, pas l'absence de sous-chaîne.** Une assertion « le montant n'apparaît pas dans le JSON » est contournable par un autre nom de clé (constat 09) ; le contrat se vérifie sur la **liste des clés** rendues.
+4. **Un ordre humain qui résume des revues ne les remplace pas.** Ses compteurs (« 0 P1 / 0 P2 / 3 P3 ») sont une reformulation : la revue fait foi (0 P1 / 1 P2 / 5 P3 pour 08, 0 P1 / 1 P2 / 6 P3 pour 09). Le fond de l'ordre — deux défauts réels, tous deux reproduits — est conservé ; ses chiffres sont corrigés publiquement.
+
+Motifs : le même cycle avait déjà corrigé la fuite des montants par un test de non-fuite ; un canal voisin (texte libre) rendait cette correction incomplète. Et un P3 de revue est devenu P1 dans l'ordre humain : la priorisation humaine prime, la mesure reste la même.
+Preuves : `legal_agents_router.py:232-240` et `:285-288` ; `domain/ai_agents_service.py:143` et `:302-305` ; revue 08 `6539275194` §P3-1 (chaîne reproduite verbatim) ; revue 09 `6539173501` §P3-1 (assertions par sous-chaîne) ; ordre `#93` `2026-12-29T18:10:42Z` ; branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` créée à `c6f0953`, délégation 06 `06107518522d4cc28c170b6b4dc29e19`.
+
+### D-2026-12-30-02 — Deux PR empilées ne doivent pas éditer la même étape CI : la branche qui arrive en second crée une étape autonome, et le séquencement de fusion est explicite
+
+Contexte : cycle 00-133. L'ordre humain du 2026-12-29T18:10:42Z demande à l'agent 06 d'ajouter les deux modules A-44 à `monty-ci.yml`. Or la PR #147 (A-49, tête `a105af7`, base = branche de #133) modifie **la même étape** (« Prove real PostgreSQL persistence and RLS with the app role ») pour y ajouter le module A-43. La branche A-44 demandée part de `c6f0953` (branche de #145, empilée sur #142 → #133) : deux diffs sur les mêmes lignes, dans deux piles différentes, avec des bases non fusionnées.
+
+Décide :
+1. **La correction de porte CI demandée par un ordre reste due**, mais elle s'écrit de préférence comme une **étape autonome** (nom, DSN et commande propres) plutôt que comme une réécriture de la ligne existante : le conflit devient textuel-local et l'intention reste lisible.
+2. **Le séquencement de fusion est un livrable du CTO**, pas une conséquence implicite : l'ordre retenu est #147 (A-49) **puis** la branche A-44, avec rebasage de la seconde sur la première. Tant que `main` n'est pas protégée (B-002) et que la chaîne n'est pas fusionnée, aucun des deux correctifs n'est « appliqué ».
+3. **Un correctif de workflow sans run CI n'est pas « vérifié »** (D-2026-12-29-03 §4) : `monty-ci.yml` ne se déclenche que sur `main`/`develop`, donc la preuve reste l'exécution locale de la commande exacte dans l'environnement que l'étape provisionne, plus la mutation.
+4. **Le blocage est tracé** : A-50 porte le conflit, ses options et la décision attendue ; il ne bloque pas la rédaction du correctif, seulement sa fusion.
+
+Motifs : deux revues indépendantes ont déjà relevé que la porte `main`/`develop` n'exécutait pas les modules de sécurité ; la réponse naturelle — ajouter le module à l'étape qui porte le DSN — est la même pour A-43 et A-44, d'où collision garantie sur une pile de brouillons.
+Preuves : `monty-ci.yml:45-48` et `:73-77` ; diff #147 = 1 fichier `+5/−1` sur cette étape ; ordre `#93` §4 (commande et DSN exigés) ; `#147` base `fix/a43-monty-ai-identity-membership-2026-12-27`, nouvelle branche base `c6f0953` ; `main` `03c5933`, `protected: false` (B-002).
