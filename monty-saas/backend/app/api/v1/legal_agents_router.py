@@ -44,6 +44,8 @@ _AGENT_LOG_DENIED_DETAIL = (
 
 # Refus de plafond rendu aux rôles portail : aucun montant exact d'agence.
 _PORTAL_BUDGET_EXCEEDED_DETAIL = "Budget quotidien IA de l'agence atteint. Réessayez demain."
+# Refus kill-switch rendu aux rôles portail : jamais le motif libre saisi par un admin.
+_PORTAL_KILL_SWITCH_DETAIL = "Agents IA temporairement suspendus. Réessayez plus tard."
 _SPEND_COUNTER_UNAVAILABLE_DETAIL = "Compteur de dépense IA indisponible : exécution refusée avant tout coût."
 
 
@@ -232,9 +234,11 @@ async def get_agents_catalog(
     payload: dict[str, Any] = {
         "agents": [a.__dict__ for a in AGENTS_CATALOG],
         "kill_switch_enabled": ks_enabled,
-        "kill_switch_reason": ks_reason,
     }
     if may_view_spend:
+        # Le motif est un texte libre saisi par un admin : il peut contenir un montant
+        # exact de dépense ou un pourcentage. Il n'est rendu qu'aux rôles internes.
+        payload["kill_switch_reason"] = ks_reason
         payload["daily_spend_euro"] = daily_spend
         payload["daily_budget_euro"] = settings.ai_daily_budget_euro
     return payload
@@ -284,6 +288,13 @@ async def run_autonomous_agent(
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail) from exc
     except RuntimeError as exc:
         ks_active, _ = _agents_service.is_kill_switch_active()
+        if ks_active and not may_view_agency_ai_spend(ctx.role):
+            # Le RuntimeError du kill-switch embarque le motif libre : ne jamais le
+            # relayer au portail, qui ne doit recevoir ni le texte ni les montants.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=_PORTAL_KILL_SWITCH_DETAIL,
+            ) from exc
         code = status.HTTP_503_SERVICE_UNAVAILABLE if ks_active else status.HTTP_429_TOO_MANY_REQUESTS
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
