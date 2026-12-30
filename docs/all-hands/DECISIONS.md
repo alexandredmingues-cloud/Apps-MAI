@@ -796,3 +796,16 @@ Décide :
 
 Motifs : un handler de push qui lit le payload sans vérifier `commits: []` pourrait annoncer un correctif inexistant ; et deux revues antérieures ont déjà conclu « jamais exécuté » sur la lecture d'un seul workflow.
 Preuves : payload `push` (`created: true`, `commits: []`, `before` `000…`, `after` `c6f0953`) ; `GET /branches/fix/a44-killswitch-leak-ci-gate-2026-12-29` → `c6f0953` (`00:19Z`) ; run `52643069009` (3 jobs `success`, log job `162909408432` = `Ran 703 tests in 347.693s` `OK`, 30 cas A-44 `ok`, 0 `skipped`) ; `web-crm-validation.yml:67-69` et `:108` ; `monty-ci.yml:45-48` et `:73-77` ; `test_postgres_a44_daily_budget.py:133-135` (`skipTest` sans DSN) ; cycle 00-133 (création de la branche).
+
+### D-2026-12-30-04 — Un correctif de fuite se valide par mutation reproductible sur le SHA livré, et la preuve d'une étape CI se limite aux workflows qui la déclenchent
+
+Contexte : cycle 00-137. Le push `9bc8844` (branche `fix/a44-killswitch-leak-ci-gate-2026-12-29`, PR #148) livre D1 (`kill_switch_reason` réservé aux rôles `may_view_agency_ai_spend`, 503 générique `_PORTAL_KILL_SWITCH_DETAIL` au portail) et D2 (étape autonome dans `monty-ci.yml` exécutant les deux modules A-44 sous le DSN `monty_app`). Sur ce poste, PostgreSQL 16.16 réel avec `monty_app` NOSUPERUSER/NOBYPASSRLS : les deux modules rendent `Ran 36 tests in 43.844s` `OK` sur la tête, `FAILED (failures=4)` après retour du routeur à `c6f0953` (les 4 cas de fuite BUYER/SELLER), `skipped=36` sans DSN, et la suite complète `Ran 709 tests … OK (skipped=9)`. La CI de la branche est verte (`Ran 709 tests in 246.263s` `OK`), mais elle ne déclenche pas `monty-ci.yml`.
+
+Décide :
+1. **Aucun correctif de confidentialité n'est accepté sans mutation reproductible** : remettre le code fautif doit faire échouer **nommément** les cas ajoutés, et le rapport cite les cas et les messages de fuite observés.
+2. **Un test qui ne s'exécute pas n'est pas une preuve** : le même module doit être lancé sans DSN pour montrer `skipped`, puis avec DSN pour montrer `OK` — c'est ce couple qui prouve D2.
+3. **La preuve CI d'une étape est bornée aux workflows qui la déclenchent.** Une étape ajoutée à `monty-ci.yml` (porte `main`/`develop`) n'est **pas** prouvée par un run `web-crm-validation.yml` sur une branche `fix/**` ; la réserve reste ouverte jusqu'à une PR visant `main` ou une fusion.
+4. **Une livraison n'ouvre pas la fusion** : PR #148 reste brouillon, base empilée, 0 revue ; les revues 08 et 09 sur `9bc8844` restent dues (D-2026-12-29-03).
+
+Motifs : deux cycles avaient déjà reproduit la fuite par lecture ; la seule mesure qui distingue « corrigé » de « non corrigé » est la mutation, et la seule mesure qui distingue « exécuté » de « sauté » est la comparaison avec et sans DSN.
+Preuves : `9bc8844` (`legal_agents_router.py` +12/−1, `test_postgres_a44_portal_cost_contract.py` +86/−0, `monty-ci.yml` +6/−0) ; exécutions locales (`36 tests OK`, `failures=4` en mutation, `skipped=36` sans DSN, `709 tests OK`) ; CI run `52645238387` (job `162916720278`, `Ran 709 tests in 246.263s` `OK`) ; `monty-ci.yml:3-8` (`on: push/pull_request` → `main`/`develop`) ; PR #148 (`draft: true`, base `fix/a44-portal-cost-contract-2026-12-28`, 0 revue) ; `frontend/src/lib/types.ts:595` (P3-1).

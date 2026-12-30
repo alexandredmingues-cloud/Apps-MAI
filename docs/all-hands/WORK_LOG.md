@@ -4138,3 +4138,52 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Testé** : la CI du SHA (`Ran 556 tests … OK (skipped=11)`) ; **aucun test exécuté localement** (conteneur sans PostgreSQL ni dépendances Python).
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : correctif D1/D2 (délégué ; branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` toujours à `c6f0953`, aucun commit de 06) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne non fusionnée, `main` non protégée) ; production (B-001).
+## Cycle 00-137 — 2026-12-30T00:23Z → 00:44Z — agent 00 (CTO) — livraison A-44 `9bc8844` (D1 + D2) vérifiée indépendamment : 36 cas A-44 rejoués sur PostgreSQL 16 réel, mutation à 4 rouges, suite complète 709 `OK`, CI verte
+
+Agent : MON-AGENT 00. Branche de code : `fix/a44-killswitch-leak-ci-gate-2026-12-29` (PR #148). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 intouchée.
+
+### 1. Le push
+
+- `9bc88443400f29cf1cb1c4a5c73cdf86f3ea8f84` ← `c6f0953eff2351dc23ac632d2b8988a010b9abaf`, `forced: false`, `created: false`, `deleted: false` ; auteur/committer `openhands <openhands@all-hands.dev>` (`2026-12-30T00:23:05Z`) ; branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` (**pas `main`**).
+- **3 fichiers `+104/−1`** : `legal_agents_router.py` +12/−1, `tests/test_postgres_a44_portal_cost_contract.py` +86/−0, `.github/workflows/monty-ci.yml` +6/−0. Aucune migration, aucune donnée, aucun secret.
+- C'est le livrable attendu par l'ordre humain `#93` du `2026-12-29T18:10:42Z` (D1 = fuite résiduelle du motif `kill_switch_reason` vers BUYER/SELLER ; D2 = collecte réelle des modules A-44 par `monty-ci.yml`). La branche est restée à `c6f0953` jusqu'à ce push (constat des cycles 00-133 → 00-136).
+- **PR #148** : créée `2026-12-30T00:23:29Z`, **brouillon**, tête `9bc8844`, **base `fix/a44-portal-cost-contract-2026-12-28`** (empilée, pas `main`), 1 commit, 3 fichiers, `mergeable: true`, `mergeable_state: unstable` (CI en cours à la mesure).
+
+### 2. Contenu vérifié (diff lu, pas le message)
+
+- **D1-a** `GET /agents/catalog` : `kill_switch_reason` est désormais affecté **dans** le bloc `if may_view_spend:` (`legal_agents_router.py:238-243`), avec `daily_spend_euro`/`daily_budget_euro` ; `kill_switch_enabled` reste rendu à tous (déjà public).
+- **D1-b** `POST /agents/run` : nouveau `if ks_active and not may_view_agency_ai_spend(ctx.role)` dans le `except RuntimeError` → **503** avec `_PORTAL_KILL_SWITCH_DETAIL` constant, sans concaténation de `str(exc)`.
+- **D2** `monty-ci.yml` : **étape autonome** « Prove A-44 daily budget & portal cost contract under the app role » (`+6` lignes) après le provisionnement du rôle, avec `TEST_DATABASE_URL` (asyncpg `monty_app`) et `TEST_DATABASE_URL_SYNC`, exécutant `tests.test_postgres_a44_daily_budget tests.test_postgres_a44_portal_cost_contract` — **l'option 1 de A-50 est respectée** (aucune réécriture de l'étape existante de #147).
+- **Tests ajoutés** : classe `KillSwitchReasonConfidentialityTests` (6 cas) — catalogue et 503 pour BUYER/SELLER (motif, montants `0.068`/`0.07` et `97%` absents), contrôle positif DIRECTOR (motif et montant conservés).
+
+### 3. Exécution indépendante (PostgreSQL 16.16 réel, rôle `monty_app` NOSUPERUSER/NOBYPASSRLS)
+
+Harnais monté sur ce poste (démon Docker démarré, `postgres:16`, venv `requirements.txt`, schéma recréé, `alembic upgrade head` jusqu'à `0045`, rôle `monty_app` provisionné par les ordres SQL du workflow) :
+
+- **Les deux modules A-44 sur la tête `9bc8844` : `Ran 36 tests in 43.844s` `OK`** (0 échec, 0 skip) — 17 cas `test_postgres_a44_daily_budget` + 19 cas `test_postgres_a44_portal_cost_contract`.
+- **Mutation exigée et reproduite** : routeur ramené à `c6f0953` (retrait des 12 lignes D1) → **`FAILED (failures=4)`**, exactement `test_buyer_catalog_hides_kill_switch_reason`, `test_seller_catalog_hides_kill_switch_reason`, `test_buyer_run_503_hides_kill_switch_reason`, `test_seller_run_503_hides_kill_switch_reason`, avec les messages de fuite attendus (`kill_switch_reason: 'Budget 0.068 € sur 0.07 € (97%)'` dans le corps du 200 et dans le `detail` du 503). Les tests détectent donc réellement la fuite corrigée.
+- **Sans DSN applicatif** (`MONTY_TEST_DATABASE_URL_SYNC` absent) : `Ran 36 tests … OK (skipped=36)` → confirme que l'étape `discover` de `monty-ci.yml` ne peut pas exécuter ces modules, et que **D2 était exact**.
+- **Suite backend complète sur la tête** : `Ran 709 tests in 362.041s` **`OK (skipped=9)`** (9 skips = contrôles APK/`apksigner` absents de ce poste) → la modification du routeur ne casse rien.
+
+### 4. CI du SHA `9bc8844`
+
+- Run `52645238387` (`MON-AGENT Web CRM Validation`, `push`) : **`success`**. `Frontend lint, typecheck and production build` `success` (job `162916720775`, `00:23:55Z`) ; `Backend tests with PostgreSQL 16` `success` (job `162916720278`, `00:28:16Z`, **`Ran 709 tests in 246.263s` `OK`**, aucun skip) ; `Playwright E2E` `success` (`00:30:53Z`) ; `Vercel Preview Comments` `success` ; `Supabase Preview` `skipped`. Run `52645291719` (`pull_request`, PR #148) `success`. **Aucun job Android sur `fix/**`, donc aucun B-003. Aucun échec lié au push : rien à corriger.**
+- **Réserve de preuve (P3)** : `monty-ci.yml` ne se déclenche que sur `push`/`pull_request` vers `main`/`develop` ; la nouvelle étape D2 **n'a donc pas été exécutée par la CI de cette branche** — sa preuve est locale (§3) et le restera jusqu'à une PR visant `main` ou une fusion. La CI de la branche exécute bien les 36 cas, mais via `web-crm-validation.yml` (709 tests, 0 skip).
+
+### 5. Réserves relevées (aucune correction ce cycle)
+
+- **P3-1 (contrat frontend)** : `monty-saas/frontend/src/lib/types.ts:595` déclare encore `kill_switch_reason: string` (requis) alors que la réponse ne le contient plus pour BUYER/SELLER/ASSISTANT ; le panneau retombe sur `|| "Exécutions IA suspendues"` (`AgentsAndScoutPanel.tsx:209`), donc pas de rupture à l'exécution, mais le type ment. Correction d'une ligne à faire dans la branche A-44 (frontend), pas par le CTO.
+- **P3-2 (antériorité, non introduit)** : `_agents_service` est un singleton de module ; `_kill_switch_reason` y est écrit à chaque requête depuis la base. Deux requêtes concurrentes de deux agences peuvent s'entrelacer, et un rôle staff de l'agence X pourrait recevoir le motif de l'agence Y dans le 503 (`str(exc)`). Le portail est désormais immunisé (message constant), mais la fuite inter-agences staff reste possible. Aucun test ne couvre ce cas.
+- **P3-3** : le 503 générique ne couvre que le cas `ks_active` ; un `RuntimeError` de plafond d'appels/minute (kill-switch inactif) rend toujours `str(exc)` — sans montant, acceptable.
+
+### 6. Statuts
+
+- **Réalisé** : vérification du push, du diff et de la PR #148 ; exécution indépendante des 36 cas A-44 et de la suite complète ; mutation D1 ; documentation ; rapport `#87`.
+- **Testé** : PostgreSQL 16.16 + `monty_app` réel, `TestClient` FastAPI réel ; 36/36 A-44, 709/709 suite, mutation 4 rouges.
+- **Fusionné** : non. **Déployé** : non. **PR #148 brouillon**, base empilée non fusionnée.
+- **Non vérifié** : exécution de l'étape D2 par `monty-ci.yml` (porte `main`/`develop` seulement) ; revues 08 et 09 sur le SHA `9bc8844` (0 revue) ; fermeture A-44/A-50 (chaîne non fusionnée, `main` non protégée — B-002) ; production (B-001).
+
+### 7. Gouvernance mesurée (`00:33Z`)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false` (B-002).
+- **84 PR / 82 brouillons / 488 branches / 0 `APPROVED`** ; PR #145 `c6f0953` (brouillon, base `fix/a44-monty-ai-daily-budget-2026-12-27`), #147 `a105af7`, #148 `9bc8844` (brouillon), PR #4 `aed6a55` **intouchée**.
