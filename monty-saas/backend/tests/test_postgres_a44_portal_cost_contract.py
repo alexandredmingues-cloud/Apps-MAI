@@ -131,6 +131,92 @@ class PortalCatalogConfidentialityTests(PortalCostHarness):
         self.assertIn("0.068", detail)
 
 
+KILL_SWITCH_REASON_WITH_AMOUNTS = "Budget 0.068 € sur 0.07 € (97%)"
+PORTAL_KILL_SWITCH_DETAIL = "Agents IA temporairement suspendus. Réessayez plus tard."
+
+
+class KillSwitchReasonConfidentialityTests(PortalCostHarness):
+    """D1 : le motif libre du kill-switch ne fuit jamais vers le portail.
+
+    Un DIRECTOR active le kill-switch avec un motif contenant un montant exact et un
+    pourcentage. BUYER/SELLER ne doivent recevoir ni le texte ni ces montants, ni dans
+    `GET /agents/catalog`, ni dans le 503 de `POST /agents/run`. Un rôle interne
+    autorisé (`may_view_agency_ai_spend`) continue de recevoir le motif.
+    """
+
+    def _activate_kill_switch(self, client) -> None:
+        response = client.post(
+            "/api/v1/agents/kill-switch",
+            headers=self._headers(USER_A, AGENCY_A, "DIRECTOR"),
+            json={"enabled": True, "reason": KILL_SWITCH_REASON_WITH_AMOUNTS},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["kill_switch_enabled"])
+
+    def _catalog(self, client, user: str, role: str):
+        return client.get(
+            "/api/v1/agents/catalog", headers=self._headers(user, AGENCY_A, role)
+        )
+
+    def _run(self, client, user: str, role: str):
+        return client.post(
+            "/api/v1/agents/run",
+            headers=self._headers(user, AGENCY_A, role),
+            json={"agent_id": "dvf_analyst", "prompt_text": f"Kill switch {role}"},
+        )
+
+    def _assert_reason_hidden(self, payload: str, role: str) -> None:
+        for fragment in ("0.068", "0.07", "97%", "Budget", "administrateur"):
+            self.assertNotIn(fragment, payload, f"{role}: fragment du motif fuité ({fragment})")
+
+    def _assert_portal_catalog_hides_reason(self, user: str, role: str) -> None:
+        with self._client() as client:
+            self._activate_kill_switch(client)
+            response = self._catalog(client, user, role)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["kill_switch_enabled"], "le booléen reste exposé au portail")
+        self.assertNotIn("kill_switch_reason", body, f"{role}: motif libre exposé")
+        self._assert_reason_hidden(json.dumps(body), role)
+
+    def _assert_portal_run_hides_reason(self, user: str, role: str) -> None:
+        with self._client() as client:
+            self._activate_kill_switch(client)
+            response = self._run(client, user, role)
+        self.assertEqual(response.status_code, 503, response.text)
+        detail = response.json()["detail"]
+        self.assertEqual(detail, PORTAL_KILL_SWITCH_DETAIL, f"{role}: refus non générique")
+        self._assert_reason_hidden(detail, role)
+
+    def test_buyer_catalog_hides_kill_switch_reason(self) -> None:
+        self._assert_portal_catalog_hides_reason(USER_BUYER, "BUYER")
+
+    def test_seller_catalog_hides_kill_switch_reason(self) -> None:
+        self._assert_portal_catalog_hides_reason(USER_SELLER, "SELLER")
+
+    def test_buyer_run_503_hides_kill_switch_reason(self) -> None:
+        self._assert_portal_run_hides_reason(USER_BUYER, "BUYER")
+
+    def test_seller_run_503_hides_kill_switch_reason(self) -> None:
+        self._assert_portal_run_hides_reason(USER_SELLER, "SELLER")
+
+    def test_director_catalog_keeps_kill_switch_reason(self) -> None:
+        with self._client() as client:
+            self._activate_kill_switch(client)
+            response = self._catalog(client, USER_A, "DIRECTOR")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json()["kill_switch_reason"], KILL_SWITCH_REASON_WITH_AMOUNTS
+        )
+
+    def test_director_run_503_keeps_kill_switch_reason(self) -> None:
+        with self._client() as client:
+            self._activate_kill_switch(client)
+            response = self._run(client, USER_A, "DIRECTOR")
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertIn(KILL_SWITCH_REASON_WITH_AMOUNTS, response.json()["detail"])
+
+
 class CatalogFailClosedTests(PortalCostHarness):
     """R2 : catalogue staff fail-closed 503 ; portail n'appelle pas l'agrégat."""
 
