@@ -783,3 +783,16 @@ Décide :
 
 Motifs : deux revues indépendantes ont déjà relevé que la porte `main`/`develop` n'exécutait pas les modules de sécurité ; la réponse naturelle — ajouter le module à l'étape qui porte le DSN — est la même pour A-43 et A-44, d'où collision garantie sur une pile de brouillons.
 Preuves : `monty-ci.yml:45-48` et `:73-77` ; diff #147 = 1 fichier `+5/−1` sur cette étape ; ordre `#93` §4 (commande et DSN exigés) ; `#147` base `fix/a43-monty-ai-identity-membership-2026-12-27`, nouvelle branche base `c6f0953` ; `main` `03c5933`, `protected: false` (B-002).
+
+### D-2026-12-30-03 — Un événement `push` peut être la création d'une branche de délégation sans commit : il se vérifie comme tel, et un verdict « non exécuté en CI » nomme le workflow qui skippe
+
+Contexte : cycle 00-135. Le webhook `push` reçu porte `created: true`, `commits: []`, `before` = zéros → `after` = `c6f0953` sur `fix/a44-killswitch-leak-ci-gate-2026-12-29`. Cette branche a été créée par le **cycle 00-133** (`POST /git/refs` → `201`) comme cible de la délégation agent 06 (D-2026-12-29-02) ; elle est **vide** et pointe la tête de la PR #145. Le payload liste 10 fichiers, mais ce sont ceux de `c6f0953` (déjà dans #145), **aucun fichier n'est modifié par ce push**. Le run CI déclenché (`52643069009`, `MON-AGENT Web CRM Validation`, `fix/**`) est **3/3 vert** et exécute **les 30 cas A-44** (0 `skipped`), alors que `monty-ci.yml` (porte `main`/`develop`) ne les exécute pas.
+
+Décide :
+1. **Un push de création de branche sans commit n'est pas un livrable.** Le rapport le dit explicitement, ne revendique aucune correction et renvoie à la délégation qui doit produire le contenu. On ne confond pas « branche créée » avec « correctif poussé ».
+2. **Les fichiers d'un payload `push` de création de ref sont ceux du commit pointé, pas un diff.** Le compte des fichiers modifiés par le push est **zéro** ; on le vérifie via `commits: []` et `before` = zéros.
+3. **Un verdict « non exécuté en CI » nomme le workflow et le job** (prolonge D-2026-12-29-03) : ici D2 est vrai de `monty-ci.yml` et faux de `web-crm-validation.yml`, qui exécute les 30 cas sous DSN applicatif.
+4. **La délégation D2 vise le workflow qui skippe** (`monty-ci.yml`), pas un test qui dépend d'un environnement implicite ; un correctif de workflow ne se déclare pas vérifié sur la foi d'un run d'un autre workflow.
+
+Motifs : un handler de push qui lit le payload sans vérifier `commits: []` pourrait annoncer un correctif inexistant ; et deux revues antérieures ont déjà conclu « jamais exécuté » sur la lecture d'un seul workflow.
+Preuves : payload `push` (`created: true`, `commits: []`, `before` `000…`, `after` `c6f0953`) ; `GET /branches/fix/a44-killswitch-leak-ci-gate-2026-12-29` → `c6f0953` (`00:19Z`) ; run `52643069009` (3 jobs `success`, log job `162909408432` = `Ran 703 tests in 347.693s` `OK`, 30 cas A-44 `ok`, 0 `skipped`) ; `web-crm-validation.yml:67-69` et `:108` ; `monty-ci.yml:45-48` et `:73-77` ; `test_postgres_a44_daily_budget.py:133-135` (`skipTest` sans DSN) ; cycle 00-133 (création de la branche).

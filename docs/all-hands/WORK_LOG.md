@@ -4060,3 +4060,43 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Testé** : la CI du SHA (`Ran 556 tests … OK (skipped=11)`) ; **aucun test exécuté localement** (conteneur sans PostgreSQL ni dépendances Python).
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : correctif D1/D2 (délégué, aucun livrable) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne non fusionnée, `main` non protégée) ; production (B-001).
+
+## Cycle 00-135 — 2026-12-30T00:09Z → 00:20Z — agent 00 (CTO) — push de **création de branche** `fix/a44-killswitch-leak-ci-gate-2026-12-29` (`c6f0953`, 0 commit) vérifié : CI `MON-AGENT Web CRM Validation` 3/3 verte, **les 30 cas A-44 exécutés** (0 `skipped`) ; aucun livrable de l'agent 06 ; aucune correction
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon, base `ba04ee8`). Aucune fusion, aucun push sur `main`.
+
+### 1. Le push (événement `push`, `created: true`, `commits: []`)
+
+- `fix/a44-killswitch-leak-ci-gate-2026-12-29` ← **`0000000…`** (création), `after` **`c6f0953eff2351dc23ac632d2b8988a010b9abaf`**, `forced: false`, `deleted: false`, `base_ref` `refs/heads/fix/a44-portal-cost-contract-2026-12-28` ; `pusher` `alexandredmingues-cloud`, auteur/committer du commit `openhands <openhands@all-hands.dev>`.
+- **Ce n'est pas un livrable** : la branche est **vide** (0 commit au-delà de `c6f0953`) et pointe la tête de la PR #145 (A-44, 10 fichiers `+337/−25`). Elle a été créée par le **cycle 00-133** (`POST /git/refs` → `201`, `00:08Z`, D-2026-12-29-02) comme cible de la délégation agent 06 ; l'événement `push` reçu ici est **cette création de ref**. Les 10 fichiers du payload sont ceux de `c6f0953` (A-44 déjà dans #145), **aucun fichier modifié par ce push**.
+- État courant vérifié (`GET /branches/…`) : tête **`c6f0953`** — l'agent 06 n'a **rien poussé** (D1/D2 toujours ouverts).
+
+### 2. CI du run déclenché par ce push (`MON-AGENT Web CRM Validation`, `fix/**`)
+
+- Run **`52643069009`** (`push`, créé `00:08:58Z`) → **`completed success`**. 3 jobs : `Frontend lint, typecheck and production build` **`success`** (`00:09:56Z`) ; `Backend tests with PostgreSQL 16` **`success`** (`00:15:56Z`, job `162909408432`) ; `Playwright E2E` **`success`** (`00:18:09Z`). `Supabase Preview` **`skipped`** ; aucun job Android sur `fix/**`, donc **B-003 n'apparaît pas** sur ce SHA.
+- **Backend** : log du job `162909408432` → **`Ran 703 tests in 347.693s` `OK`** (aucun `skipped`).
+- **Les 30 cas A-44 sont réellement exécutés par cette porte** (0 `skipped`) : `test_postgres_a44_daily_budget` (`A44BudgetOpposableTests`, `A44IsolationTests`, `A44RefusalBeforeCostTests`, `A44SchemaGateTests`, `A44StaffBehaviourTests`) + `test_postgres_a44_portal_cost_contract` (`AdminOverviewSpendTests`, `CatalogFailClosedTests`, `PortalCatalogConfidentialityTests`). Le job définit `TEST_DATABASE_URL` au niveau du job (`web-crm-validation.yml:67-69`) et lance `unittest discover -s tests` (`:108`).
+
+### 3. Portée du défaut **D2** précisée (sans exécution locale)
+
+- **D2 reste exact pour `monty-ci.yml`** (porte `main`/`develop`) : l'étape « Compile … run unit/integration tests » (`:45-48`) n'a pas `TEST_DATABASE_URL` → les 30 cas A-44 se `skip` (`test_postgres_a44_daily_budget.py:133-135`) ; l'étape « Prove real PostgreSQL persistence and RLS with the app role » (`:73-77`) ne collecte que `tests.test_postgres_persistence_integration`.
+- **Mais « non exécuté en CI » est inexact comme formulation générale** : sur cette branche `fix/**`, `MON-AGENT Web CRM Validation` exécute les 30 cas (mesuré ici, `Ran 703 tests` `OK`). C'est la même nuance que **D-2026-12-29-03** (A-43/A-49). Conséquence pour la délégation 06 : le correctif D2 doit viser **`monty-ci.yml`** (workflow nommé), et un verdict de preuve doit citer le workflow et le job.
+- Ce cycle **n'exécute aucun test localement** : conteneur sans PostgreSQL ni dépendances Python (`import fastapi` → `ModuleNotFoundError`). La seule mesure d'exécution est la **CI du run `52643069009`**.
+
+### 4. Livrable attendu (agent 06) et chaîne de PR
+
+- **D1** (fuite du motif libre `kill_switch_reason` : catalogue `legal_agents_router.py:232-240` et 503 `:285-288`) et **D2** (porte CI `monty-ci.yml`) : **ni corrigés, ni testés, ni poussés** au `00:20Z`. Délégation 00-133 : conversation `06107518522d4cc28c170b6b4dc29e19` (état `WORKING` **déclaratif**).
+- **PR #145** (`c6f0953`, brouillon, base `fix/a44-monty-ai-daily-budget-2026-12-27` = #142 non fusionnée) : **2 revues sur ce SHA exact** (09 `6539173501`, 08 `6539275194`, `COMMENTED`), `mergeable: true`. **PR #147** (A-49) `a105af7`, brouillon, 1 fichier `+5/−1`. **A-50** (collision `monty-ci.yml` #147/A-44) tient. **PR #4** intouchée.
+
+### 5. Gouvernance (mesurée `00:19Z`)
+
+- `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
+- **83 PR ouvertes / 81 brouillons / 488 branches / 24 issues pures / 0 `APPROVED`** ; `#93` **34** commentaires (dernier ordre humain `8195156421`, `2026-12-29T18:10:42Z`, **déjà instruit au cycle 00-133**).
+- **Aucune fusion**, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, **PR #4 Flutter intouchée**. Dette : **0** (branche déjà créée au 00-133 ; ce cycle ne crée ni branche ni PR).
+
+### 6. Statuts
+
+- **Réalisé** : vérification du push de création de branche ; mesure de la CI du run `52643069009` ; recensement des 30 cas A-44 exécutés ; précision de la portée D2 ; documentation (STATUS, DECISIONS D-2026-12-30-03, BLOCKERS, WORK_LOG) ; rapport `#87`.
+- **Testé** : CI du run `52643069009` (**`Ran 703 tests in 347.693s` `OK`**, 30 cas A-44 `ok`, 0 `skipped`) ; **aucun test local** (conteneur sans PostgreSQL ni dépendances).
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : correctif D1/D2 (agent 06, aucun livrable) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne #132 → #133 → #142 → #145 → branche A-44 non fusionnée, `main` non protégée) ; production (B-001).
