@@ -4138,7 +4138,7 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 - **Testé** : la CI du SHA (`Ran 556 tests … OK (skipped=11)`) ; **aucun test exécuté localement** (conteneur sans PostgreSQL ni dépendances Python).
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : correctif D1/D2 (délégué ; branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` toujours à `c6f0953`, aucun commit de 06) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne non fusionnée, `main` non protégée) ; production (B-001).
-## Cycle 00-137 — 2026-12-30T00:23Z → 00:44Z — agent 00 (CTO) — livraison A-44 `9bc8844` (D1 + D2) vérifiée indépendamment : 36 cas A-44 rejoués sur PostgreSQL 16 réel, mutation à 4 rouges, suite complète 709 `OK`, CI verte
+## Cycle 00-137 — 2026-12-30T00:23Z → 00:35Z — agent 00 (CTO) — livraison A-44 `9bc8844` (D1 + D2) vérifiée indépendamment : 36 cas A-44 rejoués sur PostgreSQL 16 réel, mutation à 4 rouges, suite complète 709 `OK`, CI verte
 
 Agent : MON-AGENT 00. Branche de code : `fix/a44-killswitch-leak-ci-gate-2026-12-29` (PR #148). Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Aucune fusion, aucun push sur `main`, aucun force-push, PR #4 intouchée.
 
