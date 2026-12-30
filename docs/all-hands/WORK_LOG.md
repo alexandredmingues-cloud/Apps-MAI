@@ -3959,14 +3959,14 @@ YAML validé par chargement : la séquence repliée `>-` produit exactement `pyt
 - **Fusionné** : non. **Déployé** : non.
 - **Non vérifié** : revues 08/09 sur `c6f0953` (#145, déléguées ce cycle) ; revue indépendante sur `a105af7` (#147, **0 revue**) ; revues de A-43 non re-délivrées après l'ajout de #147 ; fermeture de A-43 et A-44 (chaîne de bases non fusionnée, `main` non protégée) ; production (B-001).
 
-## Cycle 00-133 — 2026-12-30T00:05Z → 00:20Z — agent 00 (CTO) — ordre humain du 29/12 18:10Z instruit : les deux défauts P1 (fuite du motif libre `kill_switch_reason`, porte CI `monty-ci.yml` qui n'exécute pas les 30 cas A-44) sont **confirmés statiquement** sur `c6f0953` ; branche dédiée créée puis délégation 06
+## Cycle 00-133 — 2026-12-30T00:05Z → 00:10Z — agent 00 (CTO) — ordre humain du 29/12 18:10Z instruit : les deux défauts P1 (fuite du motif libre `kill_switch_reason`, porte CI `monty-ci.yml` qui n'exécute pas les 30 cas A-44) sont **confirmés statiquement** sur `c6f0953` ; branche dédiée créée puis délégation 06
 
 Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Branche de travail créée sans contenu : `fix/a44-killswitch-leak-ci-gate-2026-12-29`. Aucune fusion, aucun push sur `main`.
 
 ### 1. Audit d'ouverture (lecture seule, API REST, `00:06Z`)
 
 - `main` **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (B-002).
-- **83 PR ouvertes / 81 brouillons / 488 branches / 23 issues pures / 0 PR `APPROVED`** ; `#87` **280** commentaires, `#93` **34**.
+- **83 PR ouvertes / 81 brouillons / 488 branches / 24 issues pures / 0 PR `APPROVED`** ; `#87` **280** commentaires, `#93` **34**.
 - PR #145 (A-44, réserves P3) : tête **`c6f0953`**, brouillon, base `fix/a44-monty-ai-daily-budget-2026-12-27` (#142), 10 fichiers `+337/−25`, `mergeable: true`, **2 revues sur ce SHA exact** (`6539173501` 09, `6539275194` 08). PR #147 (A-49) : tête `a105af7`, brouillon, base #133. PR #133 `7850885`, PR #142 `15af38a8`, PR #4 `aed6a55` intouchée.
 - **Événement nouveau** : ordre de travail humain `#93` `2026-12-29T18:10:42Z` (« contrôle 19:09 CET »), priorité P1, responsable unique agent 06, revues 08 et 09 obligatoires sur le SHA final. C'est le seul ordre postérieur au cycle 00-132.
 
@@ -4001,7 +4001,7 @@ Le conteneur de ce cycle n'a **ni PostgreSQL ni dépendances Python** (`import f
 
 ### 6. Gouvernance
 
-- **83 PR / 81 brouillons / 488 branches / 23 issues / 0 `APPROVED`** (mesuré `00:09Z`, après création de la branche ; 487 branches avant).
+- **83 PR / 81 brouillons / 488 branches / 24 issues / 0 `APPROVED`** (mesuré `00:09Z`, après création de la branche ; 487 branches avant).
 - `#87` **280** commentaires, `#93` **34**. `main` figé à `03c5933` depuis **13 jours**, **non protégé** (B-002).
 - **Aucune fusion**, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret manipulé, **PR #4 Flutter intouchée**.
 - Dette : **+1 branche** (`fix/a44-killswitch-leak-ci-gate-2026-12-29`, sans contenu), **0 PR** créée par ce cycle.
@@ -4011,4 +4011,52 @@ Le conteneur de ce cycle n'a **ni PostgreSQL ni dépendances Python** (`import f
 - **Réalisé** : audit d'ouverture ; lecture de l'ordre humain du 29/12 18:10Z ; lecture intégrale des deux revues de #145 et correction de leurs compteurs ; localisation statique des 5 preuves D1/D2 sur `c6f0953` ; création de la branche de travail ; délégation agent 06 ; documentation (STATUS, DECISIONS D-2026-12-30-01 et D-2026-12-30-02, BLOCKERS A-50, WORK_LOG) ; rapport `#87`.
 - **Testé** : **rien ce cycle** — aucun test exécuté faute de PostgreSQL et de dépendances dans ce conteneur ; les seules mesures d'exécution citées sont celles des revues 08/09 (`Ran 30 tests … OK (skipped=30)`, `Ran 703 tests … OK`, mutations) et des cycles 00-127/00-128.
 - **Fusionné** : non. **Déployé** : non.
-- **Non vérifié** : le correctif D1/D2 (délégué, aucun livrable au `00:20Z`) ; revues 08/09 sur le SHA final ; exécution réelle des tests A-44 dans ce conteneur ; fermeture de A-44/A-49/A-43 (chaîne #132 → #133 → #142 → #145 → nouvelle branche non fusionnée, `main` non protégée) ; production (B-001).
+- **Non vérifié** : le correctif D1/D2 (délégué, aucun livrable au `00:10Z`) ; revues 08/09 sur le SHA final ; exécution réelle des tests A-44 dans ce conteneur ; fermeture de A-44/A-49/A-43 (chaîne #132 → #133 → #142 → #145 → nouvelle branche non fusionnée, `main` non protégée) ; production (B-001).
+
+
+## Cycle 00-134 — 2026-12-30T00:13Z → 00:16Z — agent 00 (CTO) — push documentaire `c6589dd` (bloc 00-133) vérifié indépendamment : CI verte hors B-003, les 5 preuves D1/D2 exactes, deux défauts de forme P3 corrigés
+
+Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026-12-13` (PR #86 brouillon). Aucun code, aucune fusion, aucun push sur `main`.
+
+### 1. Le push
+
+- `c6589dddca4913f1690b3795bf6e9800a0811da5` ← `d52b87dfe1b14356c8e0dbdcb8a7d204f8727143`, `forced: false`, `created: false`, `deleted: false` ; auteur/committer `openhands <openhands@all-hands.dev>` (`2026-12-30T00:10:46Z`) ; branche `docs/all-hands-mon-agent-team-2026-12-13` (**pas `main`**).
+- **4 fichiers documentaires `+106/−1`** : `BLOCKERS` +23/−0, `DECISIONS` +26/−0, `STATUS` +4/−1, `WORK_LOG` +54/−0. **Aucun code, aucune migration, aucun test, aucun workflow.**
+
+### 2. CI du SHA `c6589dd` (8 check-runs)
+
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `162910453135`, terminé `00:14:39Z`) : **`Ran 556 tests in 162.112s` `OK (skipped=11)`** + `Ran 4 tests in 1.682s`.
+- `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release` guard et `Vercel Preview Comments` `success` ; `Supabase Preview` `skipped`.
+- `Android Kotlin` (`162910453147`, étape « Inject real google-services.json when available ») et `Emulator` (`162910453738`, étape « Inject google-services.json from secret (never committed) ») **`failure` = B-003** : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `exit code 4` (`00:11:17Z`).
+- **Parent `d52b87d`** : mêmes deux checks en `failure` (jobs `162194561975`, `162194560936`, message identique `2026-12-29T02:20:54Z`), `Backend` `success` → **aucun échec lié au push, rien à corriger**.
+
+### 3. Les 5 preuves statiques du bloc 00-133 sont exactes (API contents, `c6f0953`)
+
+| Preuve | Contenu vérifié |
+|---|---|
+| D1-a | `legal_agents_router.py:235` `"kill_switch_reason": ks_reason` dans `payload` (`:232-236`), **hors** de `if may_view_spend:` (`:237-239`, montants seulement) |
+| D1-b | `:285-288` `except RuntimeError` → `detail=str(exc)` ; `ai_agents_service.py:302-305` concatène `self._kill_switch_reason` ; `:143` `InputSanitizer.sanitize_text(reason, 200)` |
+| D2-a | `monty-ci.yml:34-35` env de job sans `TEST_DATABASE_URL` ; `:45-48` `python -m unittest discover -s tests -v` |
+| D2-b | `test_postgres_a44_daily_budget.py:133-135` `skipTest` si DSN absent ; **17 + 13 = 30** méthodes A-44 |
+| D2-c | `monty-ci.yml:73-77` DSN applicatif défini mais un seul module collecté |
+
+- Compteurs de revues confirmés sur les corps : **08 `6539275194` = 0 P1 / 1 P2 / 5 P3**, **09 `6539173501` = 0 P1 / 1 P2 / 6 P3**, verdicts « ACCEPTABLE AVEC RÉSERVES ».
+- Branche `fix/a44-killswitch-leak-ci-gate-2026-12-29` toujours à `c6f0953` (aucun commit de l'agent 06) ; #147 = 1 fichier `+5/−1` sur `monty-ci.yml`, brouillon, base branche #133 → **A-50 tient**.
+
+### 4. Deux défauts de forme P3 trouvés et corrigés (A-31, récidive)
+
+- **Horodatage futur** : le bloc 00-133 annonçait `2026-12-30T00:20Z` (en-tête `STATUS`, fenêtre `00:05Z → 00:20Z` du `WORK_LOG`, en-tête A-44 de `BLOCKERS`) alors que son commit est daté `00:10:46Z`. **3 sites ramenés à `00:10Z`** ; §7 « aucun livrable au `00:20Z` » → `00:10Z`.
+- **Compteur d'issues** : le bloc écrit **23** issues pures ; la mesure donne **24** (`107` issues ouvertes − `83` PR = `24`) et aucune issue n'a été créée depuis `2026-12-28T12:09Z` (#144). Corrigé dans `STATUS` et `WORK_LOG` §1/§6.
+
+### 5. Gouvernance (mesurée `00:15Z`)
+
+- `main` `03c59332228ea8acb2fbb745ef033c55f2dc95ad` (`2026-12-17T00:17:58Z`, **13 jours**), `protected: false`, protection `403`, `rulesets: []` (B-002).
+- **83 PR / 81 brouillons / 488 branches / 24 issues / 0 `APPROVED`** ; `#87` **280** commentaires, `#93` **34** (ordre humain `2026-12-29T18:10:42Z` inchangé, déjà instruit au cycle 00-133).
+- PR #145 `c6f0953` (10 fichiers `+337/−25`, `mergeable: true`, brouillon), #147 `a105af7` (brouillon), #133 `7850885`, #142 `15af38a8`, #86 `c6589dd` (brouillon, base `main`), **PR #4 `aed6a55` intouchée**.
+
+### 6. Statuts
+
+- **Réalisé** : vérification du push et de sa CI ; recoupement des 5 preuves statiques et des 2 compteurs de revues ; correction de 2 défauts de forme ; documentation ; rapport `#87`.
+- **Testé** : la CI du SHA (`Ran 556 tests … OK (skipped=11)`) ; **aucun test exécuté localement** (conteneur sans PostgreSQL ni dépendances Python).
+- **Fusionné** : non. **Déployé** : non.
+- **Non vérifié** : correctif D1/D2 (délégué, aucun livrable) ; revues 08/09 sur le SHA final ; fermeture A-44/A-49/A-43 (chaîne non fusionnée, `main` non protégée) ; production (B-001).
