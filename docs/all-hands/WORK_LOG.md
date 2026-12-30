@@ -4267,3 +4267,36 @@ Agent : MON-AGENT 00. Branche documentaire : `docs/all-hands-mon-agent-team-2026
 ### 6. Décision
 
 - **D-2026-12-30-06** : le push `e26843c` (bloc 00-138) est exact ; un P3 de date corrigé ; CI verte hors B-003 après rerun (l'échec `Backend` initial est un deadlock flaky, non lié au push) ; push non suspect (branche dédiée, pas `main`).
+
+## Cycle 00-141 — 2026-12-30T02:04Z — Deux revues indépendantes rendues (A-44 #148, A-49 #147) ; nouveau défaut P2 inter-agences extrait en A-51
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune modification de code, aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, PR #4 intouchée.
+
+### 1. Contexte de reprise
+Les cycles 00-139/00-140 ont publié des rapports documentaires ; le cycle 00-140 a délégué **deux revues indépendantes** (08 sur #148, 09 sur #147, conversations `4f95361ce2e7432e9c579cda76e6e06a` et `1ef75b896dd04dc2ad369ffdb476d9f9`). Ce cycle **constate leur rendu** et en tire les conséquences ; il ne re-vérifie pas un commit documentaire (D-2026-12-30-07).
+
+### 2. État réel mesuré (API GitHub, lecture seule, `02:04Z`)
+- `main` : `03c59332228ea8acb2fbb745ef033c55f2dc95ad` — `2026-12-17T00:17:58Z` (**13 jours**), `protected: false`, protection `403`, `rulesets: []` (**B-002**).
+- PR ouvertes : **84** dont **82 brouillons** ; branches **488** ; issues **24** ; **0 `APPROVED`**.
+- PR #86 (docs) : brouillon, tête **`78030f6`**, base `main`. PR #4 (Flutter) : `aed6a55`, `updated 2026-11-29` — **intouchée**.
+- CI de la tête docs `78030f6` : `Backend`, `Frontend`, `Firestore`, `Android Release` guard, `Vercel` `success` ; `Supabase Preview` `skipped` ; `Android Kotlin`/`Emulator` `failure` = **B-003**.
+
+### 3. Revues indépendantes rendues (contenu, non rejoué ce cycle)
+- **PR #148** (`9bc8844`, revue 08 sécurité `COMMENTED` `01:13:06Z`) : **0 P1 / 2 P2 / 5 P3**. D1 conforme (mutation → 4 échecs nommés `test_{buyer,seller}_{catalog,run_503}_…`) ; D2 fonctionnelle localement (36 tests OK sous `monty_app`) mais non exercée (`monty-ci` sur `main`/`develop`). **Fusion non recommandée.**
+- **PR #147** (`a105af7`, revue 09 QA `COMMENTED` `01:07:11Z`) : **0 P1 / 1 P2 / 2 P3**. Diff correct/minimal mais étape non exercée par aucune CI de la pile. **Ne pas fusionner en l'état.**
+
+### 4. Nouveau défaut extrait — A-51 (P2, isolément inter-agences)
+Les **2 P2** de la revue 08 décrivent un kill-switch **global**. Confirmé statiquement sur `03c5933` :
+- `postgres_v2_ops_repository.py` `get_kill_switch_state` : `WHERE scope_key='global'` (aucun filtre d'agence ; absence de ligne → `(False,"")`).
+- `set_kill_switch_state` : garde `AGENCY_MANAGE|NEWS_ADMIN` puis `INSERT … ('global',…) ON CONFLICT (scope_key) DO UPDATE` → **tout DIRECTOR d'agence écrit l'état global**.
+- Motif = texte libre `sanitize_text(reason, 200)` pouvant contenir un montant exact ; `GET /agents/catalog` le rend (sur `main` inconditionnellement ; sur `9bc8844` gardé par rôle mais **sans filtre d'agence**).
+Reproductions de la revue 08 (PostgreSQL réel) : lecture B→A (`"Budget 0.068 € sur 0.07 € (97%)"`) et écriture B→A (`"B a coupe les agents de A"`). → **A-51** créé (options produit 1/2/3, arbitrage humain, correctif 06/02 + test d'isolation B→A + mutation).
+
+### 5. Décision du cycle
+- **D-2026-12-30-08** : deux revues « COMMENTED » ≠ feu vert ; défaut inter-agences extrait en A-51 ; arbitrage produit requis avant code ; le CTO ne code pas le correctif ; preuve CI de #147 due sur une PR visant `main`/`develop` (0 skip). Aucun commit de simple vérification documentaire.
+
+### 6. Statuts
+- **Réalisé** : mesure de gouvernance, lecture des deux revues, confirmation statique des faits A-51, documentation (STATUS/BLOCKERS/DECISIONS/WORK_LOG) et rapport #87.
+- **Testé** : sans objet (aucune modification de code). Faits A-51 confirmés par lecture du source + preuves d'exécution de la revue 08 (non rejouées ici).
+- **Fusionné / Déployé** : non. **Non vérifié** : production (B-001) ; résultats de fusion (aucune).
+- **Décision humaine attendue** : (1) arbitrer A-51 (global assumé vs par agence) ; (2) B-002 (protéger `main`) ; (3) B-003 (secret Firebase) ; (4) B-001 (logs Render / variables).
