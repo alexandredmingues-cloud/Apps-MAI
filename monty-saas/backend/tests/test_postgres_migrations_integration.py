@@ -139,7 +139,7 @@ def _retry_on_deadlock(run_once, *, label: str = "", attempts: int = DEADLOCK_AT
     result = run_once()
     attempt = 1
     while attempt < attempts and result.returncode != 0 and is_deadlock_failure(result.stderr):
-        time.sleep(2 * attempt)
+        sleep(2 * attempt)
         attempt += 1
         print(f"[A-48] deadlock sur « {label} », reprise {attempt}/{attempts}", file=sys.stderr)
         result = run_once()
@@ -523,6 +523,40 @@ class CiHarnessStabilityTests(PostgresIntegrationBase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(result.returncode, 0)
         self.assertTrue(is_deadlock_failure(ci_stderr))
+
+    def test_retry_injects_sleep_instead_of_waiting_for_real(self) -> None:
+        ci_stderr = "psycopg.errors.DeadlockDetected: deadlock detected"
+        calls = []
+        delays = []
+
+        def run_once():
+            calls.append(1)
+            return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr)
+
+        started = time.monotonic()
+        result = _retry_on_deadlock(run_once, attempts=3, sleep=delays.append)
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(delays, [2, 4])
+        self.assertEqual(result.returncode, 1)
+        # Sans injection, ces deux reprises coûteraient 2 + 4 s d'attente réelle.
+        self.assertLess(elapsed, 1.0)
+
+    def test_single_attempt_never_sleeps(self) -> None:
+        calls = []
+        delays = []
+
+        def run_once():
+            calls.append(1)
+            return subprocess.CompletedProcess(
+                args=[], returncode=1, stdout="", stderr="psycopg.errors.DeadlockDetected: deadlock detected"
+            )
+
+        _retry_on_deadlock(run_once, attempts=1, sleep=delays.append)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(delays, [])
 
     def test_non_deadlock_failure_is_not_retried(self) -> None:
         calls = []
