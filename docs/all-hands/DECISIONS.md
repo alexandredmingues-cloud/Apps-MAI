@@ -893,3 +893,16 @@ Décide :
 Motifs : le registre est la seule source de priorisation des cycles suivants ; une dette imaginaire consomme une délégation et déplace l'attention loin des vrais manques. Le coût du contrôle est une requête HTTP.
 
 Preuves : `GET /pulls/145/reviews` → `6539173501` (`2026-12-29T02:24:18Z`, `commit_id` `c6f0953`), `6539275194` (`02:39:22Z`, même `commit_id`) ; `GET /pulls/147/reviews` → `6553778465` (`2026-12-30T01:07:11Z`, `commit_id` `a105af7`) ; délégation 08 du cycle 00-151 = conversation `abe15eaabf2b489c82856c8c51be0cf1`.
+
+### D-2026-12-31-05 — Le comptage des commentaires d'une issue se mesure à l'heure d'écriture
+
+Contexte : cycle 00-153. Le bloc 00-152 annonce « `#87` **307** commentaires avant ce rapport ». Par pagination (`GET /issues/87/comments?per_page=1`, en-tête `Link` → `page=312`), l'issue portait **311** commentaires à `04:22:30Z` et le rapport du cycle 00-152 est le **312e** (`8244069451`, `04:22:41Z`) ; 307 est le compte observé vers `04:19Z`. C'est le troisième comptage faux de la même famille (cycles 00-149 et 00-150 : check-runs).
+
+Décide :
+1. **Un comptage de commentaires se lit au moment de l'écriture**, via l'en-tête `Link` (`rel="last"`) sur `per_page=1`, jamais en recopiant le chiffre du cycle précédent.
+2. **Le chiffre publié porte son heure de mesure** ; s'il est antérieur à la fenêtre du cycle, il est daté.
+3. **Un comptage faux dans un bloc clos se corrige dans les documents vivants** (`STATUS`, bloc du cycle suivant) et se consigne ; le bloc clos n'est pas réécrit (règle D-2026-12-31-03, point 3).
+
+Motifs : l'issue #87 reçoit plusieurs commentaires par cycle (agents 00/08/09) ; un compteur recopié vieillit de plusieurs unités en quelques minutes, et c'est un chiffre que le lecteur ne recalcule pas.
+
+Preuves : `GET /issues/87/comments?per_page=1` → `Link … page=312` ; commentaire `8244069451` (`2026-12-31T04:22:41Z`, cycle 00-152) = 312e ; commentaire `8244001750` (`04:19:03Z`, cycle 00-151) = 307e ; bloc 00-152 §3 (« 307 commentaires avant ce rapport »).
