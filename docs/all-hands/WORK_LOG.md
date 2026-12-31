@@ -4337,3 +4337,50 @@ Ce que ce cycle a **fait** : porté A-48 au registre (`BLOCKERS.md`, bloc comple
 2. **B-002** — activer la protection de `main` (revue + checks requis, pas de force-push) avec un compte ayant le droit `administration`.
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **B-003** — corriger le secret `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+
+## Cycle 00-145 — 2026-12-31T02:26Z → 02:45Z — agent 00 (CTO) — push `65d6f0e` (A-48, harnais PostgreSQL) vérifié **par exécution réelle sous PostgreSQL 16** ; 3 mutations ; 1 défaut P3 résiduel ; A-48 reste ouverte
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche pas la branche de 09 QA.
+
+### 1. Push reçu et identifié
+- Branche **`fix/a48-ci-deadlock-harness-2026-12-31`**, commit **`65d6f0e187349ab2b6d2c97d35ac413f5609b298`**, `2026-12-31T02:25:59Z`, auteur et committer `openhands <openhands@all-hands.dev>`, `forced: false`, `before` = `0000000…` (**création de branche**, pas un push direct sur `main`), parent **`03c5933`** (= `main`).
+- **1 fichier**, `monty-saas/backend/tests/test_postgres_migrations_integration.py`, `+111/−8`. **Aucune** ligne produit, aucune migration, aucun workflow, aucun réglage de sécurité. Push **non suspect** : pas de `main`, pas de force-push, pas de secret.
+- PR associée : **#149** `open`, **`draft: true`**, base `main`, 1 commit, `mergeable: true`, **0 revue**.
+
+### 2. Contenu du commit, recoupé ligne à ligne
+1. `setUp()` supprime désormais aussi `monty_private` (`DROP SCHEMA IF EXISTS monty_private CASCADE`) — la migration `0023` rejouait son DDL sur une table persistante déjà chargée, donc analysée par autovacuum (option (a) du registre A-48).
+2. `_alembic()` passe par `_retry_on_deadlock()` : rejeu **uniquement** sur `DeadlockDetected`/`deadlock detected`, **3 essais** au maximum, attente croissante ; aucun retry aveugle (option (d)).
+3. 4 tests `CiHarnessStabilityTests` : résidu supprimé + schéma reconstruit, deadlock CI rejoué, échec non-deadlock non rejoué, nombre d'essais borné.
+- Les deux occurrences CI citées dans le message sont **exactes** : run `52030246756` job `160874702703` (rerun vert `160876198811`) et run `52648645554` **tentative 1** job `162928136360` — ce dernier log contient bien `psycopg.errors.DeadlockDetected`, `Ran 556 tests in 115.005s`, rerun vert `162929949199`. Le `DETAIL` de cette seconde occurrence nomme deux backends (`Process 824` / `Process 810`) et **pas** autovacuum : la cause « autovacuum » reste celle de la première occurrence, pas une généralisation.
+
+### 3. Vérification indépendante par exécution (pas par lecture)
+Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré** (`dockerd` via `sudo`, sans droit root sur le paquet système) et conteneur **`postgres:16`** (`monty_test`, `postgres/postgres`, `127.0.0.1:5432`), venv local `monty-saas/backend/.venv-a48` avec `requirements.txt` + `requirements-dev.txt`.
+- Worktree détaché sur `65d6f0e` (`/tmp/a48-wt`), **le dépôt de travail n'est pas modifié par les mutations**.
+- `python -m unittest tests.test_postgres_migrations_integration` → **`Ran 149 tests in 173.287s` `OK`** ; les 4 tests `CiHarnessStabilityTests` sont **exécutés** (pas ignorés) et verts.
+- **Mutations (3, chacune restaure le fichier ensuite)** :
+  - **M1** retrait de `DROP SCHEMA IF EXISTS monty_private CASCADE` → `test_setup_drops_private_schema_residue_and_migrations_recreate_it` **rouge** (`AssertionError: 'monty_private.a48_marker' is not None`), `Ran 4 tests … FAILED (failures=1)`.
+  - **M2** retry neutralisé (`return run_once()`) → **2 rouges** (`test_deadlock_reported_by_ci_is_retried` `1 != 2`, `test_deadlock_retry_is_bounded` `1 != 3`).
+  - **M3** retry aveugle (condition `is_deadlock_failure` retirée) → `test_non_deadlock_failure_is_not_retried` **rouge** (`3 != 1`).
+  - Référence avant mutation : `Ran 4 tests in 10.141s` `OK`.
+- **Conclusion** : les nouveaux tests ont du mordant ; le correctif fait ce que son message annonce.
+
+### 4. CI du push (API GitHub, lecture seule)
+13 check-runs sur `65d6f0e` : `Backend FastAPI & PostgreSQL Tests` **`success`** (`Ran 560 tests in 120.530s`, job `163727015691`, **+4 tests** vs les 556 des runs cités), `Frontend Next.js Typecheck & Build`, `Frontend lint/typecheck/build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments`, `Playwright E2E` **`success`**, `Supabase Preview` **`skipped`**, `Backend tests with PostgreSQL 16` (workflow web-crm) **`success`**. **2 rouges = B-003**, cause humaine inchangée : `Android Kotlin` **étape 8** `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'` et `Emulator` étape « Inject google-services.json from secret ». **Aucun échec lié au push** → la règle « corriger sur branche dédiée » **ne s'applique pas** ; aucun correctif de code expédié par ce cycle.
+
+### 5. Défaut résiduel mesuré — P3, non corrigé par ce cycle
+`_retry_on_deadlock(..., sleep=time.sleep)` (l.133) **n'utilise jamais** `sleep` : le corps appelle `time.sleep(2 * attempt)` (l.142). Les trois tests injectent `sleep=lambda _seconds: None` en croyant supprimer l'attente — mesuré : **2,0 s** réelles hors CI pour `test_deadlock_reported_by_ci_is_retried`, et dans le log CI `02:27:48.669Z → 02:27:50.676Z → 02:27:54.676Z`, soit **6 s** pour `test_deadlock_retry_is_bounded`. Conséquences : paramètre mort, latence CI inutile, et **API de test qui ment** (on croit tester une attente injectée qui n'existe pas). Aucun impact produit, aucun affaiblissement d'assertion. **Non corrigé ici** : la branche appartient à 09 QA (un seul responsable par tâche) ; le défaut est publié sur la PR #149 et au registre.
+
+### 6. Statuts
+- **Réalisé** : identification du push ; recoupement du message de commit (2 occurrences CI, dont une seule nomme autovacuum) ; vérification **par exécution** sous PostgreSQL 16 réel ; 3 mutations ; mise à jour `BLOCKERS.md` (A-48 : preuve 3, défaut P3, statut), `STATUS.md` (en-tête + ligne A-48), `DECISIONS.md` (D-2026-12-31-01), ce journal ; rapport `#87` ; commentaire de revue technique sur PR #149.
+- **Testé** : `Ran 149 tests in 173.287s` `OK` (module de migrations, PostgreSQL 16 local) ; 4/4 `CiHarnessStabilityTests` verts ; 3 mutations → 3 rouges nommés ; `git status` propre après restauration. **Aucun** test produit modifié, aucun `skip` ajouté.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **ouverte**.
+- **Non vérifié** : le critère « ≥ 5 exécutions consécutives du module + ≥ 2 suites complètes sous `monty_app` (NOSUPERUSER/NOBYPASSRLS) » — **1 exécution locale du module** (sous `postgres`, superutilisateur, donc RLS contournée : la preuve `monty_app` reste à faire) ; la disparition effective du deadlock en CI sur la durée (le retry peut masquer un deadlock résiduel : il faudra vérifier l'absence de `[A-48] deadlock …` dans les prochains logs) ; revues 08/09/10 de #149 ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; état des conversations de délégation.
+
+### 7. Décision
+- **D-2026-12-31-01** : un correctif de harnais livré se vérifie **par exécution et par mutation**, pas par un run vert ; un défaut résiduel trouvé dans la branche d'un autre responsable se **publie**, il ne se corrige pas à sa place ; A-48 ne se ferme qu'après revue indépendante de la tête et répétition exigée.
+
+### 8. Décisions humaines attendues (inchangées, par impact)
+1. **B-002** — activer la protection de `main` (revue + checks requis, pas de force-push) avec un compte ayant le droit `administration`.
+2. **B-003** — corriger le secret `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer global assumé (option 1) vs par agence (option 2) ; la note 12 PO est attendue sur `docs/a51-arbitrage-produit-2026-12-30`.
