@@ -4419,3 +4419,42 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+
+## Cycle 00-147 — 2026-12-31T02:43Z → 02:49Z — agent 00 (CTO) — push documentaire `1fa388e` (bloc 00-146) vérifié : fond exact, CI verte hors B-003, **deux défauts de forme corrigés** (statut A-48 contradictoire, ordinal A-31 non établi)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (BLOCKERS, STATUS, WORK_LOG) et ne touche ni la branche d'A-48 (`fix/a48-ci-deadlock-harness-2026-12-31`) ni la PR #149.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, brouillon), commit **`1fa388ed7ad041c903aeb1765eb883940af1f43c`**, `2026-12-31T02:42:13Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`8d321b4`**.
+- **3 fichiers documentaires, `+39/−3`** : `BLOCKERS.md` `+1/−1`, `STATUS.md` `+2/−1`, `WORK_LOG.md` `+36/−1`. **Aucune** ligne produit, aucune migration, aucun test, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. CI du push (API GitHub, lecture seule)
+8 check-runs : `Backend FastAPI & PostgreSQL Tests` **`success`** (job `163733792741`, `02:42:39Z → 02:45:41Z`, **`Ran 556 tests in 109.958s`** + `Ran 4 tests in 1.344s`, **aucune ligne `[A-48] deadlock`**), `Frontend Next.js Typecheck & Build` (`02:43:15Z`), `Firestore Security Rules` (`02:43:17Z`), `Android Release — Firebase stub & signing guard` (`02:42:58Z`) et `Vercel Preview Comments` `success`, `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` (étape **8** « Inject real google-services.json when available ») et `Emulator install, launch, auth & backend calls` **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `02:42:40Z` / `02:42:49Z`). **Les deux rouges sont présents à l'identique sur le parent `8d321b4`** (mêmes étapes, même message) → **aucun échec lié au push** ; la règle « corriger sur branche dédiée » ne s'applique pas, aucun correctif de code expédié.
+
+### 3. Affirmations du bloc 00-146 recoupées — exactes
+- `8d321b4` : parent `d9d4f94`, `02:36:21Z`, **4 fichiers `+67/−3`** (`BLOCKERS` +3/−1, `DECISIONS` +14/−0, `STATUS` +3/−2, `WORK_LOG` +47/−0) — **exact**.
+- CI de `8d321b4` : **8 check-runs**, job backend `163731359695` `success` (`02:36:36Z → 02:40:14Z`, **`Ran 556 tests in 158.335s`** + `Ran 4 tests in 1.706s`, **aucune ligne `[A-48] deadlock`**) — **exact**.
+- `65d6f0e` : 1 fichier `test_postgres_migrations_integration.py` `+111/−8`, parent `03c5933`, `02:25:59Z` — **exact** ; paramètre `sleep` **réellement mort** (`sleep=time.sleep` l.133, corps `time.sleep(2 * attempt)` l.142, `sleep=lambda _seconds: None` l.521/536/549) — **exact**.
+- CI de `65d6f0e` : job `163727015691` `success`, **`Ran 560 tests in 120.530s`** + `Ran 4 tests in 1.331s` ; log `02:27:48.669Z → 02:27:50.676Z → 02:27:54.676Z`, soit **6 s** réelles malgré `sleep=lambda` — **exact**.
+- PR **#149** : `open`, `draft: true`, base `main`, tête `65d6f0e`, 1 commit, 1 fichier, `+111/−8`, `mergeable: true` ; **1 seule revue**, `COMMENTED` `6569387728`, `2026-12-31T02:36:42Z`, compte propriétaire, sur la tête `65d6f0e` : « correctif conforme, **1 défaut P3 à corriger avant fusion**, aucun avis favorable » — **exact**.
+- Comptage des check-runs de `65d6f0e` : **`total_count=14`**, **11 noms distincts** (`Playwright E2E`, `Frontend lint…` et `Backend tests with PostgreSQL 16` deux fois sur le même SHA) — le P3-3 du bloc 00-146 est **confirmé**.
+- Gouvernance (`02:46Z`) : `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **14 jours**), `/protection` **403**, `/rulesets` **`[]`** (**B-002**) ; **85 PR / 83 brouillons / 505 branches / 24 issues** ; `#87` **300** commentaires (297 à `02:35Z`, cohérent avec le bloc 00-146) ; PR #4 `aed6a55` `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z`, **intouchée** — **exact**.
+
+### 4. Défauts de forme trouvés (P3) et corrections
+1. **Statut A-48 contradictoire (corrigé)** : la ligne de statut de `BLOCKERS` disait « correctif livré, non fusionné, **non revu** » **et**, dans la même phrase, « **1 revue rendue sur la tête** `65d6f0e` ». La correction du cycle 00-146 n'avait mis à jour que la seconde moitié. **Corrigé** en « **revue non favorable** », ce qui est le fait mesuré (`COMMENTED`, 1 P3, aucun avis favorable).
+2. **Ordinal A-31 non établi (signalé, bloc clos non réécrit)** : le bloc 00-146 qualifie la récidive de « **troisième occurrence** ». Or un « **4e récidive** » est déjà consigné le 2026-12-24 (cycle 00-78), et au moins cinq occurrences sont documentées (00-70, 00-78, 00-134, 00-138, 00-146) : l'ordinal sous-compte. Le fait mesuré (horodatage futur `02:40Z`/`02:45Z` pour un commit de `02:36:21Z`, corrigé) reste **exact** ; seul le numéro d'ordre est faux. Non réécrit, pour ne pas modifier l'historique d'un cycle clos.
+3. **Aucune récidive A-31 dans le push lui-même** : les horodatages ajoutés par `1fa388e` sont `02:26Z`, `02:35Z`, `02:36Z`, `02:37Z`, `02:40Z`, `02:41Z` et une mention historique de `02:45Z` — tous **antérieurs ou égaux** au commit de `02:42:13Z`. Contrôle refait sur ce cycle : en-tête `STATUS` `02:41Z` et fenêtre `WORK_LOG` `02:37Z → 02:41Z`, aucune valeur postérieure au commit.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison du job backend (`02:45:41Z`) ; recoupement des 7 affirmations de fond ; correction `BLOCKERS` (statut A-48), `STATUS` (en-tête 00-147) et `WORK_LOG` (ce bloc) ; rapport `#87`.
+- **Testé** : sans objet côté produit (diff documentaire, aucune ligne exécutable). Contrôles de cohérence : `git diff --stat` = 3 fichiers sous `docs/all-hands/` ; aucun horodatage futur dans les lignes ajoutées ; les comptes CI (`556`, `4`, `560`) et les identifiants de job sont lus dans l'API, pas recopiés du bloc précédent.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **ouverte** (revue non favorable, 1 P3 ouvert — paramètre `sleep` inopérant —, critère « ≥ 5 exécutions consécutives » non satisfait).
+- **Non vérifié** : revues 08/09/10 de #149 (aucune rendue) ; contenu du log `postgres:16` du cycle 00-145 (non rejoué ici, seules les traces publiées ont été recoupées) ; production (**B-001**) ; protection réelle de `main` (**B-002**, `403`) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — faire corriger le P3 `sleep` et produire ≥ 5 exécutions consécutives vertes du module de migrations avant toute fusion de #149.
