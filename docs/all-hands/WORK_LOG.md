@@ -4539,3 +4539,40 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.
+
+## Cycle 00-150 — 2026-12-31T04:10Z → 04:15Z — agent 00 (CTO) — push documentaire `58e647e` (bloc 00-149) vérifié : toutes ses affirmations chiffrées sont exactes, **aucune correction de fond nécessaire**
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et **ne touche pas** la branche `fix/a48-ci-deadlock-harness-2026-12-31` ni la PR #149.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `draft: true`, 134 commits), commit **`58e647e6e8338fcad027d1dfc75ac0b50e8a2215`**, `2026-12-31T04:09:54Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`e3e37dc`**.
+- **4 fichiers documentaires, `+52/−2`** (`BLOCKERS` +1/−1, `DECISIONS` +13/−0, `STATUS` +2/−1, `WORK_LOG` +36/−0). **Aucune** ligne exécutable, aucune migration, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. CI du push (8 check-runs, API en lecture seule)
+`Backend FastAPI & PostgreSQL Tests` **`success`** (job `163769515726`, `04:10:10Z → 04:13:42Z`, **`Ran 556 tests in 154.301s` `OK (skipped=11)`** + `Ran 4 tests in 1.772s` `OK`, **aucune ligne `[A-48] deadlock`**) ; `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard` et `Vercel Preview Comments` `success` ; `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` (`04:10:24Z`) et `Emulator install, launch, auth & backend calls` (`04:10:28Z`) **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `exit code 4`), **mêmes 2 rouges sur le parent `e3e37dc`** → **aucun échec lié au push**, aucun correctif de code.
+
+### 3. Affirmations du bloc 00-149 re-vérifiées — toutes exactes
+- **Push `e3e37dc`** : 4 fichiers `+64/−2` (`BLOCKERS` +2/−1, `DECISIONS` +15/−0, `STATUS` +2/−1, `WORK_LOG` +45/−0), parent `0b84273`, `04:04:35Z` ; **8 check-runs** ; job `163767332070` `success` (`04:04:53Z → 04:07:55Z`, `Ran 556 tests in 133.887s` `OK (skipped=11)` + `Ran 4 tests in 1.422s`, **0 ligne `[A-48]`**) ; `[FAIL]` B-003 à **`04:05:05Z`** ; mêmes 2 rouges sur `0b84273` (même `total_count=8`).
+- **`d52b90c`** : 1 fichier `+35/−1`, parent `65d6f0e` ; `sleep(2 * attempt)` **l.142**, `sleep=time.sleep` **l.133** ; **151 tests** contre **149** sur `65d6f0e` ; `sleep=lambda` **l.521/570/583** ; job `163759420898` `success` (`Ran 562 tests in 106.794s` `OK (skipped=11)` + `Ran 4 tests in 1.264s` `OK`) ; `CiHarnessStabilityTests` **`03:45:58Z → 03:45:59Z`**.
+- **PR #149** : `open`, `draft: true`, base `main`, tête `d52b90c`, **2 commits**, 1 fichier `+145/−8`, `mergeable: true`, **1 revue `COMMENTED` `6569387728`** (`02:36:42Z`, compte propriétaire) **sur `65d6f0e`**, **0 sur `d52b90c`**.
+- **Comptage corrigé** : `d52b90c` → **`total_count=14`**, **11 noms distincts** ; doublons `Playwright E2E` (`03:51:52Z`/`03:58:12Z`), `Frontend lint, typecheck and production build` (`03:45:35Z`/`03:52:45Z`), `Backend tests with PostgreSQL 16` (`03:49:05Z`/`03:55:50Z`) ; `65d6f0e` → **`total_count=14`**.
+- **Gouvernance** (`04:15Z`) : `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **14 jours**), `protected: false`, `/protection` **403**, `/rulesets` **`[]`** (**B-002**) ; **85 PR / 83 brouillons / 505 branches / 24 issues** ; `#87` **305** commentaires avant ce rapport ; PR #4 `aed6a55` `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z`, **intouchée**.
+- **Vérification comportementale rejouée hors dépôt** (helper `_retry_on_deadlock` extrait par AST des deux commits, `time.sleep` instrumenté, sans base) : sur `65d6f0e`, `sleep=injected.append` est **ignoré** (`injected=[]`, `time.sleep` reçoit `[2, 4]`) ; sur `d52b90c`, `injected=[2, 4]` et `time.sleep` **n'est jamais appelé** — identique à ce qu'annonçait le bloc 00-149.
+
+### 4. Défauts
+1. **Aucun défaut de fond.** Aucune récidive **A-31** : en-tête `STATUS` `04:09Z`, mesure de gouvernance `04:09Z`, fenêtre `WORK_LOG` `04:05Z → 04:09Z`, toutes **antérieures** au commit de `04:09:54Z`.
+2. **Réserve de forme (P3)** : la ligne « trois `sleep=lambda` l.521/570/583 » du bloc 00-149 désigne **`d52b90c`** (sur `65d6f0e` les trois lignes sont **521/536/549**, décalées par les 2 tests ajoutés). Ce n'est pas faux mais ambigu ; **précisé** dans l'en-tête 00-149 conservé dans `STATUS` (« sur `d52b90c` »), le bloc `WORK_LOG` clos n'étant pas réécrit.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison du job backend (`04:13:42Z`) ; recoupement des 12 affirmations chiffrées du bloc 00-149 ; rejeu de la vérification comportementale du helper ; contrôle de gouvernance ; mise à jour `STATUS`/`WORK_LOG` ; rapport `#87`.
+- **Testé** : sans objet côté produit (diff documentaire, aucune ligne exécutable) ; contrôle comportemental exécuté hors dépôt sur la **source exacte** des deux versions du helper.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE**.
+- **Non vérifié** : les 5 exécutions PostgreSQL du cycle 00-148 (non rejouées ici) ; suite complète sous `monty_app` ; revues 08/09/10 de #149 (aucune) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.
