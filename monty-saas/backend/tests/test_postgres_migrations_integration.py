@@ -121,6 +121,30 @@ PG_SKIP_REASON = (
     "vers une base dont le nom finit par _test)"
 )
 
+DEADLOCK_ATTEMPTS = 3
+
+
+def is_deadlock_failure(stderr: str) -> bool:
+    """Un deadlock (SQLSTATE 40P01) est un échec de sérialisation, pas une régression produit."""
+    lowered = (stderr or "").lower()
+    return "deadlockdetected" in lowered or "deadlock detected" in lowered
+
+
+def _retry_on_deadlock(run_once, *, label: str = "", attempts: int = DEADLOCK_ATTEMPTS, sleep=time.sleep):
+    """Rejoue une commande qui a échoué sur un deadlock, un nombre d'essais borné.
+
+    Aucun retry aveugle : seul un échec 40P01 est rejoué, et la dernière tentative est
+    rendue telle quelle si elle échoue encore.
+    """
+    result = run_once()
+    attempt = 1
+    while attempt < attempts and result.returncode != 0 and is_deadlock_failure(result.stderr):
+        time.sleep(2 * attempt)
+        attempt += 1
+        print(f"[A-48] deadlock sur « {label} », reprise {attempt}/{attempts}", file=sys.stderr)
+        result = run_once()
+    return result
+
 
 @unittest.skipUnless(PG_AVAILABLE, PG_SKIP_REASON)
 class PostgresIntegrationBase(unittest.TestCase):
@@ -135,19 +159,28 @@ class PostgresIntegrationBase(unittest.TestCase):
                 cur.execute("DROP SCHEMA IF EXISTS public CASCADE")
                 cur.execute("CREATE SCHEMA public")
                 cur.execute("GRANT ALL ON SCHEMA public TO PUBLIC")
+                # `monty_private` survivait d'un test à l'autre : la migration 0023
+                # rejouait alors son DDL (CREATE TABLE IF NOT EXISTS) sur une table
+                # déjà chargée par les tests précédents, donc analysée par autovacuum,
+                # d'où des `DeadlockDetected` sans cause produit (A-48).
+                cur.execute("DROP SCHEMA IF EXISTS monty_private CASCADE")
 
     # --- helpers -----------------------------------------------------------
     def _alembic(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         env["DATABASE_URL_SYNC"] = _sync_dsn()
-        result = subprocess.run(
-            [sys.executable, "-m", "alembic", *args],
-            cwd=BACKEND_DIR,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=240,
-        )
+
+        def _run_once() -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, "-m", "alembic", *args],
+                cwd=BACKEND_DIR,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+
+        result = _retry_on_deadlock(_run_once, label=f"alembic {' '.join(args)}")
         if result.returncode != 0:
             self.fail(f"alembic {' '.join(args)} a échoué:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}")
         if args and args[0] == "upgrade":
@@ -447,6 +480,76 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
             "SELECT prosrc FROM pg_proc WHERE proname = 'monty_submit_public_lead'"
         )[0]
         self.assertIn("agency_notifications", function_body)
+
+
+class CiHarnessStabilityTests(PostgresIntegrationBase):
+    """A-48 : le harnais ne doit ni laisser de résidu privé, ni échouer sur un deadlock."""
+
+    def test_setup_drops_private_schema_residue_and_migrations_recreate_it(self) -> None:
+        self._alembic("upgrade", "head")
+        self._execute("CREATE TABLE IF NOT EXISTS monty_private.a48_marker (id integer)", as_super_admin=True)
+        self._execute("INSERT INTO monty_private.a48_marker VALUES (1)", as_super_admin=True)
+        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.a48_marker")[0][0], 1)
+
+        # Séquence réelle d'un test suivant : setUp() puis montée de schéma.
+        self.setUp()
+        self._alembic("upgrade", "head")
+
+        (marker,) = self._fetchall("SELECT to_regclass('monty_private.a48_marker')")[0]
+        self.assertIsNone(marker)
+        (secrets,) = self._fetchall("SELECT to_regclass('monty_private.rls_context_secrets')")[0]
+        self.assertIsNotNone(secrets)
+        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.rls_context_secrets")[0][0], 1)
+
+    def test_deadlock_reported_by_ci_is_retried(self) -> None:
+        ci_stderr = (
+            "psycopg.errors.DeadlockDetected: deadlock detected\n"
+            "DETAIL:  Process 1506 waits for AccessExclusiveLock on relation 17951 of database 5; "
+            "blocked by process 1415.\n"
+            "Process 1415 waits for ShareLock on transaction 2302; blocked by process 1506."
+        )
+        results = [
+            subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="OK", stderr=""),
+        ]
+        calls = []
+
+        def run_once():
+            calls.append(1)
+            return results[len(calls) - 1]
+
+        result = _retry_on_deadlock(run_once, label="alembic upgrade head", sleep=lambda _seconds: None)
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(is_deadlock_failure(ci_stderr))
+
+    def test_non_deadlock_failure_is_not_retried(self) -> None:
+        calls = []
+
+        def run_once():
+            calls.append(1)
+            return subprocess.CompletedProcess(
+                args=[], returncode=1, stdout="", stderr="psycopg.errors.UndefinedTable: relation absente"
+            )
+
+        result = _retry_on_deadlock(run_once, sleep=lambda _seconds: None)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result.returncode, 1)
+
+    def test_deadlock_retry_is_bounded(self) -> None:
+        ci_stderr = "psycopg.errors.DeadlockDetected: deadlock detected"
+        calls = []
+
+        def run_once():
+            calls.append(1)
+            return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr)
+
+        result = _retry_on_deadlock(run_once, attempts=3, sleep=lambda _seconds: None)
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result.returncode, 1)
 
 
 class SecurityDefinerFunctionTests(PostgresIntegrationBase):
