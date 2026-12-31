@@ -4458,3 +4458,48 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — faire corriger le P3 `sleep` et produire ≥ 5 exécutions consécutives vertes du module de migrations avant toute fusion de #149.
+
+## Cycle 00-148 — 2026-12-31T03:45Z → 04:04Z — agent 00 (CTO) — push `d52b90c` (A-48, paramètre `sleep`) vérifié **par exécution (5 runs consécutifs) et par mutation** : P3 fermé, **A-48 reste ouverte** (0 revue sur la tête, aucune suite sous `monty_app`)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et **ne touche pas** la branche `fix/a48-ci-deadlock-harness-2026-12-31` ni la PR #149.
+
+### 1. Push reçu et identifié
+- Branche **`fix/a48-ci-deadlock-harness-2026-12-31`** (**pas `main`** ; tête de la PR **#149**, `draft: true`), commit **`d52b90cf7cbfd2c70a6480bb90246bbf1d209086`**, `2026-12-31T03:29:38Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`65d6f0e`**.
+- **1 fichier, `+35/−1`** : `monty-saas/backend/tests/test_postgres_migrations_integration.py`. **Aucune** ligne produit, aucune migration, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. Contenu du commit — exact, et il ferme bien le P3 du cycle 00-145
+- `_retry_on_deadlock` : `time.sleep(2 * attempt)` → **`sleep(2 * attempt)`** (l.142) ; signature inchangée (`sleep=time.sleep`, l.133) → le paramètre injectable devient **effectif**.
+- Deux tests ajoutés : `test_retry_injects_sleep_instead_of_waiting_for_real` (délais `(2, 4)` pour `attempts=3`, durée totale < 1 s) et `test_single_attempt_never_sleeps` (aucun appel) → **149 → 151 tests** (`grep -c "    def test_"`).
+- Les trois tests préexistants passent toujours `sleep=lambda _seconds: None` (l.521/570/583) : ils cessent enfin d'attendre pour de vrai.
+
+### 3. CI du push (API GitHub, lecture seule)
+11 check-runs : `Backend FastAPI & PostgreSQL Tests` **`success`** (job `163759420898`, `03:44:46Z → 03:47:30Z`, **`Ran 562 tests in 106.794s` `OK (skipped=11)`** + `Ran 4 tests in 1.264s` `OK`) ; la classe `CiHarnessStabilityTests` passe en **1,3 s** (`03:45:58Z → 03:45:59Z`) là où elle consommait **6 s** d'attente réelle sur `65d6f0e` ; `Frontend Next.js Typecheck & Build`, `Frontend lint, typecheck and production build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` `success`, `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `03:44:59Z`), **identiques sur le parent `65d6f0e`** (runs `52886242321`/`52886242310`) → **aucun échec lié au push** ; aucun correctif de code expédié, conformément à la règle.
+
+### 4. Vérification indépendante par exécution — PostgreSQL 16.2 sans root
+- Environnement : **binaires PostgreSQL 16.2 embarqués** (jar `embedded-postgres-binaries-linux-amd64:16.2.0`, `tar -xJ`), `initdb` + `pg_ctl` en utilisateur non privilégié (**ni Docker ni root disponibles dans cette session**), base `monty_test`, worktree détaché sur `d52b90c`, `psycopg[binary]==3.2.3`.
+- `python -m unittest tests.test_postgres_migrations_integration` → **`Ran 151 tests in 157.164s` `OK`**.
+- **5 exécutions consécutives vertes** : **157,164 / 160,164 / 158,023 / 158,211 / 160,010 s**, `Ran 151 tests` `OK` à chaque fois.
+- **Absence de reprise réelle** : la 5e exécution ne contient que **5 lignes `[A-48] deadlock`**, toutes produites par les 3 tests synthétiques (4 × libellé vide + 1 × « alembic upgrade head ») — aucune reprise provoquée par un vrai deadlock.
+- **Mutation M1** : `sleep(2 * attempt)` → `time.sleep(2 * attempt)` → `CiHarnessStabilityTests` **`FAILED (failures=1)`**, `AssertionError: Lists differ: [] != [2, 4]` ; durée de la classe **2,032 s → 16,006 s** (l'attente réelle revient). Fichier restauré (`git checkout --`), `git status` propre.
+- **Nuance de preuve (P3)** : le message de commit annonce « 5 exécutions, 142–148 s chacune » ; mesuré ici **157–160 s** par exécution. Le **compte `151 tests` est exact** ; seul l'intervalle de durée n'est pas reproduit (machine et charge différentes). Non bloquant, mais la revendication est plus précise qu'elle ne devrait.
+
+### 5. Ce qui reste ouvert sur A-48 (aucun GO)
+1. **0 revue sur `d52b90c`** : la seule revue (`COMMENTED` `6569387728`) porte sur `65d6f0e` ; son P3 est fermé (mutation), mais une revue 08/09/10 de la **tête courante** reste requise.
+2. **Aucune suite complète sous `monty_app`** (NOSUPERUSER/NOBYPASSRLS) : les 5 exécutions ci-dessus sont sous superutilisateur `monty`, donc RLS contournée — critère « ≥ 2 suites complètes sous `monty_app` » **non satisfait**.
+3. **Base `main` non protégée** (**B-002** : `/protection` **403**, `/rulesets` **`[]`**) et PR #149 **brouillon** : aucune fusion possible sans décision humaine.
+4. Le critère « **≥ 5 exécutions consécutives du module** » est en revanche **satisfait localement** (5/5, aucune reprise réelle) ; il l'est aussi côté CI pour la tête (`Backend` vert, aucune ligne `[A-48]` hors tests synthétiques).
+
+### 6. Statuts
+- **Réalisé** : identification du push ; lecture du diff et du helper ; CI relevée jusqu'à terminaison ; **vérification par exécution** (5 runs) et **mutation** ; mise à jour `BLOCKERS` (A-48 : preuve 4 + statut), `STATUS` (en-tête 00-148), `WORK_LOG` (ce bloc), `DECISIONS` (**D-2026-12-31-02**) ; rapport `#87`.
+- **Testé** : PostgreSQL 16.2 réel, module de migrations `151/151` × 5, mutation M1 rouge nommé ; CI `d52b90c` lue dans l'API et dans les logs de jobs.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE**.
+- **Non vérifié** : revues 08/09/10 de #149 (aucune) ; suite complète sous `monty_app` ; le nombre exact de runs revendiqué par l'auteur (5) — non traçable dans l'API, seuls mes propres 5 runs sont attestés ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 7. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.
+
