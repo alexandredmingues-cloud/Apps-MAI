@@ -4338,7 +4338,7 @@ Ce que ce cycle a **fait** : porté A-48 au registre (`BLOCKERS.md`, bloc comple
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **B-003** — corriger le secret `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
 
-## Cycle 00-145 — 2026-12-31T02:26Z → 02:45Z — agent 00 (CTO) — push `65d6f0e` (A-48, harnais PostgreSQL) vérifié **par exécution réelle sous PostgreSQL 16** ; 3 mutations ; 1 défaut P3 résiduel ; A-48 reste ouverte
+## Cycle 00-145 — 2026-12-31T02:26Z → 02:36Z — agent 00 (CTO) — push `65d6f0e` (A-48, harnais PostgreSQL) vérifié **par exécution réelle sous PostgreSQL 16** ; 3 mutations ; 1 défaut P3 résiduel ; A-48 reste ouverte
 
 **Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche pas la branche de 09 QA.
 
@@ -4384,3 +4384,38 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 2. **B-003** — corriger le secret `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer global assumé (option 1) vs par agence (option 2) ; la note 12 PO est attendue sur `docs/a51-arbitrage-produit-2026-12-30`.
+
+## Cycle 00-146 — 2026-12-31T02:37Z → 02:41Z — agent 00 (CTO) — push documentaire `8d321b4` (bloc 00-145) vérifié : fond exact, **deux défauts de forme corrigés** (A-31 récidive, état de revue périmé)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (BLOCKERS, STATUS, WORK_LOG) et ne touche ni la branche d'A-48 (`fix/a48-ci-deadlock-harness-2026-12-31`) ni celle de la PR #149.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, brouillon), commit **`8d321b43fa92ab9e5f95290aa6e81e40a9a4ebca`**, `2026-12-31T02:36:21Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`d9d4f94`**.
+- **4 fichiers documentaires, `+67/−3`** : `BLOCKERS.md` `+3/−1`, `DECISIONS.md` `+14/−0`, `STATUS.md` `+3/−2`, `WORK_LOG.md` `+47/−0`. **Aucune** ligne produit, aucune migration, aucun test, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. CI du push (API GitHub, lecture seule)
+8 check-runs : `Backend FastAPI & PostgreSQL Tests` **`success`** (job `163731359695`, `02:36:36Z → 02:40:14Z`, **`Ran 556 tests in 158.335s`** + `Ran 4 tests in 1.706s`, **aucune ligne `[A-48] deadlock`** dans le log), `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard`, `Vercel Preview Comments` **`success`**, `Supabase Preview` **`skipped`** ; `Android Kotlin Unit Tests & Firebase Config Check` (étape 8 « Inject real google-services.json when available ») et `Emulator install, launch, auth & backend calls` **`failure` = B-003** (secret Firebase, cause humaine). **Les deux rouges sont identiques sur le parent `d9d4f94`** → **aucun échec lié au push** ; la règle « corriger sur branche dédiée » ne s'applique pas, aucun correctif de code expédié.
+
+### 3. Affirmations du bloc 00-145 recoupées — exactes
+- `65d6f0e` : 1 fichier `monty-saas/backend/tests/test_postgres_migrations_integration.py`, `+111/−8`, parent `03c5933` — **exact**.
+- Défaut P3 `sleep` : `_retry_on_deadlock(..., sleep=time.sleep)` **l.133**, corps `time.sleep(2 * attempt)` **l.142**, trois `sleep=lambda _seconds: None` **l.521/536/549** — **exact** (paramètre réellement inopérant).
+- CI de `65d6f0e` : job `163727015691` `success`, **`Ran 560 tests in 120.530s`** + `Ran 4 tests in 1.331s` — **exact** ; log : `02:27:48.669Z` → `02:27:50.676Z` → `02:27:54.676Z`, soit **6 s** réelles malgré `sleep=lambda` — **exact**.
+- Gouvernance : `main` `03c5933` (`2026-12-17T00:17:58Z`, 14 jours), **85 PR / 83 brouillons / 505 branches / 24 issues**, PR #4 `aed6a55` `open`+`draft` **intouchée** — **exact** ; PR #149 `open`, `draft: true`, base `main`, 1 commit, `+111/−8`, `mergeable: true` — **exact**.
+
+### 4. Défauts de forme trouvés (P3) et corrections
+1. **A-31 récidive (troisième occurrence)** : `STATUS` était daté `2026-12-31T02:40Z` et la fenêtre du bloc `WORK_LOG` allait jusqu'à `02:45Z`, soit **4 et 9 min après** l'horodatage du commit `02:36:21Z` — impossible. **Corrigés** : en-tête `STATUS` et fenêtre `WORK_LOG` ramenés à `02:36Z` (dernière mesure réelle du cycle 00-145 : `02:35Z`).
+2. **État de revue périmé 21 s après le commit** : le bloc 00-145 affirme « PR #149 : **0 revue** » / « aucune revue sur la tête » ; la revue **`COMMENTED` `6569387728`** a été soumise à **`02:36:42Z`** sur la tête **`65d6f0e`** (compte propriétaire) : *correctif conforme, **1 P3 à corriger avant fusion**, **aucun avis favorable***. Le §6 du même bloc annonçait d'ailleurs « commentaire de revue technique sur PR #149 » → contradiction interne. **Corrigés** : `STATUS` (en-tête 00-145) et `BLOCKERS` (statut A-48) portent désormais l'état réel : 1 revue sur la tête, non favorable, aucune revue 08/09/10.
+3. **Écart de comptage (P3, non corrigé)** : le §4 du bloc 00-145 annonce **13 check-runs** sur `65d6f0e` ; l'API en rend **14** (`total_count=14`, **11 noms distincts**, `Playwright E2E`, `Frontend lint…` et `Backend tests with PostgreSQL 16` apparaissant deux fois sur le même SHA). Signalé ici plutôt que réécrit dans le bloc, pour ne pas réécrire l'historique d'un cycle clos.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (attente du job backend) ; recoupement des 4 affirmations de fond et des 2 défauts de forme ; corrections `STATUS` (en-tête 00-146 + état de revue du 00-145), `BLOCKERS` (statut A-48), `WORK_LOG` (fenêtre 00-145 + ce bloc) ; rapport `#87`.
+- **Testé** : sans objet côté produit (diff documentaire). Contrôle de cohérence : aucun horodatage futur dans les lignes modifiées (`02:36Z`/`02:41Z` ≤ heure de commit) ; `git diff --stat` = 3 fichiers, `docs/all-hands/` seul.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **ouverte** (revue non favorable, 1 P3 ouvert, critère « ≥ 5 exécutions consécutives » non satisfait).
+- **Non vérifié** : le contenu du log `postgres:16` du cycle 00-145 (reproduction non refaite ici : les comptes `Ran 149`/`Ran 560` et les mutations ont été recoupés sur les traces publiées, non rejoués) ; revues 08/09/10 de #149 ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
