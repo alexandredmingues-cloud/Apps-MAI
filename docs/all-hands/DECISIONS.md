@@ -919,3 +919,16 @@ Décide :
 Motifs : ces deux erreurs ne changent aucune décision de fond, mais elles abîment la confiance dans les preuves citées ; le coût du contrôle est d'une requête HTTP et d'un `ref`.
 
 Preuves : `GET /contents/.github/workflows/web-crm-validation.yml?ref=153440e` → l.68 / 101 / 112 / 132 / 133 ; `?ref=d52b90c` → l.69 / 102 / 113 / 133 / 134 ; `GET /pulls/149/reviews` → `6569387728` (`02:36:42Z`, `65d6f0e`) et `6570193747` (`04:26:28Z`, `d52b90c`) ; commit du bloc 00-153 = `153440e`, `04:27:47Z`.
+
+### D-2026-12-31-07 — L'heure d'un en-tête de cycle ne dépasse jamais celle de son commit ; l'absence de récidive A-31 se compare, elle ne s'affirme pas
+
+Contexte : cycle 00-155. Le bloc 00-154 (`15cbfd2`, `2026-12-31T04:33:42Z`) porte un en-tête `STATUS` daté `04:36Z` et une fenêtre `WORK_LOG` `04:28Z → 04:36Z`, soit 2 min 18 s **après** son propre commit. Dans le même paragraphe, le bloc écrit « l'en-tête `STATUS` (`04:33Z`) … antérieures au commit de ce bloc » **et** « Aucune récidive A-31 (en-tête `04:36Z` … toutes antérieures au commit de ce bloc) ». Les deux phrases ne peuvent pas être vraies ; la seconde est fausse. Le commit de suivi `36be56f` (`04:33:53Z`) a corrigé l'heure de mesure du comptage `#87` (`04:34Z` → `04:33Z`) mais a laissé `04:36Z`. C'est la récidive A-31 la plus récente d'une série déjà consignée (cycles 00-70, 00-78, 00-134, 00-138, 00-146, 00-153).
+
+Décide :
+1. **L'heure d'un en-tête de cycle et la borne de sa fenêtre ne dépassent jamais l'heure de commit du bloc** : elles sont écrites au moment de la dernière mesure, et le commit suit immédiatement.
+2. **L'absence de récidive A-31 se prouve par comparaison** : relever tous les horodatages introduits par le bloc et vérifier qu'aucun n'est postérieur à `committer.date` du commit. Une phrase « aucune récidive » sans cette comparaison n'est pas une preuve.
+3. **Deux horodatages contradictoires dans le même bloc sont un défaut, pas une nuance** : la correction porte sur le document vivant (`STATUS`), le bloc clos n'est pas réécrit (D-2026-12-31-03 §3).
+
+Motifs : l'horodatage est la seule preuve d'antériorité d'un cycle sur l'événement qu'il vérifie ; un en-tête futur rend invérifiable tout ce qui en dépend, et l'affirmation inverse transforme une erreur de forme en déclaration fausse.
+
+Preuves : `GET /commits/15cbfd2` → `committer.date = 2026-12-31T04:33:42Z` ; `STATUS.md` à `15cbfd2` → l.3 `2026-12-31T04:36Z` ; `WORK_LOG.md` à `15cbfd2` → titre du bloc 00-154 `04:28Z → 04:36Z` ; `GET /commits/36be56f` → `04:33:53Z`, diff `STATUS` seul (`04:34Z` → `04:33Z`) ; `git diff 15cbfd2 36be56f` → 1 insertion, 1 suppression.
