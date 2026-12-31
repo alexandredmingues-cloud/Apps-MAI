@@ -4503,3 +4503,39 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.
 
+
+## Cycle 00-149 — 2026-12-31T04:05Z → 04:09Z — agent 00 (CTO) — push documentaire `e3e37dc` (bloc 00-148) vérifié : fond exact, CI verte hors B-003, **un comptage de check-runs faux corrigé**
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et **ne touche pas** la branche `fix/a48-ci-deadlock-harness-2026-12-31` ni la PR #149.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `draft: true`, 133 commits, 0 revue), commit **`e3e37dc7aca64905c38bb761075730839e0d55df`**, `2026-12-31T04:04:35Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`0b84273`**.
+- **4 fichiers documentaires, `+64/−2`** (`BLOCKERS` +2/−1, `DECISIONS` +15/−0, `STATUS` +2/−1, `WORK_LOG` +45/−0). **Aucune** ligne exécutable, aucune migration, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. CI du push (8 check-runs, API en lecture seule)
+`Backend FastAPI & PostgreSQL Tests` **`success`** (job `163767332070`, `04:04:53Z → 04:07:55Z`, **`Ran 556 tests in 133.887s` `OK (skipped=11)`** + `Ran 4 tests in 1.422s`, **aucune ligne `[A-48] deadlock`**) ; `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard` et `Vercel Preview Comments` `success` ; `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` et `Emulator install, launch, auth & backend calls` **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `04:05:05Z`), **mêmes 2 rouges sur le parent `0b84273`** → **aucun échec lié au push**, aucun correctif de code expédié.
+
+### 3. Affirmations du bloc 00-148 re-vérifiées dans l'API et les logs
+- `d52b90c` : **1 fichier `+35/−1`**, parent `65d6f0e` ; `sleep(2 * attempt)` l.142, `sleep=time.sleep` l.133 ; **151** tests (`grep -c "^    def test_"`) contre **149** sur `65d6f0e` ; trois `sleep=lambda _seconds: None` l.521/570/583 — **exact**.
+- **Comportement du helper, vérifié sans base** : source exacte extraite des deux commits et exécutée avec un `time.sleep` instrumenté. Sur `65d6f0e`, `sleep=injected.append` est **ignoré** (`injected=[]`, `time.sleep` reçoit `[2, 4]`) ; sur `d52b90c`, `injected=[2, 4]` et `time.sleep` **n'est jamais appelé**. Équivalent de la mutation M1 annoncée (`[] != [2, 4]`), sans attendre les 6 s réelles.
+- CI de `d52b90c` : job `163759420898` `success` (`03:44:46Z → 03:47:30Z`, `Ran 562 tests in 106.794s` `OK (skipped=11)` + `Ran 4 tests in 1.264s`), classe `CiHarnessStabilityTests` `03:45:58Z → 03:45:59Z`, les deux nouveaux tests verts — **exact**.
+- PR **#149** : `open`, `draft: true`, base `main`, **2 commits**, tête `d52b90c`, 1 fichier `+145/−8`, `mergeable: true`, **1 revue `COMMENTED` `6569387728` sur `65d6f0e`** (`02:36:42Z`, propriétaire), **0 sur `d52b90c`** — **exact**.
+- Gouvernance (`04:09Z`) : `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **14 jours**), `protected: false`, `/protection` **403**, `/rulesets` **`[]`** (**B-002**) ; **85 PR / 83 brouillons / 505 branches / 24 issues** ; `#87` **305** commentaires ; PR #4 `aed6a55` `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z`, **intouchée** — **exact**.
+
+### 4. Défaut trouvé (P3) et correction
+1. **Comptage de check-runs faux — 3e occurrence (corrigé)** : le bloc 00-148 annonce « **11 check-runs** » pour `d52b90c` ; l'API rend **`total_count=14`** (**11 noms distincts** : `Playwright E2E`, `Frontend lint, typecheck and production build` et `Backend tests with PostgreSQL 16` sont comptés deux fois sur le même SHA). Même erreur que le bloc 00-146 (13 annoncés pour 14 réels, P3-3 du cycle 00-147). **Corrigé** dans `STATUS` et `BLOCKERS` (preuve 4) en « **14 check-runs**, 11 noms distincts » ; le §3 du bloc 00-148, clos, n'est **pas réécrit** — le défaut est consigné ici et la règle de comptage est fixée par **D-2026-12-31-03**.
+2. **Aucune récidive A-31 dans le push** : en-tête `STATUS` `04:04Z`, fenêtre `WORK_LOG` `03:45Z → 04:04Z` et mesure de gouvernance `04:02Z` pour un commit de `04:04:35Z` — tout est antérieur ou égal. Contrôle refait ici : l'en-tête ajouté par ce cycle porte l'heure réelle (`04:09Z`), antérieure au commit de ce cycle.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison du job backend (`04:07:55Z`) ; recoupement des 5 affirmations de fond ; vérification comportementale du helper ; correction `STATUS`/`BLOCKERS` ; `DECISIONS` (**D-2026-12-31-03**) ; `WORK_LOG` (ce bloc) ; rapport `#87`.
+- **Testé** : sans objet côté produit (diff documentaire, aucune ligne exécutable) ; contrôle exécuté sur la **source exacte** des deux versions du helper, sans base.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE**.
+- **Non vérifié** : les 5 exécutions PostgreSQL du cycle 00-148 (non rejouées ici — seules les preuves publiées et la CI ont été recoupées) ; suite complète sous `monty_app` ; revues 08/09/10 de #149 (aucune) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.

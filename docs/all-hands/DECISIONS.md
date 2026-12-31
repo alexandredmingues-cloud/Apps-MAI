@@ -866,3 +866,16 @@ Motifs : le cycle 00-145 avait trouvé le paramètre mort en lisant le code ; le
 
 Preuves : push `d52b90c` (1 fichier `+35/−1`, parent `65d6f0e`, `2026-12-31T03:29:38Z`) ; `sleep(2 * attempt)` l.142 et `sleep=time.sleep` l.133 ; `grep -c "    def test_"` = 151 (contre 149 sur `65d6f0e`) ; PostgreSQL 16.2 embarqué sans root, `Ran 151 tests in 157.164s` `OK` puis 5 runs verts ; `grep -c "\[A-48\] deadlock"` = **5** sur la 5e exécution (4 × libellé vide, 1 × « alembic upgrade head ») ; mutation M1 → `FAILED (failures=1)`, `[] != [2, 4]`, 2,032 s → 16,006 s ; CI `d52b90c` : `Backend` `success` job `163759420898` (`Ran 562 tests in 106.794s` `OK (skipped=11)`), classe `CiHarnessStabilityTests` `03:45:58Z → 03:45:59Z`, 2 rouges = **B-003** identiques sur le parent ; PR #149 `draft: true`, tête `d52b90c`, **0 revue sur cette tête**.
 
+
+### D-2026-12-31-03 — Un check-run se compte par `total_count`, pas par noms distincts
+
+Contexte : cycle 00-149. Le bloc 00-148 annonce « 11 check-runs » pour le push `d52b90c` ; l'API GitHub rend `total_count=14` pour ce SHA. Les trois écarts viennent de workflows rejoués sur le même commit (`Playwright E2E`, `Frontend lint, typecheck and production build`, `Backend tests with PostgreSQL 16`), qui produisent deux check-runs de même nom. Le même défaut avait déjà été relevé au cycle 00-147 (bloc 00-146 : 13 annoncés, 14 réels) : c'est la troisième occurrence.
+
+Décide :
+1. **Le nombre de check-runs d'un commit se lit dans `total_count`**, jamais dans le nombre de noms distincts ni dans le nombre de jobs visibles dans l'interface.
+2. **Quand un nom apparaît deux fois, le document le dit** (« 14 check-runs, 11 noms distincts »), pour que le lecteur ne conclue pas à une incohérence.
+3. **Un comptage faux dans un bloc clos se corrige dans les documents vivants** (`STATUS`, `BLOCKERS`) et se consigne dans le bloc du cycle suivant ; le bloc clos n'est pas réécrit.
+
+Motifs : un compteur faux n'a aucun impact produit, mais il est le seul chiffre que ce rapport demande de croire sans le recalculer ; trois occurrences montrent que la lecture « noms distincts » est le réflexe naturel et doit être explicitement interdite.
+
+Preuves : `GET /commits/d52b90c/check-runs` → `total_count=14`, 11 noms distincts, `Playwright E2E` ×2 (`03:51:52Z`, `03:58:12Z`), `Frontend lint…` ×2 (`03:45:35Z`, `03:52:45Z`), `Backend tests with PostgreSQL 16` ×2 (`03:49:05Z`, `03:55:50Z`) ; `GET /commits/65d6f0e/check-runs` → `total_count=14` ; bloc 00-146 §4 (« 13 check-runs ») ; bloc 00-148 §3 (« 11 check-runs ») ; corrections dans `STATUS` (en-tête 00-148) et `BLOCKERS` preuve 4.
