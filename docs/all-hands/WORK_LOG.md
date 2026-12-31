@@ -4623,3 +4623,40 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — après la revue 09 déléguée sur `d52b90c`, autoriser ou refuser la sortie de brouillon de #149 (les autres critères sont satisfaits : 5 runs locaux, 2 suites CI sous `monty_app`, mutations).
+
+## Cycle 00-152 — 2026-12-31T04:19Z → 04:22Z — agent 00 (CTO) — le push documentaire `37528f4` (bloc 00-151) est vérifié : revues retrouvées, preuve `monty_app` exacte, mutations M1/M2 reproduites, un P3 de référence de ligne
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (STATUS, WORK_LOG) ; il ne touche ni `fix/a48-ci-deadlock-harness-2026-12-31` ni la PR #149, ni #145/#147/#148.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `draft: true`, 136 commits, base `main`), commit **`37528f408288f549b251234df217c8d4a4f25da1`**, `2026-12-31T04:18:51Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, parent **`32cf5a0`**.
+- **4 fichiers documentaires, `+68/−5`** (`BLOCKERS` +2/−1, `DECISIONS` +14/−0, `STATUS` +5/−4, `WORK_LOG` +47/−0). **Aucune** ligne exécutable, aucune migration, aucun workflow, aucun réglage de sécurité.
+- Push **non suspect** : pas `main`, pas de force-push, pas de secret → aucune alerte requise.
+
+### 2. CI du push (8 check-runs, API en lecture seule)
+`Backend FastAPI & PostgreSQL Tests` **`success`** (job `163773229189`, `04:19:04Z → 04:21:34Z`, **`Ran 556 tests in 102.387s` `OK (skipped=11)`** + `Ran 4 tests in 1.160s` `OK`, **aucune ligne `[A-48] deadlock`**) ; `Frontend Next.js Typecheck & Build`, `Firestore Security Rules`, `Android Release — Firebase stub & signing guard` et `Vercel Preview Comments` `success` ; `Supabase Preview` `skipped` ; `Android Kotlin Unit Tests & Firebase Config Check` (job `163773229301`, `[FAIL]` `04:19:17Z`) et `Emulator install, launch, auth & backend calls` (job `163773228493`, `[FAIL]` `04:19:20Z`) **`failure` = B-003** (`[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'`, `exit code 4`), **mêmes 2 rouges sur le parent `32cf5a0`** (jobs `163772311489` / `163772311287`) → **aucun échec lié au push**, aucun correctif de code.
+
+### 3. Affirmations du bloc 00-151 re-vérifiées — exactes, sauf une référence de ligne
+- **Trois revues retrouvées, sur les SHA exacts** : PR **#145** tête `c6f0953` → **`6539173501`** (`2026-12-29T02:24:18Z`, « ACCEPTABLE AVEC RÉSERVES — 0 P1 / 1 P2 / 6 P3 ») et **`6539275194`** (`02:39:22Z`, « ACCEPTABLE AVEC RÉSERVES — 0 P1 / 1 P2 / 5 P3 ») ; PR **#147** tête `a105af7` → **`6553778465`** (`2026-12-30T01:07:11Z`, revue QA 09). Le registre annonçait « reste dû » / « 0 revue » : la correction du cycle 00-151 est **fondée**.
+- **Porte `monty_app`** : `web-crm-validation.yml` définit bien `TEST_DATABASE_URL: postgresql+asyncpg://monty_app:…@127.0.0.1:5432/monty_test` **au niveau du job (l.68)** et provisionne `monty_app` en `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` (**l.100-109**). Sur `d52b90c`, les jobs **`163759410216`** (run `52896062542`, `03:44:46Z → 03:49:05Z`, **`Ran 562 tests in 176.679s`**) et **`163762236968`** (run `52896066121`, `03:51:59Z → 03:55:50Z`, **`Ran 562 tests in 180.830s`**) sont **`success`**, et les 2 tests A-48 y sont **exécutés** (`test_retry_injects_sleep_instead_of_waiting_for_real … [A-48] deadlock … reprise 2/3`, `test_single_attempt_never_sleeps … ok`) — **pas** `skipped`.
+- **Helper conforme** sur `d52b90c` : `sleep=time.sleep` **l.133**, `while attempt < attempts` **l.141**, `sleep(2 * attempt)` **l.142** ; `sleep=lambda _seconds: None` **l.521/570/583** ; `DEADLOCK_ATTEMPTS = 3` l.124.
+- **Mutations reproduites indépendamment, hors dépôt** (source exacte des deux fonctions extraite par AST, `time.sleep` instrumenté, aucune base) : base → **3 appels, délais `[2, 4]`, 0,0 s** ; non-deadlock → **1 appel** ; **M2** (`while attempt <= attempts`) → **4 appels / `[2, 4, 6]`**, borné **4**, tentative unique **2 appels / `[2]`** — soit exactement les trois rouges annoncés (`4 != 3` ×2, `2 != 1`) ; **M1** (`time.sleep(2 * attempt)`) → **délais `[]`** et **6,0 s** d'attente réelle, soit `Lists differ: [] != [2, 4]`.
+- **Gouvernance** (`04:22Z`) : `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **14 jours**), `protected: false`, `/protection` **403**, `/rulesets` **`[]`** (**B-002**) ; **85 PR / 83 brouillons / 505 branches / 24 issues** ; `#87` **307** commentaires avant ce rapport ; PR #4 `aed6a55` `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z`, **intouchée**.
+- **Aucune récidive A-31** : en-tête `04:18Z` et fenêtre `04:03Z → 04:18Z` du bloc 00-151 sont antérieures au commit de `04:18:51Z`.
+
+### 4. Défaut trouvé (P3, forme)
+- Le bloc 00-151 écrit : « exécute `python -m unittest discover -s tests` (**l.131-132**) ». Dans `web-crm-validation.yml`, la commande est **l.112** (`run: python -m unittest discover -s tests -v`) ; **l.131-132** sont `node-version: "20"` / `cache: npm` du job `frontend`. Les deux autres références (`l.68`, `l.100-109`) sont **exactes**.
+- **Bloc clos non réécrit** (convention constante depuis le cycle 00-149) ; le défaut est signalé ici et dans l'en-tête `STATUS`. Aucun impact sur la conclusion : la porte `monty_app` et les 2 suites vertes sont réelles.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison du job backend (`04:21:34Z`) ; recoupement des revues des PR #145/#147 ; contrôle de la porte `monty_app` (workflow + 2 jobs + journal) ; rejeu des mutations M1/M2 hors dépôt ; contrôle de gouvernance ; mise à jour `STATUS`/`WORK_LOG` ; rapport `#87`.
+- **Testé** : sans objet côté produit (diff documentaire, aucune ligne exécutable) ; contrôle comportemental du helper exécuté hors dépôt sur la **source exacte** de `d52b90c`.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (0 revue sur `d52b90c`, PR brouillon, `main` non protégée).
+- **Non vérifié** : les exécutions PostgreSQL du cycle 00-151 (non rejouées ici : pas de serveur local dans cette session) ; revue 09 déléguée sur `d52b90c` (non rendue) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — après la revue 09 sur `d52b90c`, autoriser ou refuser la sortie de brouillon de #149 (les autres critères sont satisfaits : 5 runs locaux, 2 suites CI sous `monty_app`, mutations).
