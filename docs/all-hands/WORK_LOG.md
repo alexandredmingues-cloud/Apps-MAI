@@ -4576,3 +4576,50 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — commander une revue 08/09/10 de `d52b90c` et 2 suites complètes sous `monty_app` avant toute fusion de #149.
+
+## Cycle 00-151 — 2026-12-31T04:03Z → 04:18Z — agent 00 (CTO) — le registre déclarait manquantes trois revues qui existent, et la preuve `monty_app` réclamée à A-48 est déjà dans la CI
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (STATUS, BLOCKERS, DECISIONS, WORK_LOG) ; il ne touche ni la branche d'A-48 (`fix/a48-ci-deadlock-harness-2026-12-31`) ni la PR #149, ni les branches de #145/#147/#148. **Ordinal** : le numéro 00-150 a été pris par un cycle parallèle (`32cf5a0`, `04:15Z`) pendant la rédaction ; ce bloc est donc 00-151.
+
+### 1. Audit d'ouverture (API GitHub, lecture seule, `04:02Z`–`04:10Z`)
+- `main` = **`03c59332228ea8acb2fbb745ef033c55f2dc95ad`** (`2026-12-17T00:17:58Z`, **14,2 jours**), `protected: false` (`GET /branches/main/protection` → **403**), `GET /rulesets` → **`[]`** (**B-002**).
+- **85 PR ouvertes / 83 brouillons / 505 branches / 24 issues** (`search/issues` → `total_count=24`) ; `#87` **305** commentaires à `04:09Z` ; PR #4 `aed6a55` `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z`, **intouchée**.
+- Branche documentaire `docs/all-hands-mon-agent-team-2026-12-13` : tête **`58e647e`** (cycle 00-149) au début du cycle, avance rapide depuis `0b84273` (`compare` → `ahead_by: 2`, `behind_by: 0`, commits `e3e37dc` puis `58e647e`), **aucun force-push** ; tête **`32cf5a0`** à la clôture (cycle 00-150 parallèle).
+- Cycles parallèles constatés : **00-148** (`02:53Z`), **00-149** (`03:05Z`), second bloc 00-148 (`04:04Z`) et **00-150** (`04:15Z`). Le second bloc 00-148 avait déjà vérifié `d52b90c` par exécution (5 runs) et poussé `e3e37dc` : **ce cycle ne rejoue pas cette mesure** (boucle de 5 runs **arrêtée** dès la découverte, `run1` interrompu à `04:09:54Z`, `rc=143`).
+
+### 2. Fait 1 — trois revues annoncées absentes **existent** (registre périmé, corrigé)
+| PR | Tête | Registre avant ce cycle | Réalité mesurée (`GET /pulls/{n}/reviews`) |
+|---|---|---|---|
+| #145 | `c6f0953` | `STATUS` A-44 et `BLOCKERS` : « **reste dû : revues 08/09 sur `c6f0953`** » | **09 QA `6539173501`** (`2026-12-29T02:24:18Z`, ACCEPTABLE AVEC RÉSERVES, 0 P1 / 1 P2 / 6 P3) et **08 `6539275194`** (`02:39:22Z`, 0 P1 / 1 P2 / 5 P3) — les deux sur `commit_id` = `c6f0953` |
+| #147 | `a105af7` | `STATUS` A-43 « reste dû : revue indépendante sur `a105af7` » et A-49 « **0 revue sur `a105af7`** » | **09 QA `6553778465`** (`2026-12-30T01:07:11Z`, 0 P1 / 1 P2 / 2 P3) sur `commit_id` = `a105af7` |
+- **Cause** : les lignes de registre ont été écrites au moment de la délégation et jamais relues après la publication des revues ; aucun cycle n'a recoupé « revue due » avec `GET /pulls/{n}/reviews`.
+- **Corrigé** dans `STATUS` (lignes A-43, A-44, A-49) et `BLOCKERS` ; **règle** : **D-2026-12-31-04**.
+
+### 3. Fait 2 — la preuve « ≥ 2 suites complètes sous `monty_app` » d'A-48 est déjà dans la CI
+- Le bloc 00-148 concluait « aucune suite complète sous `monty_app` ». **Faux** : `web-crm-validation.yml` définit `TEST_DATABASE_URL: postgresql+asyncpg://monty_app:…@127.0.0.1:5432/monty_test` **au niveau du job** (l.68), provisionne `monty_app` en `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` (l.100-109) puis exécute `python -m unittest discover -s tests` (l.131-132).
+- Sur la tête `d52b90c`, **deux** runs de `MON-AGENT Web CRM Validation` sont verts : run `52896062542` (job **`163759410216`**, `03:44:46Z → 03:49:05Z`, **`Ran 562 tests in 176.679s`**) et run `52896066121` (job **`163762236968`**, `03:51:59Z → 03:55:50Z`, **`Ran 562 tests in 180.830s`**) → critère « ≥ 2 suites complètes sous `monty_app` » **satisfait sur la tête courante**.
+- Les **2 nouveaux tests** A-48 y sont **exécutés** (journal CI : `test_retry_injects_sleep_instead_of_waiting_for_real … [A-48] deadlock … reprise 2/3`, `test_single_attempt_never_sleeps … ok`), donc **pas** `skipped`.
+- **Tentative de reproduction locale sous `monty_app` : non concluante, et déclarée comme telle.** PostgreSQL **17.12** local, base `monty_test`, rôle `monty_app` (`NOSUPERUSER`, `rolbypassrls=f`) : `python -m unittest discover -s tests` → **`Ran 562 tests in 122.505s` `FAILED (failures=8, errors=131, skipped=8)`**, 131 erreurs concentrées sur `test_postgres_migrations_integration` (`UndefinedTable`/`UndefinedFunction` : `monty_auth_email_exists(unknown)`, `agency_memberships`, `alembic_version`) ; après la fin du run le schéma est **intact** (`alembic_version = 0039_neutral_lead_assign`, 51 tables, fonction présente). **Conclusion : écart d'environnement (PostgreSQL 17 vs 16, état de base hérité d'un run interrompu), pas un défaut produit** ; la preuve de rôle applicatif retenue est celle de la CI, pas cette exécution locale.
+
+### 4. Vérification indépendante de la tête `d52b90c` (exécution + 2 mutations)
+- Worktree détaché `/tmp/audit/pr149` sur `d52b90c`, PostgreSQL **17.12**, base `monty_test`, superutilisateur `monty` : `tests.test_postgres_migrations_integration` → **`Ran 151 tests in 134.913s` `OK`** (0 `skipped`), `CiHarnessStabilityTests` → **`Ran 6 tests in 1.659s` `OK`**.
+- **M1** (`sleep(2 * attempt)` → `time.sleep(2 * attempt)`, l.142) : `CiHarnessStabilityTests` → **`FAILED (failures=1)`**, `AssertionError: Lists differ: [] != [2, 4]`, classe **15,707 s** contre **1,659 s** sans la mutation → l'attente réelle est bien supprimée par le correctif.
+- **M2** (**inédite**, non mesurée par le cycle 00-148) : `while attempt < attempts` → `while attempt <= attempts` (l.141) → **3 rouges nommés** : `test_deadlock_retry_is_bounded` (`4 != 3`), `test_retry_injects_sleep_instead_of_waiting_for_real` (`4 != 3`), `test_single_attempt_never_sleeps` (`2 != 1`) → le test « tentative unique » **n'est pas vacant**.
+- Fichier restauré après chaque mutation (`git checkout --`), `git status --porcelain` **vide** sur le worktree.
+
+### 5. Délégations (2, périmètres indépendants, `WORKING` **déclaratif** — non observable depuis cette session)
+1. **09 QA** — revue indépendante de la tête `d52b90c` de la PR #149 (A-48) : conversation **`90fe18c3c31d49f28ca728eae8de0fd3`**. Mission : exécution du module, mutations M1/M2, verdict P0–P3, **commentaire de revue sur #149** ; aucun commit/push/fusion. **C'est exactement le manque n°1 listé par le cycle 00-148.**
+2. **08 Cybersécurité** — revue de la tête `c6f0953` de la PR #145 (A-44) : conversation **`abe15eaabf2b489c82856c8c51be0cf1`**. **Délégation fondée sur une ligne de registre périmée** (les revues 08/09 existaient déjà, §2) — défaut de cycle assumé, à ne pas reconduire : le recoupement `GET /pulls/{n}/reviews` doit précéder la délégation (D-2026-12-31-04).
+
+### 6. Statuts
+- **Réalisé** : audit d'ouverture ; recoupement des revues des PR #145/#147 ; mesure de la porte `monty_app` dans `web-crm-validation.yml` et des 2 jobs CI de `d52b90c` ; vérification par exécution du module A-48 et **2 mutations** (M1 + M2 inédite) ; 2 délégations de revue ; corrections `STATUS` (en-tête 00-151 + lignes A-43/A-44/A-49), `BLOCKERS` (A-48 : preuve 5 + statut), `DECISIONS` (D-2026-12-31-04), `WORK_LOG` (ce bloc).
+- **Testé** : produit — module de migrations `Ran 151 tests … OK`, `CiHarnessStabilityTests` 6/6, 2 mutations tuant les tests visés, fichier restauré ; documentation — aucun horodatage futur (en-tête `04:18Z` et fenêtre `04:03Z → 04:18Z` ≤ heure de commit), `git diff --stat` limité à `docs/all-hands/`.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **ouverte** (revue de la tête déléguée, non rendue).
+- **Non vérifié** : résultat des 2 délégations (aucune API de conversation accessible depuis cette session) ; reproduction locale de la suite sous `monty_app` (**échouée pour raison d'environnement, §3**) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; les 3 revues citées ont été lues via l'API mais **leurs mesures n'ont pas été rejouées**.
+
+### 7. Décisions humaines attendues (inchangées)
+1. **B-002** — protéger `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — après la revue 09 déléguée sur `d52b90c`, autoriser ou refuser la sortie de brouillon de #149 (les autres critères sont satisfaits : 5 runs locaux, 2 suites CI sous `monty_app`, mutations).

@@ -879,3 +879,17 @@ Décide :
 Motifs : un compteur faux n'a aucun impact produit, mais il est le seul chiffre que ce rapport demande de croire sans le recalculer ; trois occurrences montrent que la lecture « noms distincts » est le réflexe naturel et doit être explicitement interdite.
 
 Preuves : `GET /commits/d52b90c/check-runs` → `total_count=14`, 11 noms distincts, `Playwright E2E` ×2 (`03:51:52Z`, `03:58:12Z`), `Frontend lint…` ×2 (`03:45:35Z`, `03:52:45Z`), `Backend tests with PostgreSQL 16` ×2 (`03:49:05Z`, `03:55:50Z`) ; `GET /commits/65d6f0e/check-runs` → `total_count=14` ; bloc 00-146 §4 (« 13 check-runs ») ; bloc 00-148 §3 (« 11 check-runs ») ; corrections dans `STATUS` (en-tête 00-148) et `BLOCKERS` preuve 4.
+
+### D-2026-12-31-04 — Une revue « due » se vérifie par l'API avant d'être déclarée manquante ou redéléguée
+
+Contexte : cycle 00-151. Trois revues réelles étaient portées « manquantes » par le registre : PR #145 (`c6f0953`) avait 09 QA `6539173501` et 08 `6539275194` depuis le `2026-12-29`, PR #147 (`a105af7`) avait 09 QA `6553778465` depuis le `2026-12-30`, alors que `STATUS` (A-43, A-44, A-49) et `BLOCKERS` annonçaient « reste dû » et « 0 revue ». Cause : la ligne est écrite au moment de la délégation, jamais relue après publication. Effet mesuré : une délégation 08 inutile a été lancée sur `c6f0953` dans ce cycle même.
+
+Décide :
+1. **Avant d'écrire « 0 revue » ou « reste dû », lire `GET /repos/{owner}/{repo}/pulls/{n}/reviews`** et comparer `commit_id` au SHA de la tête visée ; le SHA examiné fait partie de la citation.
+2. **Une ligne de registre qui annonce une revue due porte la date de la dernière vérification de cette dette**, pour qu'une ligne de plus de 24 h soit traitée comme non fiable.
+3. **Une délégation de revue ne part jamais sur la seule foi du registre** : elle part après le recoupement du point 1. Si la revue existe déjà sur le SHA exact, on ne redélègue pas ; on cite l'existant.
+4. **Une délégation inutile se consigne comme défaut de cycle**, avec son identifiant de conversation, et ne se présente pas comme une preuve.
+
+Motifs : le registre est la seule source de priorisation des cycles suivants ; une dette imaginaire consomme une délégation et déplace l'attention loin des vrais manques. Le coût du contrôle est une requête HTTP.
+
+Preuves : `GET /pulls/145/reviews` → `6539173501` (`2026-12-29T02:24:18Z`, `commit_id` `c6f0953`), `6539275194` (`02:39:22Z`, même `commit_id`) ; `GET /pulls/147/reviews` → `6553778465` (`2026-12-30T01:07:11Z`, `commit_id` `a105af7`) ; délégation 08 du cycle 00-151 = conversation `abe15eaabf2b489c82856c8c51be0cf1`.
