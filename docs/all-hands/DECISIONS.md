@@ -906,3 +906,16 @@ Décide :
 Motifs : l'issue #87 reçoit plusieurs commentaires par cycle (agents 00/08/09) ; un compteur recopié vieillit de plusieurs unités en quelques minutes, et c'est un chiffre que le lecteur ne recalcule pas.
 
 Preuves : `GET /issues/87/comments?per_page=1` → `Link … page=312` ; commentaire `8244069451` (`2026-12-31T04:22:41Z`, cycle 00-152) = 312e ; commentaire `8244001750` (`04:19:03Z`, cycle 00-151) = 307e ; bloc 00-152 §3 (« 307 commentaires avant ce rapport »).
+
+### D-2026-12-31-06 — Une référence de ligne porte le `ref` sur lequel elle a été relevée ; un état de revue se relit à l'heure d'écriture
+
+Contexte : cycle 00-154. Deux défauts de forme du bloc 00-153, corrigés dans les documents vivants. (1) `web-crm-validation.yml` est cité par numéros de ligne sans `ref` : `TEST_DATABASE_URL` (monty_app) est **l.68** sur la branche documentaire (`153440e`) mais **l.69** sur `d52b90c`, et `l.131-132`, annoncés `node-version`/`cache: npm`, sont en réalité `with:` / `node-version` — `cache: npm` est **l.133**. (2) Le bloc affirmait « délégation 09 sur `d52b90c` non rendue … PR #149 ne porte toujours qu'une revue » alors que la revue `6570193747` (`commit_id` `d52b90c`) était soumise à `04:26:28Z`, soit **79 s avant le commit** (`04:27:47Z`) — récidive de D-2026-12-31-04 §1.
+
+Décide :
+1. **Toute référence de ligne cite le `ref` (SHA) sur lequel elle a été relevée** : un même fichier n'a pas les mêmes numéros d'une branche à l'autre, et une ligne citée sans `ref` n'est pas une preuve.
+2. **Un état de revue (« 0 revue », « non rendue ») se relit par l'API au moment de la rédaction**, et la phrase porte l'heure de la mesure.
+3. **Une revue rendue pendant la fenêtre du cycle invalide toute affirmation antérieure du même cycle** : la ligne de registre est corrigée avant publication, pas au cycle suivant.
+
+Motifs : ces deux erreurs ne changent aucune décision de fond, mais elles abîment la confiance dans les preuves citées ; le coût du contrôle est d'une requête HTTP et d'un `ref`.
+
+Preuves : `GET /contents/.github/workflows/web-crm-validation.yml?ref=153440e` → l.68 / 101 / 112 / 132 / 133 ; `?ref=d52b90c` → l.69 / 102 / 113 / 133 / 134 ; `GET /pulls/149/reviews` → `6569387728` (`02:36:42Z`, `65d6f0e`) et `6570193747` (`04:26:28Z`, `d52b90c`) ; commit du bloc 00-153 = `153440e`, `04:27:47Z`.
