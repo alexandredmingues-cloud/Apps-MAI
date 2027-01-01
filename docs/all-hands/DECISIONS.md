@@ -945,3 +945,17 @@ Décide :
 Motifs : la valeur d'un journal de reprise tient à ce qu'il permet de distinguer une vraie reprise d'une simulation ; un libellé partagé entre test et production détruit cette distinction et rend invérifiable l'affirmation la plus importante du correctif.
 
 Preuves : `monty-saas/backend/tests/test_postgres_migrations_integration.py` à `37a0632` — `test_deadlock_reported_by_ci_is_retried` l.544 (`label="alembic upgrade head"`, `log` par défaut), `test_retry_injects_sleep_instead_of_waiting_for_real` l.560 et `test_deadlock_retry_is_bounded` l.606 (`log` par défaut) ; contre-exemples déjà conformes : `test_each_retry_and_the_final_outcome_are_logged` l.655-656 et `test_recovered_deadlock_logs_success_after_retry` l.679 (`log=messages.append`). Mesure : suite complète `Ran 569 tests in 157.601s` `OK (skipped=19)` → 8 lignes `[A-48]` ; exécution des seules `DeadlockRetryPolicyTests` + `HarnessGatingTests` → les **mêmes 8 lignes**.
+
+### D-2027-01-01-02 — Une revue se compte par SHA au moment d'écrire, jamais à l'ouverture du cycle
+
+Contexte : cycle 00-157, vérification du push documentaire `5db4329` (bloc 00-156). Ce bloc affirme « **0 revue** » sur la PR #150 (§1), « **0 revue sur `37a0632`** » (P3-D), et le répète dans `STATUS`, `BLOCKERS` (Preuve 6) et le rapport `#87` (`8269287312`). Or `GET /pulls/150/reviews` renvoie **2 revues indépendantes sur ce SHA exact** : `6580111840` (QA 09, `2027-01-01T00:35:39Z`, ACCEPTABLE 0 P1/0 P2/6 P3) et `6580116009` (sécurité 08, `2027-01-01T00:36:32Z`, ACCEPTABLE AVEC RÉSERVES 0 P1/0 P2/5 P3). Le commit du bloc est de `00:37:01Z`, son rapport de `00:41:18Z` : les deux revues **précédaient** l'écriture. C'est la **3e occurrence** de D-2026-12-31-04 (après 00-153 et 00-156), et la conséquence n'est pas cosmétique : elle fausse le seul critère de gouvernance qui bloquait A-48 côté revue.
+
+Décide :
+1. **Toute affirmation « 0 revue » / « aucune revue » est interdite sans requête `GET /pulls/{n}/reviews` exécutée après la dernière mesure du cycle et avant l'écriture**, avec le nombre, les identifiants, les `commit_id` et les `submitted_at` cités.
+2. **La comparaison se fait par SHA, pas par PR** : une revue ne compte que si `commit_id` égale la tête examinée ; une revue sur un commit antérieur ne ferme pas le critère, une revue sur la tête le ferme même si elle est arrivée pendant le cycle.
+3. **Les revues sont des faits horodatés concurrents de la rédaction** : lorsqu'un cycle dure plus de quelques minutes, les compteurs de revues, de commentaires et de check-runs sont **relus** juste avant le commit, comme les compteurs de l'issue #87 (D-2026-12-31-05).
+4. **Une affirmation fausse sur un critère de gouvernance est classée P2**, pas P3 : elle change la décision humaine, même si la conclusion opérationnelle (ne pas fusionner) reste identique.
+
+Motifs : un journal qui déclare absente une revue existante ne peut pas servir de base à une décision de fusion ; l'erreur se propage ensuite dans `STATUS`, `BLOCKERS` et le rapport d'issue, et exige un cycle entier pour être corrigée.
+
+Preuves : `GET /pulls/150/reviews` (2 objets, `commit_id` = `37a0632c1bb149f4da6728ad6e8c46334f61b66f`, `submitted_at` `2027-01-01T00:35:39Z` et `00:36:32Z`) ; `GET /commits/5db4329` → `committer.date = 2027-01-01T00:37:01Z` ; `GET /issues/comments/8269287312` → `created_at = 2027-01-01T00:41:18Z`, corps contenant « **0 revue** » ; `STATUS.md` à `5db4329` → l.3 « 0 revue » et « P3-D … 0 revue ».
