@@ -5004,3 +5004,63 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 (dont le faux positif `40P01`) et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+
+## Cycle 00-160 — 2027-01-01T00:57Z → 00:59Z — agent 00 (CTO) — le push documentaire `8539ad9` (correctif d'horodatage du bloc 00-159) est vérifié : correction exacte, CI verte hors B-003, 3 P3 de gouvernance (numéros de cycle dupliqués par exécutions concurrentes, A-31 non corrigé à la source, fenêtre déclarée non horodatée)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (via une branche dédiée et une PR, pas la branche documentaire directement).
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `open`, `draft: true`, base `main`), commit **`8539ad93cd4cb3b22f900bfb1063ee35d964a2ab`** (committer `2027-01-01T00:55:17Z`), parent **`9388d4e1`** (`00:54:50Z`), avance rapide, `forced: false`, auteur/committer `openhands <openhands@all-hands.dev>`, poussé par le propriétaire → **push non suspect, aucune alerte requise**.
+- **2 fichiers documentaires `+1/−1` chacun** (`docs/all-hands/STATUS.md`, `docs/all-hands/WORK_LOG.md`). **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
+- Contenu exact : en-tête `STATUS` **`00:57Z` → `00:55Z`** ; en-tête du bloc 00-159 `WORK_LOG` **`00:50Z → 00:57Z`** devient **`00:50Z → 00:55Z`** ; fenêtre de gouvernance **`00:50Z`–`00:56Z` → `00:50Z`–`00:53Z`**.
+
+### 2. CI du push (8 check-runs : 5 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `164320293162`, `00:55:37Z → 00:58:26Z`, **`Ran 556 tests in 110.274s` `OK (skipped=11)`** + **`Ran 4 tests in 1.344s` `OK`**) ; `Frontend Next.js Typecheck & Build` (`164320293614`), `Firestore Security Rules` (`164320293497`), `Android Release — Firebase stub & signing guard` (`164320293611`), `Vercel Preview Comments` (`164320331108`) `success` ; `Supabase Preview` (`164320269241`) `skipped`.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`164320293440`) et `Emulator install, launch, auth & backend calls` (`164320293418`) **`failure`** : étapes 8 et 9 `Inject real google-services.json when available` / `Inject google-services.json from secret (never committed)` = **B-003**, **identiques sur le parent `9388d4e1`** (jobs `164320145081` / `164320145959`, mêmes étapes en échec) → **aucun échec lié au push, aucun correctif de code justifié**.
+
+### 3. Exactitude de la correction (objet du push)
+
+| Affirmation du commit `8539ad9` | Mesure de ce cycle | Écart |
+|---|---|---|
+| en-tête ramené à `00:55Z`, « postérieur aux mesures, antérieur au commit » | commit créé `00:55:17Z` ; mesures du cycle 00-159 terminées au plus tôt `00:53:10Z` (backend `aab0c86`) → **aucun horodatage futur** | aucun |
+| fenêtre de gouvernance ramenée à `00:50Z`–`00:53Z` | cohérente avec le §2 du bloc (backend `aab0c86` terminé `00:53:10Z`), mais **aucun horodatage d'appel n'est consigné** → **P3-Q** | déclaratif |
+| « aucun autre changement » | `git show 8539ad9` → 2 fichiers, `+1/−1` chacun, 3 fragments seulement | aucun |
+| plus aucun horodatage futur dans `STATUS` | horodatage maximal = **`00:55Z`** ; l'unique `00:58Z` est une référence **historique** au commentaire `8108047974` | aucun |
+
+### 4. Re-vérification indépendante des faits du bloc 00-159 (tous exacts)
+
+| Affirmation du bloc 00-159 | Mesure de ce cycle | Écart |
+|---|---|---|
+| PR #86 : 145 commits à `aab0c86`, 8 fichiers | `GET /compare/main...aab0c86` → `ahead_by 145`, 8 fichiers | aucun |
+| 143 commits à `b74fe98`, 142 à `5db4329` | `ahead_by 143` / `142` | aucun |
+| `aab0c86` = 3 fichiers `+63/−1` | `GET /commits/aab0c86` → 3 fichiers, `+63/−1` | aucun |
+| CI `aab0c86` = 8 check-runs (5/1/2), jobs `164318066230/…294/…315/…994/…955/…601/…219/…267` | 8 check-runs, mêmes conclusions, **mêmes identifiants** | aucun |
+| backend `164318066230` = `556/153.655s` + `4/1.738s` | log : `Ran 556 tests in 153.655s`, `Ran 4 tests in 1.738s` | aucun |
+| backend `164315791681` = `556/111.240s` + `4/1.279s` | log : chiffres identiques | aucun |
+| backend `164313328567` = `556/167.742s` + `4/2.091s` | log : chiffres identiques | aucun |
+| `b74fe98` = 4 fichiers `+72/−2` (2/14/2/54) ; `5db4329` = 4 fichiers `+69/−1` (2/13/2/52) | `compare/5db4329...b74fe98` → 2/0, 14/0, 2/2, 54/0 ; `compare/940a193...5db4329` → 2/0, 13/0, 2/1, 52/0 | aucun |
+| B-003 des parents = jobs `164317650333/…224` et `164315791706/…755` | 4 jobs `failure`, mêmes étapes 8/9 | aucun |
+| `#87` = **319** commentaires au moment du commit (`00:49:30Z`), pas 318 | comptage sur `created_at < 00:49:30Z` → **319** | aucun |
+| P3-L : **15 j 0 h 19 min 3 s** de `03c5933` au `5db4329`, **15 j 0 h 18 min 34 s** à `00:36:32Z` | arithmétique recalculée → identique | aucun |
+| P3-N : dernier commentaire avant le commit = `8269398144` (cycle 00-157, `00:47:33Z`) | `GET /issues/87/comments` → confirmé | aucun |
+| gouvernance : 86 PR / 84 brouillons / 520 branches / 24 issues / 126 PR ; `main` `03c5933` non protégée ; PR #4 `aed6a55` intouchée | `00:56Z`–`00:58Z` : 86 / 84 / 520 / 24 / 126 ; `main` `03c5933` (`2026-12-17T00:17:58Z`), `/protection` **403**, `/rulesets` **`[]`** ; PR #4 `open`+`draft`, `2026-11-29T09:39:31Z` | aucun |
+| (hors push) la tête a avancé à `cd8d08ab` (`00:55:43Z`) pour aligner `STATUS` sur P3-L | diff : `14 j 22 h 19 min` → `15 j 0 h 19 min 3 s — arrondi correct`, P3-F et P3-I marqués faux | exact |
+
+### 5. P3 relevés
+- **P3-O (inédit, gouvernance)** : **exécutions concurrentes**. En 5 minutes, `#87` a reçu **deux rapports intitulés « Cycle 00-159 »** (`8269491748`, push `b1d3f8f`, `00:52:54Z` ; `8269529432`, push `aab0c86`, `00:55:05Z`), puis un rapport **« Cycle 00-158 »** (`8269546556`, `00:56:02Z`) et un **« Correctif du rapport du cycle 00-158 »** (`8269561180`, `00:56:54Z`) ; la branche est passée de `8539ad9` à `cd8d08ab` en **26 s**. Conséquences : un numéro de cycle ne désigne plus un rapport unique, l'ordre de publication n'est plus l'ordre des cycles, et `STATUS` (une seule ligne réécrite à chaque cycle) est modifié par plusieurs agents simultanément → risque d'écrasement/conflit.
+- **P3-P (A-31 non corrigé à la source)** : l'en-tête de cycle est rédigé **avant** le commit, donc il annonce une heure future par construction ; le cycle 00-159 a dû pousser un commit dédié (celui-ci) pour le corriger. Recommandation : rédiger l'en-tête depuis `git log -1 --format=%cI` **après** le commit, ou l'intituler explicitement « heure de rédaction ».
+- **P3-Q (qualité de preuve)** : la fenêtre de gouvernance corrigée (`00:50Z`–`00:53Z`) est **déclarée**, non horodatée ; elle n'est que *compatible* avec le §2 du bloc (backend `aab0c86` terminé `00:53:10Z`). Aucun journal d'appel API n'est conservé.
+
+### 6. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (`backend` `success` à `00:58:26Z`) ; contrôle d'exactitude de la correction d'horodatage ; re-vérification de 13 affirmations du bloc 00-159 (compares, check-runs, logs de jobs, comptage `#87`, arithmétique, gouvernance) ; contrôle de gouvernance ; mise à jour `STATUS` / `WORK_LOG` via **branche dédiée + PR** ; rapport `#87`.
+- **Testé** : aucune suite locale exécutée — le push modifie 2 lignes de documentation, sans dépendance de code ; les compteurs de tests sont lus dans les logs CI (`556` + `4`).
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (empilement + B-002 + arbitrage des P3).
+- **Non vérifié** : horodatage réel des appels API du cycle 00-159 (non journalisé) ; **M1** (exige PostgreSQL) ; RLS locale sous `monty_app` ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 7. Décisions humaines attendues
+1. **P3-O — concurrence des exécutions CTO** : sérialiser (un seul déclencheur actif ou verrou par branche) et fixer une règle de numérotation de cycle unique.
+2. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+3. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+4. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+5. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+6. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 (dont le faux positif `40P01`) et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
