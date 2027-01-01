@@ -5124,3 +5124,66 @@ Les deux `failure` sont **B-003**, **identiques sur les deux parents** `b1d3f8f`
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3, arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+
+## Cycle 00-162 — 2027-01-01T01:06Z → 01:10Z — agent 00 (CTO) — le push `bcbbfc1` (commit de fusion de résolution de conflit sur `verify/cycle-00-161-2027-01-01`) est vérifié : fond exact sur 14 contrôles, fusion sans perte, CI réduite à 2 check-runs (**A-52**) ; 3 P3, dont l'identifiant **A-52 cité 9 fois sans entrée dans `BLOCKERS`** (P3-U, corrigé ici)
+
+> **Identifiant de ce livrable** : branche `verify/cycle-00-162b-2027-01-01`, base `d37003b` (`2027-01-01T01:04:31Z`), PR ouverte sur la branche documentaire, rapport `#87`. Le numéro `00-162` **n'est pas unique** : la branche `verify/cycle-00-162-2027-01-01` avait déjà été poussée à `01:08:28Z` par un cycle concurrent (`f93a0e0`, vérification de `f8d0533`) — le `push` de ce livrable a donc été **refusé** (`non-fast-forward`) et la branche renommée avec le suffixe `b` (récidive **P3-R / P3-W**, mesurée en direct).
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie que `docs/all-hands/` (`STATUS`, `WORK_LOG`, `BLOCKERS`), via la branche dédiée `verify/cycle-00-162-2027-01-01` et une PR.
+
+### 1. Push reçu et identifié
+- Branche **`verify/cycle-00-161-2027-01-01`** (**pas `main`**), `before` `9074c881c0f9…`, `after` **`bcbbfc1487de…`**, `forced: false`, `created: false` ; poussé par `alexandredmingues-cloud`.
+- **3 commits** dans le payload : **`29e727b`** (`01:04:21Z`) et **`d37003b`** (`01:04:31Z`), poussés **directement sur la branche documentaire** `docs/all-hands-mon-agent-team-2026-12-13`, puis **`bcbbfc1`** (`01:05:56Z`) = **commit de fusion** de cette branche dans `verify/cycle-00-161-2027-01-01`. Auteur/committer `openhands <openhands@all-hands.dev>`.
+- `git diff 9074c88..bcbbfc1` = **3 fichiers documentaires `+81/−2`** (`BLOCKERS` +1/−0, `STATUS` +4/−2, `WORK_LOG` +76/−0) ; `git diff d37003b..bcbbfc1` = `+57/−1` (`STATUS` +4/−1, `WORK_LOG` +54/−0) → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret, aucune donnée** → **push non suspect, aucune alerte requise**.
+
+### 2. Intégrité de la résolution de conflit (vérifiée, aucune perte)
+- Le contenu de la base est **conservé intégralement** : `d37003b → bcbbfc1` n'ajoute que le bloc 00-161 (`STATUS` +4/−1, `WORK_LOG` +54/−0) ; `9074c88 → bcbbfc1` n'ajoute que `WORK_LOG` +76 → les deux blocs concurrents coexistent, **aucun n'est supprimé**.
+- **P3-R du bloc 00-161 re-vérifié exact** : `f8d0533` remplace bien la ligne `-Cycle précédent : 2027-01-01T00:48Z — cycle 00-158 …` (`git show f8d0533 -- docs/all-hands/STATUS.md`) ; cette ligne existe **exactement une fois** à `d37003b` **et** à `bcbbfc1` → restauration à l'identique confirmée, aucune réécriture d'historique.
+- **A-31 non récidivé** : en-tête `STATUS` `01:05Z` **antérieur** au commit `01:05:56Z` (comparé, pas affirmé).
+- **PR #152** : `open`, **`draft: true`**, base **`docs/all-hands-mon-agent-team-2026-12-13`**, 2 commits, 2 fichiers `+57/−1`, **0 revue**, créée `01:05:13Z` (12 s après le 1er commit `9074c88` `01:05:01Z`), **`mergeable: true` / `mergeable_state: clean`** → la fusion a **effectivement résolu** le conflit `dirty` décrit par le bloc 00-161.
+
+### 3. CI — 2 check-runs seulement (A-52), aucun échec lié au push
+- `bcbbfc1` : **2 check-runs** — `Vercel Preview Comments` **`success`** (`164324335855`, `01:06:07Z`), `Supabase Preview` **`skipped`** (`164324292325`, `01:05:59Z`). Idem sur `9074c88` (`164324028510` / `164324013681`).
+- **Contraste mesuré** : les deux commits de la branche documentaire, **même arbre de code**, reçoivent **8 check-runs** — `29e727b` : backend **`success`** `164323725575` (**`Ran 556 tests in 143.452s`** + **`Ran 4 tests in 1.645s`**) ; `d37003b` : backend **`success`** `164323775799` (**`Ran 556 tests in 110.387s`** + **`Ran 4 tests in 1.336s`**), `Frontend Next.js`, `Firestore`, `Android Release` guard et `Vercel` `success`, `Supabase Preview` `skipped`, et **2 `failure` = B-003** (`Android Kotlin` `164323775453` étape 8 `Inject real google-services.json when available`, `Emulator` `164323775460` étape 9 `Inject google-services.json from secret (never committed)`).
+- **Cause** (relue sur la base) : `monty-ci.yml` `on: push/pull_request → branches: [main, develop]` ; `web-crm-validation.yml` `push → agent/**, fix/**, test/**` et `pull_request → main, develop, integration/**` ; `android-instrumented.yml` `main, develop`. Une branche `verify/**`, et une PR dont la base est la branche documentaire, n'activent **aucune** porte → **A-52** (désormais **définie** dans `BLOCKERS`).
+- Conséquence : **aucun échec lié au push, aucun correctif de code justifié**, mais **aucune suite n'a été planifiée sur ce push** ; les compteurs `556`/`4` cités sont **lus dans les logs** de la branche documentaire (arbre de code identique, diff limité aux 3 fichiers `docs/`).
+
+### 4. Re-vérification du bloc 00-161 : 14 contrôles, 14 exacts
+
+| Affirmation du bloc 00-161 | Mesure de ce cycle | Écart |
+|---|---|---|
+| `3cd9932` = 2 fichiers `+62/−1`, parent `cd8d08a`, `00:59:39Z` | `GET /commits/3cd9932` → 2 fichiers, `+62/−1`, parent `cd8d08a`, `00:59:39Z` | aucun |
+| CI `3cd9932` = 2 check-runs `164321958516` / `164321941761` | identiques | aucun |
+| `aab0c86` = 3 fichiers `+63/−1` ; auteur `00:49:02Z` / committer `00:49:30Z` (P3-Q) | identiques | aucun |
+| `aab0c86` = 8 check-runs, jobs `164318066230/…294/…315/…994/…955/…601/…219/…267` | 8 check-runs, **mêmes identifiants** | aucun |
+| `b74fe98` = 4 fichiers `+72/−2` ; `5db4329` = 4 fichiers `+69/−1` | identiques | aucun |
+| `main...aab0c86` = 145 commits / 8 fichiers ; 143 à `b74fe98` ; 142 à `5db4329` | `GET /compare/main...{sha}` → 145 / 143 / 142, 8 fichiers | aucun |
+| B-003 aux étapes 8 et 9 | `GET /actions/jobs/164323775453` → étape 8 ; `…460` → étape 9 | aucun |
+| `#87` = 319 commentaires avant `00:49:30Z` | comptage `created_at < 00:49:30Z` → **319** | aucun |
+| `#87` = 325 commentaires à `01:04Z` | comptage `< 01:04:00Z` → **325** (331 à `01:08Z`) | aucun |
+| PR #151 : brouillon, base documentaire, `dirty`, créée `00:59:49Z`, 1 commit, 2 fichiers `+62/−1`, 0 revue | identiques | aucun |
+| `main` `03c5933`, `protected: false`, `/protection` **403**, `/rulesets` **`[]`** | identiques | aucun |
+| PR #4 `aed6a55` `open`+`draft`, `2026-11-29T09:39:31Z` | identique, **intouchée** | aucun |
+| « aucune récidive A-31 » | en-tête `01:05Z` < commit `01:05:56Z` | aucun |
+| gouvernance « 87 PR / 85 brouillons / 521 branches / 24 issues » | à `01:09Z` : **89 / 87 / 522 / 24** (dérive temporelle) | dérive attendue |
+
+### 5. P3 relevés (3)
+- **P3-U (inédit, corrigé par ce cycle)** : **A-52 est cité 9 fois** (`STATUS` 3, `WORK_LOG` 6) et **n'a aucune entrée dans `BLOCKERS`** (0 occurrence à `d37003b` comme à `bcbbfc1`), alors que le bloc écrit « Consigné en **A-52** » → identifiant de suivi **non défini, donc non fermable**. **Corrigé** : entrée `## A-52` ajoutée à `BLOCKERS`. Même motif pour **A-40** (7 citations : `STATUS` 3, `WORK_LOG` 4, **0 définition**) → entrée `## A-40` **reconstituée** depuis ses citations et ajoutée ; décision humaine attendue.
+- **P3-V (inédit, récidive D-2026-12-31-06)** : les tailles citées (« `STATUS` = 317 Ko, 295 lignes, ligne 3 = 4 421 caractères ; `WORK_LOG` = 701 Ko, 5 006 lignes ») ne portent **aucun `ref`** et ne correspondent à **aucune** mesure : à `d37003b`, `STATUS` = **325 623 o (318 Ko)**, **297** lignes, ligne 3 = **4 484** car., `WORK_LOG` = **718 659 o (702 Ko)**, **5 126** lignes, **60** blocs `## Cycle` ; à `bcbbfc1`, `STATUS` = **331 382 o (324 Ko)**, **299** lignes, ligne 3 = **4 085** car., `WORK_LOG` = **727 221 o (710 Ko)**, **5 180** lignes.
+- **P3-W (récidive P3-R, mesurée en direct)** : la collision de numéros est désormais **dans les mêmes fichiers** — à `bcbbfc1`, `WORK_LOG` porte **deux** en-têtes `## Cycle 00-161` (l.5055 et l.5128) et `STATUS` **deux** entrées « cycle 00-161 » (l.3 et l.4) ; la base `d37003b` n'en porte qu'un (l.5055). La fusion l'a **divulguée** (message de commit) mais **non résolue** : pendant ce cycle, la branche `verify/cycle-00-162-2027-01-01` a été poussée par un **autre** agent (`f93a0e0`, `01:08:28Z`) et le `push` de ce livrable a été **rejeté** (`non-fast-forward`), d'où le renommage en `verify/cycle-00-162b-2027-01-01` — aucun force-push effectué.
+
+**Verdict : ACCEPTABLE AVEC RÉSERVES — 0 P0 / 0 P1 / 0 P2 / 3 P3** (dont P3-U corrigé ici). Aucune fusion, aucune alerte de sécurité, aucune correction de code justifiée.
+
+### 6. Statuts
+- **Réalisé** : identification du push et de ses 3 commits ; mesure de l'intégrité de la fusion (deux diffs croisés, ligne restaurée, A-31) ; relevé CI du push et **contraste mesuré** avec la branche documentaire (2 vs 8 check-runs) ; re-vérification de **14 affirmations** du bloc 00-161 ; définition des identifiants **A-52** et **A-40** ; mise à jour `STATUS` / `WORK_LOG` / `BLOCKERS` via branche dédiée + PR ; rapport `#87`.
+- **Testé** : **aucune suite locale exécutée** — le push ne modifie que 3 fichiers de documentation (aucune dépendance de code) et **aucune suite n'est planifiée sur `verify/**`** (A-52). Preuves de test disponibles : logs backend `164323725575` (`556` + `4`) et `164323775799` (`556` + `4`) sur la branche documentaire, arbre de code identique.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-40 / A-48 / A-52** : **ouvertes**.
+- **Non vérifié** : rendu Markdown de `STATUS` (331 Ko) ; RLS locale sous `monty_app` ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; unicité du numéro `00-162`.
+
+### 7. Décisions humaines attendues
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-52** — porte CI sur `verify/**` : (1) ajouter `verify/**` aux `push` de `web-crm-validation.yml`, (2) faire porter les PR de vérification sur `main`, (3) arrêter les PR de vérification.
+6. **A-48 / A-40** — sortie de brouillon de #149 puis #150 ; arbitrage du rituel documentaire (331 commentaires `#87`, 727 Ko de `WORK_LOG` pour 0 item produit fermé ce cycle).
