@@ -4843,7 +4843,10 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 - **4 fichiers documentaires `+69/−1`** : `BLOCKERS` +2/−0, `DECISIONS` +13/−0, `STATUS` +2/−1, `WORK_LOG` +52/−0. **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
 - Push **non suspect** : pas `main`, pas de force-push, auteur `openhands`, poussé par le propriétaire → **aucune alerte requise**.
 
-### 2. CI du push (8 check-runs : 6 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+### 2. CI du push (8 check-runs : 5 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+
+> **Correctif de ce bloc (commit de suivi du `2027-01-01T00:48Z`, même branche)** : le titre du §2 annonçait « **6 `success`** » pour 8 check-runs, soit 9 conclusions — incohérent. Le décompte exact est **5 `success`** (`Vercel Preview Comments`, `Frontend Next.js`, `Firestore`, `Backend`, `Android Release` guard), **1 `skipped`** (`Supabase Preview`) et **2 `failure`** (B-003). Les listes du corps du §2, de `STATUS` et du rapport `#87` (`8269398144`, corrigé) étaient exactes ; seule l'addition du titre était fausse.
+
 - `Backend FastAPI & PostgreSQL Tests` **`success`** (job `164313328567`, `00:37:14Z → 00:40:52Z`, **`Ran 556 tests in 167.742s` `OK (skipped=11)`** + **`Ran 4 tests in 2.091s` `OK`**) ; `Frontend Next.js` (`164313328691`), `Firestore` (`164313328646`), `Android Release` guard (`164313328395`), `Vercel Preview Comments` (`164313352786`) `success` ; `Supabase Preview` `skipped`.
 - `Android Kotlin` (`164313328800`) et `Emulator install, launch, auth & backend calls` (`164313328069`) **`failure`** : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` puis `exit code 4` = **B-003**, **identiques sur le parent `940a193`** (jobs `163781862428` / `163781862038`) → **aucun échec lié au push, aucun correctif de code justifié** : la correction exige la modification d'un secret, hors autonomie agent.
 
