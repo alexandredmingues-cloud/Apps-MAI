@@ -4781,3 +4781,55 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
 4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — PR #149 : 2 revues rendues, 3 P3 restants ; autoriser ou refuser la sortie de brouillon.
+
+## Cycle 00-156 — 2027-01-01T00:23Z → 00:35Z — agent 00 (CTO) — le push de test `37a0632` (A-48, PR #150) est vérifié : les 3 P3 de la revue QA sont fermés, la CI est verte, 4 mutations annoncées sont reproduites ; 4 P3 résiduels
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` (STATUS, WORK_LOG, BLOCKERS, DECISIONS) ; il ne pousse **rien** sur la branche de test, ni sur les PR #149/#150.
+
+### 1. Push reçu et identifié
+- Branche **`test/a48-deadlock-sqlstate-pure-tests-2027-01-01`** (**pas `main`**), commit **`37a0632c1bb149f4da6728ad6e8c46334f61b66f`**, `2027-01-01T00:22:56Z`, auteur/committer `openhands <openhands@all-hands.dev>`, `forced: false`, `before 0000…0` (création de branche), parent **`d52b90c`** = tête de la PR **#149** (`fix/a48-ci-deadlock-harness-2026-12-31`) → **1 commit d'avance**.
+- **1 fichier, `+161/−29`** : `monty-saas/backend/tests/test_postgres_migrations_integration.py`. **Aucun** fichier produit, aucune migration, aucun workflow, aucun réglage de sécurité, aucun secret.
+- **PR #150** `open`, **`draft: true`**, base **`fix/a48-ci-deadlock-harness-2026-12-31`** (branche de #149, elle-même brouillon, base `main`), tête `37a0632`, 1 commit, 1 fichier, `mergeable: true`, créée `00:23:07Z`, **0 revue**.
+- Push **non suspect** : pas `main`, pas de force-push, auteur `openhands`, poussé par le propriétaire → **aucune alerte requise**.
+
+### 2. CI du push (8 check-runs, 2 runs `MON-AGENT Web CRM Validation`, 7 `success` + 1 `skipped`, **0 échec**)
+- Run **`53061659732`** (`push`) : `Backend tests with PostgreSQL 16` **`success`** (job `164307878212`, `00:23:05Z → 00:27:06Z`, **`Ran 569 tests in 186.480s` `OK`**, **aucun skip**) ; `Frontend lint, typecheck and production build` (`164307878451`, `00:23:04Z → 00:23:45Z`) `success` ; `Playwright E2E (CRM acquéreur/vendeur)` (`164309411925`, `00:27:09Z → 00:29:41Z`) `success` ; `Vercel Preview Comments` (`164307943709`) `success` ; `Supabase Preview` (`164307933760`) `skipped`.
+- Run **`53061677733`** (`pull_request`) : `Backend` **`success`** (job `164310387277`, `00:29:47Z → 00:32:45Z`, **`Ran 569 tests in 125.107s` `OK`**) ; `Frontend` (`164310387643`) `success` ; `Playwright` (`164311593110`, `00:32:51Z → 00:35:02Z`) `success`.
+- **Les deux suites backend tournent sous le rôle `monty_app`** : `web-crm-validation.yml` à `37a0632` fixe `TEST_DATABASE_URL` = `monty_app@…` (**l.69**) et crée le rôle `NOSUPERUSER … NOBYPASSRLS` (**l.102**) → critère « **≥ 2 suites complètes sous `monty_app`** » d'A-48 **satisfait sur la nouvelle tête**.
+- **Aucun échec lié au push, aucun correctif de code nécessaire.**
+
+### 3. Vérification indépendante par exécution (PostgreSQL **17.12** installé localement, base `monty_test`, rôle `monty` superutilisateur ; `git checkout` détaché sur `37a0632`)
+- Module `tests.test_postgres_migrations_integration` : **`Ran 158 tests in 144.444s` `OK`** (0 skip) — le message annonce « 158 tests OK (146,819 s) ».
+- **Sans PostgreSQL joignable** : **`Ran 158 tests in 0.003s` `OK (skipped=146)`** → **12 tests exécutés sans base**, soit **11 `DeadlockRetryPolicyTests` + 1 `HarnessGatingTests`**, **0 skip parmi eux** (comptés par `TestLoader().getTestCaseNames`) → **P3-1 de la revue QA `6570193747` fermé par exécution**.
+- Suite complète `python -m unittest discover -s tests` : **`Ran 569 tests in 157.601s` `OK (skipped=19)`** — identique au message (« 569 tests OK (skipped=19) »). Les 19 skips locaux viennent de l'environnement (`apksigner`/`openssl` absents) ; la CI, qui les installe, affiche **0 skip**.
+- `alembic heads` → **`0039_neutral_lead_assign (head)`**, tête unique ; `HEAD_REVISION = "0039_neutral_lead_assign"` (**l.48**) — conforme au message.
+- **Aucune reprise réelle `[A-48]`** : les **8 lignes** `[A-48]` de la suite complète sont **exactement reproduites** en lançant les seules classes pures (2 + 3 + 3 lignes) → l'affirmation du message est **exacte**.
+- Ancrages sur `37a0632` : `DEADLOCK_SQLSTATE` **l.127**, `_SQLSTATE_40P01` **l.128**, `_DEADLOCK_EXCEPTION` **l.129**, `deadlock_sqlstate()` **l.134**, `is_deadlock_failure()` **l.141**, `_log_to_stderr()` **l.154**, `_retry_on_deadlock()` **l.158**, garde-fou `attempts < 1` **l.172-173**, `DROP SCHEMA IF EXISTS monty_private CASCADE` **l.205**, `DeadlockRetryPolicyTests` **l.524**, `HarnessGatingTests` **l.686**, `CiHarnessStabilityTests` **l.701**.
+
+### 4. Mutations rejouées (les 4 annoncées **reproduites à l'identique** + 2 inédites)
+- **M1** (`DROP SCHEMA IF EXISTS monty_private CASCADE` retiré, l.205) → `CiHarnessStabilityTests` **1 rouge** (1,648 s).
+- **M2** (`while attempt < attempts …` → `while False:`) → **5 rouges**, dont `test_retry_injects_sleep_instead_of_waiting_for_real`.
+- **M3** (`is_deadlock_failure` → `return True` en tête) → **4 rouges** (`deadlock_word_alone`, `non_deadlock_failure`, `other_sqlstates`, `structured_sqlstate`).
+- **M4** (`class DeadlockRetryPolicyTests(unittest.TestCase)` → `(PostgresIntegrationBase)`) → `HarnessGatingTests` **1 rouge**.
+- **M5 inédite** (bloc de journalisation du résultat final retiré, l.182-184) → **2 rouges** (`test_each_retry_and_the_final_outcome_are_logged`, `test_recovered_deadlock_logs_success_after_retry`).
+- **M6 inédite** (`is_deadlock_failure` accepte de nouveau le mot « deadlock ») → **1 rouge** (`test_deadlock_word_alone_is_not_a_deadlock_failure`).
+- Fichier restauré après chaque mutation, `git status` propre : **aucun commit produit par ce cycle**.
+
+### 5. P3 résiduels (verdict **ACCEPTABLE AVEC RÉSERVES — 0 P1 / 0 P2 / 4 P3**)
+- **P3-A (observabilité)** : les **3** tests fictifs qui exercent `_retry_on_deadlock` gardent le **journal par défaut** (stderr) avec, pour l'un, le **libellé de production** `label="alembic upgrade head"` (l.544) → une reprise **réelle** serait **indiscernable** d'une reprise fictive dans un log CI. Correction proposée : injecter `log=messages.append` (déjà fait l.655-656 et l.679) ou préfixer les libellés par `test:`.
+- **P3-B** : le garde-fou `if attempts < 1: raise ValueError(...)` (**l.172-173**) n'est couvert par **aucune** assertion.
+- **P3-C** : `is_deadlock_failure` accepte `40P01` **ou** le nom de classe psycopg **n'importe où** dans le texte (**l.151**) → une sortie d'erreur **citant** un deadlock antérieur peut déclencher une reprise inutile (borne de 3, journalisée ; pas de test pour ce cas).
+- **P3-D (gouvernance)** : **PR #150 est un 2e niveau d'empilement** (base = branche de #149, brouillon **non fusionnée**), **0 revue** sur `37a0632`, **brouillon**, `main` **non protégée** (**B-002**) → **fusion impossible et non demandée**.
+
+### 6. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison des 2 runs ; vérification indépendante par exécution (module, sans base, suite complète, `alembic heads`, attribution des lignes `[A-48]`) ; rejeu de 6 mutations ; contrôle de gouvernance ; mise à jour `STATUS`/`WORK_LOG`/`BLOCKERS`/`DECISIONS` ; rapport `#87`.
+- **Testé** : PostgreSQL **17.12**, `Ran 158 tests` `OK`, `Ran 569 tests` `OK (skipped=19)`, 12 tests purs hors base, 6 mutations mesurées.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (correctifs livrés et vérifiés, PR brouillon empilée, `main` non protégée).
+- **Non vérifié** : production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; les 19 skips locaux n'ont pas été rejoués avec `apksigner`/`openssl` (la CI les exécute sans skip).
+
+### 7. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues + checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID` (`project_id` GCP valide, ≤ 30 caractères).
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api` et/ou confirmation des variables `sync: false`.
+4. **A-51** — arbitrer kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — PR #149 puis #150 : autoriser ou refuser la sortie de brouillon et le traitement des 4 P3 ci-dessus.

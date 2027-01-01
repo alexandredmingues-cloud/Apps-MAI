@@ -932,3 +932,16 @@ Décide :
 Motifs : l'horodatage est la seule preuve d'antériorité d'un cycle sur l'événement qu'il vérifie ; un en-tête futur rend invérifiable tout ce qui en dépend, et l'affirmation inverse transforme une erreur de forme en déclaration fausse.
 
 Preuves : `GET /commits/15cbfd2` → `committer.date = 2026-12-31T04:33:42Z` ; `STATUS.md` à `15cbfd2` → l.3 `2026-12-31T04:36Z` ; `WORK_LOG.md` à `15cbfd2` → titre du bloc 00-154 `04:28Z → 04:36Z` ; `GET /commits/36be56f` → `04:33:53Z`, diff `STATUS` seul (`04:34Z` → `04:33Z`) ; `git diff 15cbfd2 36be56f` → 1 insertion, 1 suppression.
+
+### D-2027-01-01-01 — Un test qui exerce un helper journalisé injecte son journal et n'emprunte jamais le libellé de production
+
+Contexte : cycle 00-156, revue indépendante du push `37a0632` (A-48, PR #150). Les trois tests purs qui exercent `_retry_on_deadlock` (`test_deadlock_reported_by_ci_is_retried`, `test_retry_injects_sleep_instead_of_waiting_for_real`, `test_deadlock_retry_is_bounded`) laissent le paramètre `log` sur sa valeur par défaut (`_log_to_stderr`) et utilisent, pour le premier, le **libellé de production** `label="alembic upgrade head"` (l.544). Résultat mesuré : la suite complète produit **8 lignes `[A-48]`**, exactement reproductibles en lançant les seules classes pures (2 + 3 + 3). Une reprise **réelle** — le seul signal qui compte pour A-48 — serait donc **indiscernable** d'une reprise fictive dans un log CI, et l'affirmation « aucune reprise réelle » ne peut plus être établie par lecture du log.
+
+Décide :
+1. **Un test qui exerce un helper journalisé injecte son journal** (`log=collector.append`) : le journal de production reste réservé aux exécutions réelles.
+2. **Un test n'emprunte jamais un libellé de production** : soit `label=""`, soit un préfixe explicite (`test:`), de sorte qu'une ligne de journal réelle soit identifiable sans ambiguïté.
+3. **Un test qui vérifie une propriété d'observabilité vérifie aussi l'absence de bruit** : lorsqu'un helper journalise, le test assertif sur le contenu vérifie le journal collecté, pas la sortie standard du processus.
+
+Motifs : la valeur d'un journal de reprise tient à ce qu'il permet de distinguer une vraie reprise d'une simulation ; un libellé partagé entre test et production détruit cette distinction et rend invérifiable l'affirmation la plus importante du correctif.
+
+Preuves : `monty-saas/backend/tests/test_postgres_migrations_integration.py` à `37a0632` — `test_deadlock_reported_by_ci_is_retried` l.544 (`label="alembic upgrade head"`, `log` par défaut), `test_retry_injects_sleep_instead_of_waiting_for_real` l.560 et `test_deadlock_retry_is_bounded` l.606 (`log` par défaut) ; contre-exemples déjà conformes : `test_each_retry_and_the_final_outcome_are_logged` l.655-656 et `test_recovered_deadlock_logs_success_after_retry` l.679 (`log=messages.append`). Mesure : suite complète `Ran 569 tests in 157.601s` `OK (skipped=19)` → 8 lignes `[A-48]` ; exécution des seules `DeadlockRetryPolicyTests` + `HarnessGatingTests` → les **mêmes 8 lignes**.
