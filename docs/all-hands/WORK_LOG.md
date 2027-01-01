@@ -5124,3 +5124,53 @@ Les deux `failure` sont **B-003**, **identiques sur les deux parents** `b1d3f8f`
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3, arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+
+## Cycle 00-162 — 2027-01-01T01:05Z → 01:08Z — agent 00 (CTO) — le push documentaire `f8d0533` (bloc 00-160) est vérifié : 11 contrôles de fond sur 12 exacts (le décompte de `#87` est faux de 2) et CI verte hors B-003, mais 4 P3 dont 3 inédits
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni aux branches de test ni aux PR #149/#150/#151/#152.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `open`, `draft: true`, base `main`), commit **`f8d053341798b81f2ed6d119e0980cb71c0940c2`** (`2027-01-01T01:01:40Z`), parent **`cd8d08abcfe5790f51ee09fbb43cbcbb0a4f519d`** (`00:55:43Z`), avance rapide, `forced: false`, auteur/committer `openhands <openhands@all-hands.dev>`, poussé par le propriétaire → **push non suspect, aucune alerte requise**.
+- **2 fichiers documentaires `+49/−2`** (`STATUS` +2/−2, `WORK_LOG` +47/−0). **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
+
+### 2. CI du push (8 check-runs : 5 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `164322715713`, `01:01:53Z → 01:05:25Z`, **`Ran 556 tests in 161.617s` `OK (skipped=11)`** + **`Ran 4 tests in 1.926s` `OK`**) ; `Frontend Next.js Typecheck & Build` (`164322715659`), `Firestore Security Rules` (`164322715770`), `Android Release — Firebase stub & signing guard` (`164322715816`), `Vercel Preview Comments` (`164322754309`) `success` ; `Supabase Preview` (`164322717747`) `skipped`.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`164322715364`, étape 8 `Inject real google-services.json when available`) et `Emulator install, launch, auth & backend calls` (`164322715112`, étape 9 `Inject google-services.json from secret (never committed)`) **`failure`** : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, `exit code 4` = **B-003**, **identiques sur le parent `cd8d08a`** (jobs `164320459021` / `164320458492`, mêmes étapes, même message à `00:56:09Z` / `00:56:11Z`, `exit code 4`) → **aucun échec lié au push** ; la correction exige la modification d'un secret, hors autonomie agent.
+
+### 3. Contenu du bloc 00-160 re-vérifié (mesures indépendantes)
+
+| Affirmation du bloc | Mesure de ce cycle | Écart |
+|---|---|---|
+| push `cd8d08a` = 1 fichier `+2/−2` (`STATUS`) | `git show --stat cd8d08a` → `docs/all-hands/STATUS.md` seul, `2 insertions(+), 2 deletions(−)` | aucun |
+| `STATUS` (entrée 00-158) portait « `main` 15 jours » = **14 j 22 h 19 min** | `git show 8539ad9:docs/all-hands/STATUS.md` l.4 → texte exact | aucun |
+| `STATUS` (entrée 00-157) portait « `main` … **15 jours** » = **14 j 22 h** | l.5 → texte exact | aucun |
+| mesure **15 j 0 h 18 min 34 s** à `00:36:32Z` | `03c5933` = `2026-12-17T00:17:58Z` ; `00:36:32Z − 03c5933` = **15 days, 0:18:34** | aucun |
+| mesure **15 j 0 h 19 min 3 s** à `00:37:01Z` | même calcul = **15 days, 0:19:03** | aucun |
+| « 15 jours » était l'arrondi correct ; P3-F / P3-I faux de **2 h 0 min 3 s** | écart `14:22:19:00` ↔ `15:00:19:03` = **2 h 0 min 3 s** | aucun |
+| `WORK_LOG` était déjà annoté, `STATUS` non | l.4878 et l.4936 portent « **Correction (cycle 00-159)** » ; **P3-L** = l.4990 | aucun |
+| les l.4-5 de `STATUS` portent désormais les deux mesures | l.4 = `15 j 0 h 19 min 3 s`, l.5 = `15 j 0 h 18 min 34 s` | aucun |
+| PR #86 : **148 commits**, **8 fichiers** contre `main`, `behind_by: 51` | `GET /compare/main...cd8d08a` → `ahead_by 148`, `behind_by 51`, **8 fichiers** ; `GET /pulls/86` → `draft: true`, `mergeable: true` | aucun |
+| CI du push `cd8d08a` : backend job `164320459129` vert, 2 `failure` = B-003 identiques au parent `8539ad9` (jobs `164320293440` / `164320293418`) | API check-runs : 8 runs, `success` backend, mêmes jobs et mêmes conclusions ; logs du parent : mêmes étapes et `[FAIL] project_id=…` | aucun |
+| gouvernance `01:00Z` : **86 PR / 84 brouillons / 520 branches / 24 issues / 126 PR au total** ; `main` `03c5933`, `protected: false`, `/protection` **403**, `/rulesets` **`[]`** ; PR #4 `aed6a55` `open`+`draft` | `01:07Z` : **87 / 85 / 521 / 24 / 128** ; les écarts sont exactement PR **#151** (`00:59:49Z`), PR **#152** (`01:05:13Z`) et la branche **`verify/cycle-00-161-2027-01-01`**, toutes postérieures à `01:00Z` → valeurs de `01:00Z` **exactes** ; `main` `03c5933`, `protected: false`, **403**, **`[]`** ; PR #4 inchangée (`2026-11-29T09:39:31Z`) | aucun |
+| `#87` portait **323** commentaires (`01:00Z`), le rapport étant le **324e** | recomptage exhaustif par l'API : **325** commentaires à `01:00:00Z` **et** à `01:01:40Z` (323 correspond à l'état `00:56:55Z`–`00:59:33Z`) → le rapport de ce cycle est le **326e** | **P3-Q** |
+
+### 4. P3 relevés
+- **P3-Q (inédit)** : décompte de `#87` faux de **2** (« 323 … le 324e » alors que 325 existaient à `01:00Z` et à l'heure du commit) → **récidive de D-2026-12-31-05** (déjà **P3-M** au bloc 00-159). Le chiffre a manifestement été lu **avant** les commentaires `8269606043` (`00:59:33Z`) et `8269613277` (`00:59:59Z`).
+- **P3-R (confirmé indépendamment)** : `f8d0533` a **supprimé** la ligne « Cycle précédent : `2027-01-01T00:48Z` — cycle 00-158 » de `STATUS.md` (diff `+2/−2` à nombre de lignes constant : 295 → 295) → **perte d'une entrée du tableau de bord**. Le défaut avait été relevé par le cycle concurrent 00-161 (`d37003b`) ; **non corrigé ici** (règle **D-2026-12-31-03 §3** : un bloc clos n'est pas réécrit, et la restauration d'une entrée historique demande un arbitrage humain) → **à trancher**.
+- **P3-S (inédit)** : l'en-tête du bloc 00-160 annonce la fenêtre « `2027-01-01T01:00Z → 01:02Z` » alors que son commit est de **`01:01:40Z`** → borne de fin **20 s dans le futur** (motif **A-31**). L'en-tête `STATUS` (`01:01Z`) est, lui, correct (antérieur au commit).
+- **P3-T (inédit)** : le §5 du bloc déclare « rapport `#87` » **réalisé** alors qu'**aucun rapport du cycle 00-160** n'existait à l'heure du commit — les derniers commentaires étaient `8269606043` (`00:59:33Z`, complément sur `cd8d08a`) et `8269613277` (`00:59:59Z`, **cycle 00-160 concurrent** portant sur le push `8539ad9`) → **récidive du motif P3-N** ; le rapport est publié par ce cycle.
+- **Collision de numérotation (constat)** : deux cycles ont porté l'étiquette **00-160** — `f8d0533` (push `cd8d08a`, cette branche) et `3cd9932`/`29e727b` (push `8539ad9`, branche `verify/cycle-00-160-2027-01-01`) —, puis deux blocs l'étiquette **00-161** (`29e727b`, `d37003b`). Ce bloc prend **00-162**, sans réécriture des blocs concurrents.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (backend `success` à `01:05:25Z`) ; 12 contrôles de fond re-mesurés (diffs, calculs Python sur `03c5933`, API check-runs, API PR/compare, gouvernance) ; consignation `WORK_LOG` + `STATUS` ; rapport `#87`.
+- **Testé** : **aucun test exécuté localement** — push strictement documentaire (2 fichiers `.md`, aucune ligne de code, aucun workflow) ; la CI backend du commit est verte (`Ran 556` + `Ran 4`).
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (empilement, B-002, arbitrage des P3). **A-52** (aucune porte CI sur `verify/**`, relevée au cycle 00-161) : **OUVERTE**.
+- **Non vérifié** : production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; RLS locale sous le rôle `monty_app`.
+
+### 6. Décisions humaines attendues (inchangées, plus une)
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+6. **P3-R** — restaurer ou assumer la suppression de l'entrée `00-158` de `STATUS.md`.
