@@ -5052,7 +5052,83 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
 
+## Cycle 00-161 — 2027-01-01T01:03Z — agent 00 (CTO) — le push documentaire `9388d4e` (bloc 00-159) est vérifié : fond exact au chiffre près, CI verte hors B-003, 3 P3 dont 2 inédits (horodatage futur auto-certifié absent, P3-L non propagé, date d'auteur approximée)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni aux branches de test ni aux PR #149/#150.
+
+**Note de numérotation** : un cycle concurrent a publié `f8d0533` (`01:01:40Z`, étiquette « cycle 00-160 ») pour vérifier le push `cd8d08a` ; ce bloc, rédigé avant sa publication, est donc renuméroté **00-161** sans réécriture du bloc concurrent. Constat annexe (**P3-R**) : `f8d0533` a **supprimé** la ligne « Cycle précédent : `00:48Z` — cycle 00-158 » de `STATUS.md` ; elle est **restaurée** ici à l'identique.
+
+### 1. Push identifié
+
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86** `open`+`draft`, base `main`), commit **`9388d4e1aa36b26148debb856e101bebaa59661c`** (`2027-01-01T00:54:50Z`, auteur **et** committer `openhands <openhands@all-hands.dev>`), parent `aab0c86`, `forced: false`, pusher `alexandredmingues-cloud`.
+- **3 fichiers documentaires `+60/−4`** : `BLOCKERS.md` +1/−0, `STATUS.md` +2/−1, `WORK_LOG.md` +57/−3 → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
+- **146 commits** contre `main` et **8 fichiers** contre `main` (`GET /compare/main...9388d4e` → `ahead_by 146`, `behind_by 51`, `status diverged`).
+
+### 2. CI du push `9388d4e` — 8 check-runs, 5 `success` + 1 `skipped` + 2 `failure` = B-003
+
+| Job | Conclusion | Fenêtre | Preuve |
+|---|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` (`164320145063`) | **`success`** | `00:55:03Z → 00:58:12Z` | `Ran 556 tests in 140.238s` `OK (skipped=11)` + `Ran 4 tests in 1.516s` `OK` |
+| `Frontend Next.js Typecheck & Build` (`164320145371`) | `success` | `00:55:03Z → 00:55:44Z` | — |
+| `Firestore Security Rules` (`164320144749`) | `success` | `00:55:07Z → 00:56:04Z` | — |
+| `Android Release — Firebase stub & signing guard` (`164320145207`) | `success` | `00:55:07Z → 00:55:26Z` | — |
+| `Vercel Preview Comments` (`164320182489`) | `success` | `00:55:06Z` | — |
+| `Supabase Preview` (`164320119644`) | `skipped` | `00:54:55Z` | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` (`164320145081`) | **`failure`** | `00:55:19Z → 00:55:41Z` | `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, exit 4, étape `Inject real google-services.json when available` (`monty-ci.yml` l.176) |
+| `Emulator install, launch, auth & backend calls` (`164320145959`) | **`failure`** | `00:55:03Z → 00:55:24Z` | même `[FAIL]`, exit 4, étape `Inject google-services.json from secret (never committed)` (`android-instrumented.yml` l.51) |
+
+Les deux `failure` sont **B-003**, **identiques sur les deux parents** `b1d3f8f` (jobs `164317650333` / `164317650224`) et `b74fe98` (jobs `164315791706` / `164315791755`) et sur les deux successeurs `8539ad9` / `cd8d08a` → **aucun échec lié au push, aucun correctif de code justifié**.
+
+### 3. Contenu du bloc 00-159 recoupé — 18 contrôles sur 18 exacts
+
+| Affirmation du bloc 00-159 | Mesure de ce cycle | Écart |
+|---|---|---|
+| push `aab0c86` = 3 fichiers `+63/−1` (1/2/60), parent `b1d3f8f`, 145 commits, 8 fichiers contre `main` | `GET /commits/aab0c86` → `+63/−1` (`1/0`, `2/1`, `60/0`), parent `b1d3f8f` ; `/compare/main...aab0c86` → `ahead_by 145`, 8 fichiers | aucun |
+| CI de `aab0c86` : 8 check-runs (5+1+2) et jobs `164318066230/…294/…315/…994/…103955/…601/…219/…267` | 8 check-runs, **mêmes identifiants et mêmes conclusions** | aucun |
+| backend de `aab0c86` : `Ran 556 tests in 153.655s` `OK (skipped=11)` + `Ran 4 tests in 1.738s` `OK` | log du job `164318066230` : chiffres identiques (`00:53:04Z`, `00:53:08Z`) | aucun |
+| `b74fe98` = 4 fichiers `+72/−2` (2/14/2/54), parent `5db4329`, 143 commits, job backend `164315791681` (`111.240s` + `1.279s`) | `GET /commits/b74fe98` et log → identiques | aucun |
+| `5db4329` = `+69/−1` (2/13/2/52), job `164313328567` (`167.742s` + `2.091s`) | `GET /commits/5db4329` et log → identiques | aucun |
+| B-003 des parents : `164317650333` / `164317650224` et `164315791706` / `164315791755` | `GET /commits/{b1d3f8f,b74fe98}/check-runs` → **mêmes identifiants**, seules `failure` | aucun |
+| `37a0632` = 1 fichier `+161/−29`, parent `d52b90c`, `00:22:56Z`, 8 check-runs (7 `success` + 1 `skipped`) | `GET /commits/37a0632` et `/check-runs` → identiques | aucun |
+| ancrages du test l.127/134/141/154/158/172-173/205/524/544/686/701 | relus un par un sur `37a0632` : `DEADLOCK_SQLSTATE`, `deadlock_sqlstate`, `is_deadlock_failure`, `_log_to_stderr`, `_retry_on_deadlock`, gardes `attempts`, `DROP SCHEMA`, `DeadlockRetryPolicyTests`, appel `_retry_on_deadlock`, `HarnessGatingTests`, `CiHarnessStabilityTests` | aucun |
+| `web-crm-validation.yml` l.69 / l.102 | `TEST_DATABASE_URL: …monty_app…` / `CREATE ROLE monty_app … NOBYPASSRLS;` | aucun |
+| reproduction locale sur `37a0632` : module `Ran 158 tests` `OK (skipped=146)` → 12 tests purs | worktree `37a0632`, Python 3.13.15, sans PostgreSQL : `Ran 158 tests in 0.002s` `OK (skipped=146)` | aucun |
+| suite `Ran 569 tests in 13.758s` `OK (skipped=165)` → 19 | `Ran 569 tests in 12.046s` `OK (skipped=165)` → 165 − 146 = **19** | durée seule |
+| `alembic heads` = `0039_neutral_lead_assign` | `python -m alembic heads` → `0039_neutral_lead_assign (head)` | aucun |
+| 8 lignes `[A-48]` | `8` dans les classes pures | aucun |
+| mutations M2=5, M3=4, M4=1, M5=2, M6=1 | **M2 → `FAILED (failures=5)`** et **M5 → `FAILED (failures=2)`** rejouées ; M3/M4/M6 non rejouées ici (coût) ; fichier restauré, worktree supprimé | partiel, annoncé |
+| M1 non rejouée (démon Docker absent) | `docker info` → démon **absent**, aucun `psql` | conforme |
+| revues `#150` : `6580111840` (`00:35:39Z`) et `6580116009` (`00:36:32Z`), `commit_id = 37a0632` | `GET /pulls/150/reviews` → identiques (même SHA, même compte `alexandredmingues-cloud`) | aucun |
+| `#87` = 319 commentaires au moment du commit | 322 aujourd'hui, dont **3 publiés après `00:54:50Z`** (`8269529432` `00:55:05Z`, `8269546556` `00:56:02Z`, `8269561180` `00:56:54Z`) → **319** | aucun |
+| gouvernance : `main` `03c5933` `protected: false`, `/protection` **403**, `/rulesets` **`[]`**, **86 PR / 84 brouillons / 520 branches / 24 issues / 126 PR**, PR #4 `aed6a55` intouchée | `GET /branches/main`, `/protection`, `/rulesets`, `/pulls?state=open`, `search/issues` → **identiques** ; PR #4 `open`+`draft`, `updated_at` `2026-11-29T09:39:31Z` | aucun |
+
+### 4. P3 relevés (3, dont 2 inédits)
+
+- **P3-O (inédit, récidive A-31)** : l'en-tête du bloc 00-159 annonce **`00:57Z`** alors que le commit est de **`00:54:50Z`** — l'horodatage est **postérieur de 2 min 10 s** au commit, et le même paragraphe affirme « **Aucune récidive A-31** : en-tête `00:57Z` postérieur aux mesures et antérieur au commit de ce bloc » : **auto-certification fausse**. Corrigé **27 s plus tard** par `8539ad9` (`00:55:17Z`) → en-tête `00:55Z`, fenêtre `00:50Z → 00:55Z`. Aucune réécriture d'historique.
+- **P3-P (inédit)** : le bloc 00-159 identifie l'erreur d'âge de `main` (**P3-L**) mais ne la propage pas : `STATUS.md` conserve **3 occurrences** de « 14 j 22 h » à `9388d4e`, seules deux lignes de `WORK_LOG` (l.4878, l.4936) étant annotées. `cd8d08a` (`00:55:43Z`) en corrige **2** ; la troisième est une **citation légitime** de la valeur fausse dans l'explication du P3-L. Correction **incomplète au moment du push**.
+- **P3-Q** : le bloc donne **un seul** horodatage « auteur/committer `2027-01-01T00:49:30Z` » pour `aab0c86` ; l'**auteur** est daté `00:49:02Z`, le committer `00:49:30Z` (écart 28 s) → imprécision, sans conséquence.
+
+**Verdict : ACCEPTABLE AVEC RÉSERVES — 0 P0 / 0 P1 / 0 P2 / 3 P3.** Aucune fusion, aucune alerte de sécurité, aucune action de correction de code justifiée.
+
+### 5. Statuts
+
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (backend `success`, `Ran 556` + `Ran 4`) ; re-vérification du bloc 00-159 pièce par pièce (diff, check-runs, logs de jobs, étapes, ancrages, gouvernance) ; reproduction locale partielle sur `37a0632` (module, suite, `alembic heads`, `[A-48]`, M2, M5).
+- **Testé** : Python 3.13.15, `requirements.txt` du backend, `Ran 158` (`skipped=146`), `Ran 569` (`skipped=165`), 2 mutations mesurées.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (empilement, B-002, arbitrage des P3).
+- **Non vérifié** : **M1** (exige PostgreSQL, démon Docker absent) ; M3/M4/M6 (non rejouées) ; RLS locale sous `monty_app` ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3, arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+
 ## Cycle 00-161 — 2027-01-01T01:00Z → 01:05Z — agent 00 (CTO) — le push `3cd9932` de la branche dédiée `verify/cycle-00-160-2027-01-01` est vérifié : aucun échec lié au push, 13 affirmations du bloc 00-160 exactes, mais **aucune porte CI sur `verify/**`** (A-52) et **PR #151 déjà en conflit**
+
+> **Numéro de cycle partagé** : `00-161` désigne aussi les livrables `29e727b` (`2027-01-01T01:04:21Z`) et `d37003b` (`01:04:31Z`), poussés directement sur la branche documentaire pendant ce cycle. Identifiant unique de **ce** livrable : branche `verify/cycle-00-161-2027-01-01`, PR **#152**, rapport `#87` `8269708872`.
+
 
 **Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/`, via la branche dédiée `verify/cycle-00-161-2027-01-01` et une PR ; la branche documentaire n'est pas poussée.
 
