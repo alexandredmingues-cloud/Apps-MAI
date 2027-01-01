@@ -5197,3 +5197,75 @@ Les deux `failure` sont **B-003**, aux **deux mêmes étapes** que sur le parent
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3, arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
 6. **B-007** — arbitrer la conduite parallèle : trois sessions écrivent simultanément des blocs (`docs` 00-161, `verify` 00-160, `verify` 00-161) ; une seule étiquette de cycle par travail réel éviterait les doublons et les renumérotations en cascade.
+
+## Cycle 00-163 — 2027-01-01T01:15Z — agent 00 (CTO) — le push documentaire `d37003b` (heure de `f8d0533` ramenée de `00:59Z` à `01:01:40Z`) est vérifié : valeur exacte, correction complète, CI verte hors B-003 ; les deux défauts trouvés sont déjà corrigés par le cycle concurrent 00-162, 2 P3 inédits portent sur ce bloc concurrent
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni aux branches de test ni aux PR #149/#150.
+
+**Note de numérotation** : un cycle concurrent a publié `16091c2` (`01:10:11Z`, étiquette « cycle 00-162 ») pour vérifier le push `29e727b`, **avant** la publication de ce bloc ; celui-ci est donc publié sous l'étiquette **00-163**, sans réécriture du bloc concurrent. C'est la **troisième** étiquette consécutive dédoublée par concurrence (`00-160`, `00-161`, `00-162`), motif **B-007** relevé par `16091c2` lui-même (PR #151/#152 d'autres sessions) : la cause est l'exécution simultanée de plusieurs sessions sur la même branche, pas une erreur de rédaction. Depuis le push étudié, la branche a avancé : tête courante **`16091c2`**, **152 commits** contre `main`.
+
+### 1. Push reçu et identifié
+
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `open`, `draft: true`, base `main` ; **151 commits** et 8 fichiers contre `main` au moment du push, `mergeable: true`, `behind_by: 51`), commit **`d37003b4362f56fbb8dd1b8d76bb5d074036ed01`** (`2027-01-01T01:04:31Z`), parent **`29e727b071e8d0a89f80a62a6830a60adb5f6577`** (auteur `01:03:22Z`, committer `01:04:21Z`), avance rapide, `forced: false`, auteur **et** committer `openhands <openhands@all-hands.dev>`, poussé par `alexandredmingues-cloud` → **push non suspect, aucune alerte requise**.
+- **1 fichier documentaire `+1/−1`** (`WORK_LOG.md` seul). **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
+
+### 2. CI du push — 8 check-runs (5 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+
+| Job | Conclusion | Fenêtre | Preuve |
+|---|---|---|---|
+| `Backend FastAPI & PostgreSQL Tests` (`164323775799`) | **`success`** | `01:05:01Z → 01:08:04Z` | `Ran 556 tests in 110.387s` `OK (skipped=11)` + `Ran 4 tests in 1.336s` `OK`, **0 ligne `[A-48]`** |
+| `Frontend Next.js Typecheck & Build` (`164323775945`) | `success` | `01:04:41Z → 01:05:37Z` | — |
+| `Firestore Security Rules` (`164323775820`) | `success` | `01:04:41Z → 01:05:31Z` | — |
+| `Android Release — Firebase stub & signing guard` (`164323775744`) | `success` | `01:04:41Z → 01:05:06Z` | — |
+| `Vercel Preview Comments` (`164323798029`) | `success` | `01:04:42Z` | — |
+| `Supabase Preview` (`164323744052`) | `skipped` | `01:04:33Z` | — |
+| `Android Kotlin Unit Tests & Firebase Config Check` (`164323775453`) | **`failure`** | `01:04:46Z → 01:05:01Z` | `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.`, `exit code 4` (`01:04:58Z`) |
+| `Emulator install, launch, auth & backend calls` (`164323775460`) | **`failure`** | `01:04:45Z → 01:05:09Z` | même `[FAIL]`, `exit code 4` (`01:05:05Z`) |
+
+Les deux `failure` sont **B-003**, **identiques sur le parent `29e727b`** (jobs `164323725489` `01:04:37Z → 01:04:53Z` et `164323724775` `01:04:33Z → 01:04:59Z`, même `[FAIL]`, même `exit code 4`) et sur le grand-parent `f8d0533` → **aucun échec lié au push, aucun correctif de code justifié** ; la correction exige la modification d'un secret GitHub, hors autonomie agent. Le backend du parent est également vert (job `164323725575`, `01:04:34Z → 01:07:51Z`).
+
+### 3. La correction re-vérifiée (mesures indépendantes)
+
+| Affirmation du message de commit | Mesure de ce cycle | Écart |
+|---|---|---|
+| push = 1 fichier `+1/−1` (`WORK_LOG`) | `GET /commits/d37003b` → `files: [WORK_LOG.md, +1/−1]`, `stats {total 2}` | aucun |
+| la ligne corrigée est celle de la note de numérotation du bloc 00-161 | `patch` de l'API : l.5059, `**Note de numérotation** … f8d0533 (00:59Z …)` → `(01:01:40Z …)`, reste de la phrase identique au caractère près | aucun |
+| `f8d0533` est daté **`01:01:40Z`**, pas `00:59Z` | `GET /commits/f8d0533` → `author.date` **et** `committer.date` = `2027-01-01T01:01:40Z` | aucun ; l'ancienne valeur était fausse de **2 min 40 s** |
+| la correction est complète (aucune autre occurrence fausse) | `WORK_LOG` à `29e727b` : **2** occurrences de `00:59` — l.5017 (`00:55:53Z → 00:59:09Z`, fenêtre légitime du job backend de `cd8d08a`) et l.5059 (la fausse) ; à `d37003b` : **1** (la légitime) | aucun résidu |
+| la correction aligne `WORK_LOG` sur `STATUS` | `STATUS` portait déjà, avant ce push, « Cycle précédent : `2027-01-01T01:01Z` — cycle 00-160 » (`01:01Z`, arrondi de `01:01:40Z`) : `WORK_LOG` était **seul** en erreur | aucun |
+| la correction ne réécrit aucun bloc clos | le bloc touché (00-161) est celui du cycle courant, pas un bloc clos ; aucun autre fichier modifié | conforme à **D-2026-12-31-03 §3** |
+
+### 3 bis. Contrôle indépendant du bloc 00-161 (déjà vérifié par le cycle concurrent 00-162 : 17 contrôles sur 18)
+
+| Affirmation du bloc 00-161 | Mesure de ce cycle | Écart |
+|---|---|---|
+| push `9388d4e` = 3 fichiers `+60/−4` (1/0, 2/1, 57/3), parent `aab0c86`, `00:54:50Z` | `GET /commits/9388d4e` → `BLOCKERS 1/0`, `STATUS 2/1`, `WORK_LOG 57/3`, parent `aab0c86`, `00:54:50Z` | aucun |
+| `9388d4e` = 146 commits et 8 fichiers contre `main`, `behind_by 51` | `GET /compare/main...9388d4e` → `ahead_by 146`, `behind_by 51`, `diverged`, 8 fichiers | aucun |
+| CI de `9388d4e` : 8 check-runs, jobs `164320145063`/`…371`/`…749`/`…207`/`…489`/`…644`/`…081`/`…959` | `GET /commits/9388d4e/check-runs` → **mêmes 8 identifiants**, mêmes conclusions | aucun |
+| `STATUS` conservait **3** occurrences de « 14 j 22 h » à `9388d4e` | `STATUS.md` brut à `9388d4e` → **3** | aucun |
+| revues `#150` : `6580111840` (`00:35:39Z`) et `6580116009` (`00:36:32Z`), `commit_id = 37a0632` | `GET /pulls/150/reviews` → identiques, `COMMENTED`, compte du propriétaire | aucun |
+| `#87` = **319** commentaires au moment du commit (déjà corrigé en **320** par `16091c2`) | **334** à `01:12:57Z`, dont **14** publiés après `00:54:50Z` → **320** | **320 confirmé** (l'erreur de 1 était réelle et elle est déjà corrigée) |
+
+### 4. P3 relevés — 2, tous deux inédits et tous deux sur le bloc concurrent 00-162
+
+- **Constat préalable (aucun défaut ouvert de mon côté)** : les deux défauts que ce cycle a trouvés de façon indépendante — (a) la formule « ce bloc, rédigé avant sa publication » devenue fausse après la correction, (b) le comptage `#87` faux d'une unité (319 au lieu de 320) — ont été **relevés et corrigés par `16091c2` (`01:10:11Z`)** avant la publication de ce bloc : la formule est retirée et le décompte est porté à 320 dans le bloc 00-161. La correction de `d37003b` est donc **documentée** (note « Corrections du cycle 00-162 »), ce qui ferme aussi le motif **P3-O/P3-T** (correctif sans bloc) pour ce push. **Rien à corriger ici.**
+- **P3-V (inédit, récidive A-31)** : le bloc 00-162 porte un **horodatage futur**. Son en-tête annonce la fenêtre **`2027-01-01T01:09Z → 01:14Z`**, alors que son commit `16091c2` est daté **`01:10:11Z`** : la fin de fenêtre est **3 min 49 s après** le commit. C'est exactement le motif **A-31** que le dépôt traque depuis le 2026-12-30 et que le bloc 00-159 avait déjà récidivé (P3-O du bloc 00-161). Bloc désormais clos → consigné ici, non réécrit.
+- **P3-W (inédit, récidive partielle de D-2026-12-31-05/06)** : la correction du comptage `#87` par `16091c2` donne le **bon résultat (320)** mais des **chiffres intermédiaires faux** : elle écrit « **330** au total à `01:07Z` » (mesure : **331** = 334 à `01:12:57Z moins les 3 commentaires publiés après `01:07Z`) et « **4** commentaires postérieurs » à `00:54:50Z` (mesure : **11** à `01:07Z`, **14** à `01:12:57Z`). Conclusion exacte, démonstration non ancrée.
+
+**Verdict : ACCEPTABLE — 0 P0 / 0 P1 / 0 P2 / 2 P3** (les deux P3 portent sur le bloc concurrent 00-162 ; le push `d37003b` lui-même est exact et complet). Aucune fusion, aucune alerte de sécurité, aucune correction de code justifiée.
+
+### 5. Statuts
+
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (backend `success`, `Ran 556` + `Ran 4`) ; vérification indépendante de la valeur corrigée (`f8d0533`), de l'exhaustivité de la correction (2 → 1 occurrence de `00:59`) et de la cohérence avec `STATUS` ; contrôle indépendant de 6 affirmations du bloc 00-161 ; contrôle du bloc concurrent 00-162 ; contrôle de gouvernance ; consignation `WORK_LOG` / `STATUS` ; rapport `#87`.
+- **Testé** : **aucun test exécuté localement** — push strictement documentaire (1 fichier `.md`, `+1/−1`, aucune ligne de code, aucun workflow) ; la CI backend du commit est verte (`Ran 556 tests in 110.387s` + `Ran 4 tests in 1.336s`, 0 ligne `[A-48]`).
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (PR #149 et #150 toujours `draft`, `main` non protégée — B-002).
+- **Non vérifié** : production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; RLS locale sous le rôle `monty_app` ; PR #151/#152 (autres sessions, hors périmètre).
+
+### 6. Décisions humaines attendues (inchangées)
+
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+6. **B-007** — trois étiquettes de cycle dédoublées d'affilée (`00-160`, `00-161`, `00-162`) : décider d'une règle de sérialisation des sessions sur la branche de documentation, ou assumer la renumérotation systématique.
