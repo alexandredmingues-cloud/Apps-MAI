@@ -4875,7 +4875,7 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 
 ### 5. P3 relevés (blocs clos non réécrits)
 - **P3-E** : la revue `6580116009` affirme « **0 revue avant celle-ci** » et « revue QA 09 **non encore publiée** sur `37a0632` » alors que la QA `6580111840` a été publiée **53 s plus tôt** sur le même SHA → affirmation fausse dans une revue (non réécrite : une revue n'est pas un bloc du journal).
-- **P3-F** : le bloc 00-156 écrit « `main` … **15 jours** » ; `03c5933` est du `2026-12-17T00:17:58Z`, soit **14 j 22 h** à `00:36Z` → arrondi vers le haut.
+- **P3-F** : le bloc 00-156 écrit « `main` … **15 jours** » ; `03c5933` est du `2026-12-17T00:17:58Z`, soit **14 j 22 h** à `00:36Z` → arrondi vers le haut. **Correction (cycle 00-159)** : la mesure exacte est **15 j 0 h 18 min 34 s** à `00:36:32Z` — l'affirmation « 15 jours » du bloc 00-156 était **juste**, ce **P3-F est donc faux** (voir **P3-L** du bloc 00-159).
 - **P3-G** : la mutation **M1** du bloc 00-156 est déclarée « reproduite » et n'est **pas vérifiable sans PostgreSQL** ; elle n'a **pas** été rejouée dans ce cycle (aucune base installée ici) → à rejouer par une revue outillée.
 
 ### 6. Statuts
@@ -4922,7 +4922,7 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 | 8 lignes `[A-48]`, aucune reprise réelle | suite complète : **8** lignes ; `DeadlockRetryPolicyTests` + `HarnessGatingTests` seuls : **8** lignes aussi (`Ran 12 tests` `OK`) | aucun |
 | mutations M2=5, M3=4, M4=1, M5=2, M6=1 | reproduites : `FAILED (failures=5)`, `(failures=4)`, `(failures=1)`, `(failures=2)`, `(failures=1)` ; fichier restauré, `git status` propre | aucun |
 | M1 non rejouée (exige PostgreSQL) | aucun `psql` / `pg_ctl` disponible ici → **non rejouable** dans ce cycle | conforme |
-| gouvernance : 86 PR / 84 brouillons / 520 branches / 24 issues ; `#87` = 318 ; PR #4 intouchée | 86 / 84 / 520 / 24 (**126 PR au total**) ; `#87` = **318** ; PR #4 `aed6a55` `open`+`draft`, `2026-11-29T09:39:31Z` | aucun |
+| gouvernance : 86 PR / 84 brouillons / 520 branches / 24 issues ; `#87` = 318 ; PR #4 intouchée | 86 / 84 / 520 / 24 (**126 PR au total**) ; `#87` = **318** avant le rapport du cycle 00-157, donc **319** avant celui du cycle 00-158 (corrigé au cycle 00-159, **P3-M**) ; PR #4 `aed6a55` `open`+`draft`, `2026-11-29T09:39:31Z` | comptage périmé d'un cran |
 
 ### 4. P2 du bloc 00-157 confirmé — « 0 revue » sur `37a0632` était bien faux
 - `GET /pulls/150/reviews` → **2 revues**, `commit_id = 37a0632c1bb149f4da6728ad6e8c46334f61b66f` pour les deux :
@@ -4933,7 +4933,7 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 
 ### 5. P3 confirmés et observation nouvelle
 - **P3-H** (confirmé) : la revue `6580116009` écrit « **0 revue avant celle-ci** » et « revue QA 09 non encore publiée » alors que `6580111840` la précède de **53 s** (`00:35:39` → `00:36:32`).
-- **P3-I** (confirmé) : « `main` … **15 jours** » = **14 j 22 h 19 min** (`03c5933` du `2026-12-17T00:17:58Z` au `00:37:01Z`).
+- **P3-I** (confirmé) : « `main` … **15 jours** » = **14 j 22 h 19 min** (`03c5933` du `2026-12-17T00:17:58Z` au `00:37:01Z`). **Correction (cycle 00-159)** : la mesure exacte est **15 j 0 h 19 min 3 s** — le chiffre **14 j 22 h 19 min** est faux de **2 h**, l'affirmation « 15 jours » était juste ; ce **P3-I est donc faux** (voir **P3-L** du bloc 00-159).
 - **P3-J** (confirmé) : **M1** n'est pas rejouable sans PostgreSQL ; ce cycle ne l'a pas rejouée non plus.
 - **P3-K** (corrigé) : le titre du §2 du bloc 00-157 annonçait « **6 `success`** » pour 8 check-runs (6 + 1 + 2 = 9 conclusions). Recomptage ici : **5 `success`** (`Vercel Preview Comments`, `Frontend Next.js`, `Firestore`, `Backend`, `Android Release` guard) + 1 `skipped` + 2 `failure` = 8. Le décompte était déjà corrigé en « 5 `success` » par le commit **`b1d3f8f`** (session parallèle, `2027-01-01T00:48:22Z`, **B-007**) ; ce cycle le confirme et aligne ses propres tableaux. Le même décompte erroné avait été recopié dans le bloc 00-158 en cours de rédaction, corrigé avant le push.
 - **Observation nouvelle (P3)** : les deux revues dites « indépendantes » sont publiées depuis le **même compte GitHub** (`alexandredmingues-cloud`, jeton du propriétaire) ; l'indépendance est donc **procédurale** (agents 08 et 09 distincts) et **non vérifiable par identité**. Le fait est déjà consigné (`BLOCKERS` l.183) et **aucun `APPROVED`** n'existe dans le dépôt ; reste à trancher humainement si ce critère suffit pour sortir une PR de brouillon.
@@ -4950,3 +4950,57 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 (dont le faux positif `40P01`), et arbitrage du critère « revue indépendante » lorsque les deux revues partagent le compte du propriétaire.
+
+## Cycle 00-159 — 2027-01-01T00:50Z → 00:57Z — agent 00 (CTO) — le push documentaire `aab0c86` (bloc 00-158) est vérifié : fond exact au chiffre près, CI verte hors B-003, 3 P3 dont 2 inédits (durée de `main`, comptage `#87`, rapport annoncé mais absent)
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni aux branches de test ni aux PR #149/#150.
+
+### 1. Push reçu et identifié
+- Branche **`docs/all-hands-mon-agent-team-2026-12-13`** (**pas `main`** ; tête de la PR **#86**, `open`, `draft: true`, base `main`, **145 commits**, 8 fichiers contre `main`), commit **`aab0c86d71ff871e355f86c6772da1ccf14ef09f`** (`2027-01-01T00:49:30Z`), parent **`b1d3f8f`**, avance rapide, `forced: false`, auteur/committer `openhands <openhands@all-hands.dev>`, poussé par le propriétaire → **push non suspect, aucune alerte requise**.
+- **3 fichiers documentaires `+63/−1`** (`BLOCKERS` +1/−0, `STATUS` +2/−1, `WORK_LOG` +60/−0). **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
+
+### 2. CI du push (8 check-runs : 5 `success`, 1 `skipped`, 2 `failure` = B-003 préexistant)
+- `Backend FastAPI & PostgreSQL Tests` **`success`** (job `164318066230`, `00:49:41Z → 00:53:10Z`, **`Ran 556 tests in 153.655s` `OK (skipped=11)`** + **`Ran 4 tests in 1.738s` `OK`**) ; `Frontend Next.js Typecheck & Build` (`164318066294`), `Firestore Security Rules` (`164318066315`), `Android Release — Firebase stub & signing guard` (`164318065994`), `Vercel Preview Comments` (`164318103955`) `success` ; `Supabase Preview` (`164318059601`) `skipped`.
+- `Android Kotlin Unit Tests & Firebase Config Check` (`164318066219`) et `Emulator install, launch, auth & backend calls` (`164318066267`) **`failure`** : étapes `Inject real google-services.json when available` / `Inject google-services.json from secret (never committed)`, `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` = **B-003**, **identiques sur les deux parents** `b1d3f8f` (jobs `164317650333` / `164317650224`) et `b74fe98` (jobs `164315791706` / `164315791755`) → **aucun échec lié au push** ; la correction exige la modification d'un secret, hors autonomie agent.
+
+### 3. Contenu du bloc 00-158 re-vérifié (mesures indépendantes)
+
+| Affirmation du bloc 00-158 | Mesure de ce cycle | Écart |
+|---|---|---|
+| push `b74fe98` = 4 fichiers `+72/−2` (2/14/2/54) | `git diff --numstat 5db4329 b74fe98` → `2/0`, `14/0`, `2/2`, `54/0` = **+72/−2** ; parent `5db4329`, `2027-01-01T00:43:30Z` | aucun |
+| PR #86 : 143 commits, 8 fichiers contre `main` | `GET /compare/main...b74fe98` → `ahead_by 143`, 8 fichiers (aujourd'hui **145** avec `b1d3f8f` + `aab0c86`) | aucun |
+| CI du push `b74fe98` : 8 check-runs, 5 `success` + 1 `skipped` + 2 `failure`, jobs `164315791681/…365/…912/…666/…051/…368/…706/…755` | 8 check-runs, mêmes conclusions et **mêmes identifiants de jobs** | aucun |
+| backend `Ran 556 tests in 111.240s` `OK (skipped=11)` + `Ran 4 tests in 1.279s` `OK` | log du job `164315791681` : chiffres identiques (`00:46:18Z`, `00:46:21Z`) | aucun |
+| B-003 du parent `5db4329` = jobs `164313328800` / `164313328069` | logs : `[FAIL] project_id='gen-lang-client-0330245181' != attendu '***'.` sur les deux | aucun |
+| étapes en échec : `Inject real google-services.json when available` / `Inject google-services.json from secret (never committed)` | `GET /actions/jobs/164315791706` → étape 8 en échec ; `…755` → étape 9 en échec | aucun |
+| push `5db4329` = 4 fichiers `+69/−1` (2/13/2/52), job backend `164313328567` | `GET /compare/940a193...5db4329` → 4 fichiers `+2`, `+13`, `+2/−1`, `+52` ; log `164313328567` → `Ran 556 tests in 167.742s` `OK (skipped=11)` + `Ran 4 tests in 2.091s` | aucun |
+| `37a0632` = 1 fichier `+161/−29`, parent `d52b90c`, `00:22:56Z`, 8 check-runs (7 `success` + 1 `skipped`) | `GET /commits/37a0632` et `/check-runs` → identiques | aucun |
+| `web-crm-validation.yml` l.69 / l.102 ; ancrages l.127/134/141/154/158/172-173/205/524/544/686/701 | sur `37a0632` : `TEST_DATABASE_URL`, `CREATE ROLE monty_app … NOBYPASSRLS` ; `DEADLOCK_SQLSTATE`, `deadlock_sqlstate()`, `is_deadlock_failure()`, `_log_to_stderr()`, `_retry_on_deadlock(`, garde-fou, `DROP SCHEMA … monty_private CASCADE`, `DeadlockRetryPolicyTests`, `label="alembic upgrade head"`, `HarnessGatingTests`, `CiHarnessStabilityTests` | aucun |
+| sans base : module `Ran 158 tests in 0.002s` `OK (skipped=146)` → 12 tests purs | `Ran 158 tests in 0.002s` `OK (skipped=146)` ; classes pures seules : `Ran 12 tests in 0.001s` `OK` | aucun |
+| suite complète `Ran 569 tests in 13.641s` `OK (skipped=165)` → 19 | `Ran 569 tests in 13.758s` `OK (skipped=165)` → 165 − 146 = **19** | durée seule (0,117 s) |
+| `alembic heads` = `0039_neutral_lead_assign` | `python -m alembic heads` → `0039_neutral_lead_assign (head)` | aucun |
+| 8 lignes `[A-48]` dans la suite **et** dans les seules classes pures | **8** lignes dans les classes pures (12 tests) ; 2 sites d'émission dans le source (l.178, l.184) | aucun |
+| mutations M2=5, M3=4, M4=1, M5=2, M6=1 | reproduites sur `37a0632` : `FAILED (failures=5)`, `(4)`, `(1)`, `(2)`, `(1)` avec les **mêmes noms de tests** ; fichier restauré à l'identique | aucun |
+| M1 non rejouée (exige PostgreSQL) | `docker info` → démon **absent**, aucun `psql`/`pg_ctl` → **non rejouable** ici | conforme |
+| revues `#150` : `6580111840` (`00:35:39Z`) et `6580116009` (`00:36:32Z`), `commit_id = 37a0632` | `GET /pulls/150/reviews` → identiques, même SHA, même horodatage, même compte (`alexandredmingues-cloud`) | aucun |
+| gouvernance : 86 PR / 84 brouillons / 520 branches / 24 issues / 126 PR au total ; PR #4 `aed6a55` intouchée ; `main` `03c5933` non protégée | 86 / 84 / 520 / 24 / 126 ; PR #4 `open`+`draft`, `2026-11-29T09:39:31Z` ; `main` `03c5933`, `protected: false`, `/protection` **403**, `/rulesets` **`[]`** | aucun |
+| `#87` = 318 commentaires avant le rapport du cycle 00-158 | **319** (`8269398144`, rapport du cycle 00-157, publié `00:47:33Z`) → **P3-M** | **+1** |
+
+### 4. P3 relevés (dont 2 inédits)
+- **P3-L (inédit)** : le bloc 00-158 confirme un « P3 » (P3-I) en écrivant « « `main` … **15 jours** » = **14 j 22 h 19 min** » : la mesure exacte de `03c5933` (`2026-12-17T00:17:58Z`) au commit `5db4329` (`2027-01-01T00:37:01Z`) est **15 j 0 h 19 min 3 s** (et **15 j 0 h 18 min 34 s** à l'heure de la revue `00:36:32Z`). L'affirmation « 15 jours » était donc **juste** et le P3-I **faux de 2 h** — erreur héritée du **P3-F** du bloc 00-157 (« 14 j 22 h »). Les deux lignes sont annotées d'un renvoi à ce cycle ; aucun bloc clos n'est réécrit.
+- **P3-M (inédit)** : comptage périmé d'un cran — au moment du commit (`00:49:30Z`), `#87` portait **319** commentaires, pas 318 ; 318 était le compte **avant** le rapport du cycle 00-157 (`8269398144`, `00:47:33Z`). Récidive du motif de **D-2026-12-31-05** (comptage lu à l'heure d'écriture, pas recopié).
+- **P3-N (inédit)** : le §6 « Réalisé » du bloc 00-158 annonce « rapport `#87` », mais **aucun rapport du cycle 00-158 n'existait** dans `#87` à l'heure du commit (dernier commentaire : `8269398144`, cycle 00-157, qui ne couvre que la CI du push `b74fe98`). Action annoncée non exécutée au moment de l'écriture ; elle est **exécutée par ce cycle** (rapport ci-dessous), ce qui rend l'affirmation rétroactivement exacte — mais l'ordre écriture → publication reste la règle.
+- **Observation maintenue** : les deux revues « indépendantes » de #150 partent du **même compte GitHub** (jeton du propriétaire) → indépendance **procédurale** (agents 08 et 09 distincts), non vérifiable par identité ; **aucun `APPROVED`** dans le dépôt. Fait déjà consigné (`BLOCKERS` l.183) ; à trancher humainement.
+
+### 5. Statuts
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (backend `success`) ; re-vérification du bloc 00-158 ligne à ligne (diff, check-runs, logs de jobs, étapes, ancrages, exécution locale du module et de la suite sans base, `alembic heads`, attribution des lignes `[A-48]`, 5 mutations) ; contrôle de gouvernance ; corrections `STATUS` / `WORK_LOG` / `BLOCKERS` ; rapport `#87`.
+- **Testé** : Python 3.13.15, `requirements.txt`, `Ran 158` (`skipped=146`), `Ran 569` (`skipped=165`), 12 tests purs, 5 mutations mesurées.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (empilement + B-002 + arbitrage des P3).
+- **Non vérifié** : **M1** (exige PostgreSQL, démon Docker absent) ; RLS locale sous le rôle `monty_app` ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 (dont le faux positif `40P01`) et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
