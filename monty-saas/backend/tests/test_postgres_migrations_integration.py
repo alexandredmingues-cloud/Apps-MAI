@@ -1,8 +1,9 @@
 """Tests d'intégration PostgreSQL : chaîne Alembic, fonctions SECURITY DEFINER, workers RLS.
 
-Les tests s'exécutent automatiquement si une base de test locale est joignable
+Les tests d'intégration s'exécutent automatiquement si une base de test locale est joignable
 (`MONTY_TEST_DATABASE_URL_SYNC`, sinon la base locale `monty_test`). Ils sont ignorés
 sinon. Par sécurité, le nom de la base doit se terminer par `_test` ou contenir `_ci`.
+Les tests purs du harnais (politique de reprise A-48) s'exécutent toujours, sans base.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import hmac
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -122,27 +124,64 @@ PG_SKIP_REASON = (
 )
 
 DEADLOCK_ATTEMPTS = 3
+DEADLOCK_SQLSTATE = "40P01"
+_SQLSTATE_40P01 = re.compile(r"\b40P01\b")
+_DEADLOCK_EXCEPTION = re.compile(
+    r"\b(?:psycopg\.errors\.DeadlockDetected|asyncpg\.exceptions\.DeadlockDetectedError)\b"
+)
 
 
-def is_deadlock_failure(stderr: str) -> bool:
-    """Un deadlock (SQLSTATE 40P01) est un échec de sérialisation, pas une régression produit."""
-    lowered = (stderr or "").lower()
-    return "deadlockdetected" in lowered or "deadlock detected" in lowered
+def deadlock_sqlstate(source) -> str | None:
+    """SQLSTATE porté par une exception psycopg/asyncpg, lu sur l'attribut structuré."""
+    diag = getattr(source, "diag", None)
+    state = getattr(diag, "sqlstate", None) or getattr(source, "sqlstate", None)
+    return state if isinstance(state, str) and state else None
 
 
-def _retry_on_deadlock(run_once, *, label: str = "", attempts: int = DEADLOCK_ATTEMPTS, sleep=time.sleep):
-    """Rejoue une commande qui a échoué sur un deadlock, un nombre d'essais borné.
+def is_deadlock_failure(stderr) -> bool:
+    """Un deadlock est un échec de sérialisation (SQLSTATE 40P01), pas une régression produit.
 
-    Aucun retry aveugle : seul un échec 40P01 est rejoué, et la dernière tentative est
-    rendue telle quelle si elle échoue encore.
+    Une exception est jugée sur son SQLSTATE structuré. Le harnais lançant Alembic en
+    sous-processus, la sortie d'erreur n'est disponible qu'en texte : on y exige alors le
+    code `40P01` ou la classe d'exception que psycopg associe strictement à ce code. Le
+    simple mot « deadlock » dans un message libre ne suffit pas (faux positif).
     """
+    if not isinstance(stderr, str):
+        return deadlock_sqlstate(stderr) == DEADLOCK_SQLSTATE
+    return bool(_SQLSTATE_40P01.search(stderr) or _DEADLOCK_EXCEPTION.search(stderr))
+
+
+def _log_to_stderr(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def _retry_on_deadlock(
+    run_once,
+    *,
+    label: str = "",
+    attempts: int = DEADLOCK_ATTEMPTS,
+    sleep=time.sleep,
+    log=_log_to_stderr,
+):
+    """Rejoue une commande qui a échoué sur un deadlock 40P01, un nombre d'essais borné.
+
+    Aucun retry aveugle : seul un échec 40P01 est rejoué. Chaque reprise et le résultat
+    final sont journalisés, et un échec persistant est rendu tel quel — jamais converti
+    en succès silencieux.
+    """
+    if attempts < 1:
+        raise ValueError("attempts doit valoir au moins 1")
     result = run_once()
     attempt = 1
     while attempt < attempts and result.returncode != 0 and is_deadlock_failure(result.stderr):
-        sleep(2 * attempt)
+        delay = 2 * attempt
+        log(f"[A-48] deadlock 40P01 sur « {label} » : reprise {attempt + 1}/{attempts} après {delay} s")
+        sleep(delay)
         attempt += 1
-        print(f"[A-48] deadlock sur « {label} », reprise {attempt}/{attempts}", file=sys.stderr)
         result = run_once()
+    if attempt > 1:
+        outcome = "succès" if result.returncode == 0 else f"échec persistant (code {result.returncode})"
+        log(f"[A-48] « {label} » : {attempt} tentative(s), résultat final = {outcome}")
     return result
 
 
@@ -482,24 +521,8 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
         self.assertIn("agency_notifications", function_body)
 
 
-class CiHarnessStabilityTests(PostgresIntegrationBase):
-    """A-48 : le harnais ne doit ni laisser de résidu privé, ni échouer sur un deadlock."""
-
-    def test_setup_drops_private_schema_residue_and_migrations_recreate_it(self) -> None:
-        self._alembic("upgrade", "head")
-        self._execute("CREATE TABLE IF NOT EXISTS monty_private.a48_marker (id integer)", as_super_admin=True)
-        self._execute("INSERT INTO monty_private.a48_marker VALUES (1)", as_super_admin=True)
-        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.a48_marker")[0][0], 1)
-
-        # Séquence réelle d'un test suivant : setUp() puis montée de schéma.
-        self.setUp()
-        self._alembic("upgrade", "head")
-
-        (marker,) = self._fetchall("SELECT to_regclass('monty_private.a48_marker')")[0]
-        self.assertIsNone(marker)
-        (secrets,) = self._fetchall("SELECT to_regclass('monty_private.rls_context_secrets')")[0]
-        self.assertIsNotNone(secrets)
-        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.rls_context_secrets")[0][0], 1)
+class DeadlockRetryPolicyTests(unittest.TestCase):
+    """Politique de reprise A-48 : tests purs, exécutés sans PostgreSQL et sans skip."""
 
     def test_deadlock_reported_by_ci_is_retried(self) -> None:
         ci_stderr = (
@@ -584,6 +607,115 @@ class CiHarnessStabilityTests(PostgresIntegrationBase):
 
         self.assertEqual(len(calls), 3)
         self.assertEqual(result.returncode, 1)
+
+    def test_sqlstate_40p01_is_recognised(self) -> None:
+        self.assertTrue(is_deadlock_failure("psycopg.errors.Error: SQLSTATE 40P01"))
+        self.assertTrue(is_deadlock_failure("sqlstate='40P01'"))
+        self.assertTrue(is_deadlock_failure("psycopg.errors.DeadlockDetected: deadlock detected"))
+
+    def test_deadlock_word_alone_is_not_a_deadlock_failure(self) -> None:
+        # Faux positif historique : un message libre mentionnant « deadlock detected »
+        # (journal, avertissement) ne doit plus déclencher de reprise.
+        self.assertFalse(is_deadlock_failure("WARNING: deadlock detected during the previous run"))
+        self.assertFalse(is_deadlock_failure("deadlock detected"))
+
+    def test_other_sqlstates_are_not_deadlocks(self) -> None:
+        for stderr in (
+            "psycopg.errors.UndefinedTable: relation \"foo\" does not exist",
+            "psycopg.errors.InsufficientPrivilege: permission denied for table agencies",
+            "psycopg.errors.LockNotAvailable: lock timeout expired",
+            "psycopg.errors.QueryCanceled: canceling statement due to statement timeout",
+            "psycopg.errors.UniqueViolation: SQLSTATE 23505",
+            "psycopg.errors.AdminShutdown: SQLSTATE 57P01",
+            "Traceback (most recent call last):\nRuntimeError: boom",
+            "",
+        ):
+            self.assertFalse(is_deadlock_failure(stderr), stderr)
+
+    def test_structured_sqlstate_is_read_from_the_exception(self) -> None:
+        deadlock = psycopg.errors.DeadlockDetected("deadlock detected")
+        undefined = psycopg.errors.UndefinedTable("relation absente")
+        self.assertEqual(deadlock_sqlstate(deadlock), DEADLOCK_SQLSTATE)
+        self.assertTrue(is_deadlock_failure(deadlock))
+        self.assertEqual(deadlock_sqlstate(undefined), "42P01")
+        self.assertFalse(is_deadlock_failure(undefined))
+        self.assertFalse(is_deadlock_failure(RuntimeError("deadlock detected")))
+        self.assertIsNone(deadlock_sqlstate(RuntimeError("deadlock detected")))
+
+    def test_each_retry_and_the_final_outcome_are_logged(self) -> None:
+        messages = []
+        calls = []
+
+        def run_once():
+            calls.append(1)
+            return subprocess.CompletedProcess(
+                args=[], returncode=1, stdout="", stderr="psycopg.errors.DeadlockDetected: deadlock detected"
+            )
+
+        result = _retry_on_deadlock(
+            run_once, label="alembic upgrade head", attempts=3, sleep=lambda _seconds: None, log=messages.append
+        )
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(messages), 3)
+        self.assertIn("reprise 2/3", messages[0])
+        self.assertIn("reprise 3/3", messages[1])
+        self.assertIn("3 tentative(s)", messages[2])
+        self.assertIn("échec persistant", messages[2])
+        self.assertEqual(result.returncode, 1)
+
+    def test_recovered_deadlock_logs_success_after_retry(self) -> None:
+        messages = []
+        results = [
+            subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="SQLSTATE 40P01"),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="OK", stderr=""),
+        ]
+        calls = []
+
+        def run_once():
+            calls.append(1)
+            return results[len(calls) - 1]
+
+        _retry_on_deadlock(run_once, label="alembic heads", sleep=lambda _seconds: None, log=messages.append)
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(messages), 2)
+        self.assertIn("résultat final = succès", messages[-1])
+
+
+class HarnessGatingTests(unittest.TestCase):
+    """Garde-fou : la politique de reprise doit rester testable sans PostgreSQL (A-48 P3-1)."""
+
+    def test_pure_deadlock_tests_are_not_gated_by_postgres(self) -> None:
+        self.assertFalse(issubclass(DeadlockRetryPolicyTests, PostgresIntegrationBase))
+        self.assertFalse(getattr(DeadlockRetryPolicyTests, "__unittest_skip__", False))
+        names = unittest.TestLoader().getTestCaseNames(DeadlockRetryPolicyTests)
+        self.assertGreaterEqual(len(names), 11)
+        for name in names:
+            self.assertFalse(
+                getattr(getattr(DeadlockRetryPolicyTests, name), "__unittest_skip__", False),
+                f"{name} est conditionné à PostgreSQL",
+            )
+
+
+class CiHarnessStabilityTests(PostgresIntegrationBase):
+    """A-48 : le harnais ne doit pas laisser de résidu privé entre deux tests."""
+
+    def test_setup_drops_private_schema_residue_and_migrations_recreate_it(self) -> None:
+        self._alembic("upgrade", "head")
+        self._execute("CREATE TABLE IF NOT EXISTS monty_private.a48_marker (id integer)", as_super_admin=True)
+        self._execute("INSERT INTO monty_private.a48_marker VALUES (1)", as_super_admin=True)
+        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.a48_marker")[0][0], 1)
+
+        # Séquence réelle d'un test suivant : setUp() puis montée de schéma.
+        self.setUp()
+        self._alembic("upgrade", "head")
+
+        (marker,) = self._fetchall("SELECT to_regclass('monty_private.a48_marker')")[0]
+        self.assertIsNone(marker)
+        (secrets,) = self._fetchall("SELECT to_regclass('monty_private.rls_context_secrets')")[0]
+        self.assertIsNotNone(secrets)
+        self.assertEqual(self._fetchall("SELECT count(*) FROM monty_private.rls_context_secrets")[0][0], 1)
 
 
 class SecurityDefinerFunctionTests(PostgresIntegrationBase):
