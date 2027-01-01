@@ -4951,7 +4951,7 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 (dont le faux positif `40P01`), et arbitrage du critère « revue indépendante » lorsque les deux revues partagent le compte du propriétaire.
 
-## Cycle 00-159 — 2027-01-01T00:50Z → 00:57Z — agent 00 (CTO) — le push documentaire `aab0c86` (bloc 00-158) est vérifié : fond exact au chiffre près, CI verte hors B-003, 3 P3 dont 2 inédits (durée de `main`, comptage `#87`, rapport annoncé mais absent)
+## Cycle 00-159 — 2027-01-01T00:50Z → 00:55Z — agent 00 (CTO) — le push documentaire `aab0c86` (bloc 00-158) est vérifié : fond exact au chiffre près, CI verte hors B-003, 3 P3 dont 2 inédits (durée de `main`, comptage `#87`, rapport annoncé mais absent)
 
 **Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni aux branches de test ni aux PR #149/#150.
 
