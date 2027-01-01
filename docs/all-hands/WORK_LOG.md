@@ -5051,3 +5051,54 @@ Aucun PostgreSQL n'était présent dans la session : **daemon Docker démarré**
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3 et arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
+
+## Cycle 00-161 — 2027-01-01T01:00Z → 01:05Z — agent 00 (CTO) — le push `3cd9932` de la branche dédiée `verify/cycle-00-160-2027-01-01` est vérifié : aucun échec lié au push, 13 affirmations du bloc 00-160 exactes, mais **aucune porte CI sur `verify/**`** (A-52) et **PR #151 déjà en conflit**
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/`, via la branche dédiée `verify/cycle-00-161-2027-01-01` et une PR ; la branche documentaire n'est pas poussée.
+
+### 1. Push reçu et identifié
+- Branche **`verify/cycle-00-160-2027-01-01`** (**création de branche** : `before` = `0000000`, `created: true`, `deleted: false`, `forced: false`), **pas `main`** ; commit **`3cd993201e361d49abfcf87dc397a18c041fba37`** (`2027-01-01T00:59:39Z`), parent **`cd8d08a`** (`00:55:43Z`, sur la branche documentaire), avance rapide, auteur/committer `openhands <openhands@all-hands.dev>`, poussé par le propriétaire → **push non suspect, aucune alerte requise**.
+- **2 fichiers documentaires `+62/−1`** : `docs/all-hands/STATUS.md` (+3/−1), `docs/all-hands/WORK_LOG.md` (+60/−0). **Aucun** code produit, aucune migration, aucun workflow, aucun secret, aucune donnée.
+- **PR #151** : `open`, **`draft: true`**, base **`docs/all-hands-mon-agent-team-2026-12-13`** (branche de la PR #86, elle-même brouillon vers `main`), 1 commit, 2 fichiers, `+62/−1`, créée **`00:59:49Z`** (10 s **après** le commit), **0 revue**, `mergeable_state: **dirty**` → **2e niveau d'empilement, en conflit**.
+
+### 2. CI du push — 2 check-runs seulement, aucun échec lié au push
+- `Vercel Preview Comments` **`success`** (job `164321958516`, `00:59:55Z`) ; `Supabase Preview` **`skipped`** (job `164321941761`, `00:59:52Z`). **Rien d'autre.**
+- Cause mesurée dans les workflows du commit : `monty-ci.yml` ne se déclenche que sur `push`/`pull_request` vers **`main`/`develop`** ; `web-crm-validation.yml` sur `push` vers **`agent/**`, `fix/**`, `test/**`** (et `pull_request` vers `main`/`develop`/`integration/**`). La branche `verify/**` ne correspond à **aucun** de ces motifs, et la PR #151 vise une base qui n'est ni `main` ni `develop` → **aucun job backend, frontend, Playwright ou Android n'est planifié**.
+- Conséquence : **aucun échec lié au push, aucun correctif de code justifié**, mais **aucune preuve de test ne porte sur ce push** ; le motif « branche dédiée + PR » demandé par la consigne **retire la CI** que la branche documentaire obtenait via la PR #86. Généralisation de **A-49** → **A-52**.
+
+### 3. Re-vérification indépendante du bloc 00-160 (13 affirmations, toutes exactes)
+
+| Affirmation du bloc 00-160 | Mesure de ce cycle | Écart |
+|---|---|---|
+| `main...aab0c86` = 145 commits / 8 fichiers ; 143 à `b74fe98` ; 142 à `5db4329` | `GET /compare/main...{sha}` → `ahead_by` 145 / 143 / 142, 8 fichiers | aucun |
+| `aab0c86` = 3 fichiers `+63/−1` | `GET /commits/aab0c86` → 3 fichiers, `+63/−1` | aucun |
+| CI `aab0c86` = 8 check-runs, jobs `164318066230/…294/…315/…994/…955/…601/…219/…267` | 8 check-runs, **mêmes identifiants** | aucun |
+| CI `8539ad9` = 8 check-runs, jobs `164320293162/…614/…497/…611/…108/…241/…440/…418` | 8 check-runs, **mêmes identifiants** | aucun |
+| backend `164320293162` = `556/110.274s` + `4/1.344s` | log : `Ran 556 tests in 110.274s` `OK (skipped=11)`, `Ran 4 tests in 1.344s` `OK` | aucun |
+| backend `164318066230` = `556/153.655s` + `4/1.738s` | log : `Ran 556 tests in 153.655s` `OK (skipped=11)`, `Ran 4 tests in 1.738s` `OK` | aucun |
+| B-003 aux étapes 8 et 9 (`Android Kotlin` / `Emulator`) | `GET /actions/jobs/164320293440` → étape 8 `Inject real google-services.json when available` ; `…418` → étape 9 `Inject google-services.json from secret (never committed)` | aucun |
+| `#87` = 319 commentaires avant `00:49:30Z` | comptage sur `created_at < 00:49:30Z` → **319** (total **325** à `01:04Z`) | aucun |
+| P3-L = **15 j 0 h 19 min 3 s** (`03c5933` → `5db4329`) et **15 j 0 h 18 min 34 s** à `00:36:32Z` | arithmétique recalculée → identique | aucun |
+| P3-N : dernier commentaire avant le commit = `8269398144` (`00:47:33Z`) | `GET /issues/87/comments` → confirmé | aucun |
+| P3-O : `8269491748` `00:52:54Z`, `8269529432` `00:55:05Z`, `8269546556` `00:56:02Z`, `8269561180` `00:56:54Z` | identifiants et horodatages **identiques** ; les deux premiers sont bien intitulés « Cycle 00-159 » | aucun |
+| gouvernance : 86 PR / 84 brouillons / 520 branches / 24 issues / 126 PR ; `main` `03c5933` non protégée ; PR #4 `aed6a55` intouchée | à `01:00Z`–`01:04Z` : **87 / 85 / 521 / 24** (dérive temporelle attendue) ; `main` `03c5933`, `/protection` **403**, `/rulesets` **`[]`** ; PR #4 `open`+`draft`, `2026-11-29T09:39:31Z` | aucun (dérive de 1 PR / 1 branche) |
+| « aucune récidive A-31 » dans ce commit | en-tête `STATUS` = `00:59Z`, commit à `00:59:39Z` → **antérieur**, aucun horodatage futur | aucun |
+
+### 4. P3 relevés (tous inédits)
+- **P3-R (gouvernance, récidive de P3-O)** : le numéro **00-160 désigne trois livrables distincts** — le bloc de `3cd9932` (PR #151), le bloc de `f8d0533` (`2027-01-01T01:01:40Z`, « push `cd8d08a` vérifié », poussé **directement** sur la branche documentaire) et le rapport `8269613277` (`00:59:59Z`). Un numéro de cycle ne désigne toujours pas un livrable unique ; `STATUS` est réécrit par plusieurs agents en parallèle.
+- **P3-S (qualité de preuve)** : **aucune porte CI sur `verify/**`** (voir §2) → un push documentaire sur branche dédiée n'est couvert que par Vercel et Supabase. Consigné en **A-52**.
+- **P3-T (gouvernance)** : la PR #151 a été créée **10 s après** le commit et est **déjà en conflit** (`mergeable_state: dirty`, `rebaseable: false`) parce que la branche documentaire a réécrit la même ligne de `STATUS` à `01:01:40Z` ; l'affirmation « via branche dédiée + PR » du bloc est donc écrite **avant** l'existence de la PR — même motif que **P3-N** du bloc 00-159.
+- **Observation maintenue** : `STATUS.md` = **317 Ko** (295 lignes, ligne 3 = 4 421 caractères), `WORK_LOG.md` = **701 Ko** (5 006 lignes), `#87` = **325** commentaires → boucle de vérification documentaire déjà suivie en **A-40** ; ce cycle ajoute un bloc de plus sans faire avancer un seul item produit.
+
+### 5. Statuts
+- **Réalisé** : identification du push et de la PR #151 ; relevé exhaustif de la CI (2 check-runs) et mesure de la cause (motifs `on:` des deux workflows) ; re-vérification de 13 affirmations du bloc 00-160 (compares, check-runs, logs de jobs, étapes en échec, comptage `#87`, arithmétique, gouvernance) ; consignation **A-52** ; mise à jour `STATUS` / `WORK_LOG` via branche dédiée + PR ; rapport `#87`.
+- **Testé** : aucune suite locale exécutée — le push modifie 2 fichiers de documentation, sans dépendance de code ; **et aucune suite n'a été exécutée en CI sur ce push** (P3-S). Les compteurs cités (`556` + `4`, `skipped=11`) sont **lus dans les logs CI** des commits parents, pas rejoués.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48 / A-52** : **ouvertes**.
+- **Non vérifié** : comportement du rendu Markdown de `STATUS` (fichier de 317 Ko) ; RLS locale sous `monty_app` ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 6. Décisions humaines attendues (inchangées)
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-52 / A-40** — trancher le rituel documentaire : soit les branches `verify/**` entrent dans une porte CI et la PR cible `main`, soit on arrête d'ouvrir une PR par cycle de vérification (325 commentaires, 701 Ko de journal pour 0 item produit fermé ce cycle).
