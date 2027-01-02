@@ -5522,7 +5522,7 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 
 **Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni la branche poussée `docs/cycle-00-166-2027-01-02`, ni les PR #159/#160, ni la pile A-48 (#149/#150/#158).
 
-**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`00:40Z`), postérieure à toutes les mesures (`00:25Z`–`00:39Z`) et **antérieure** au commit de ce bloc — conformément à **A-31** et à **D-2026-12-31-07**, aucune fenêtre de fin n'est annoncée.
+**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`00:37Z`), postérieure à toutes les mesures (`00:25Z`–`00:35Z`) et **antérieure** au commit qui la publie — conformément à **A-31** et à **D-2026-12-31-07**, aucune fenêtre de fin n'est annoncée. Le premier commit de ce cycle (`bef54ba`, `00:36:54Z`) portait `00:40Z`, soit **3 min 6 s dans le futur** : **récidive A-31 commise par ce cycle**, corrigée au commit suivant et consignée ci-dessous.
 
 **Note de numérotation** : étiquette **00-167** (libre sur les deux têtes : `51ae6f69` porte 00-165, `eb07e6f` porte 00-166). Aucun bloc antérieur n'est réécrit (**D-2026-12-31-05** point 3) ; la seule ligne antérieure modifiée est l'en-tête de `STATUS` du cycle 00-166, réduit à un changement de préfixe (`Dernière mise à jour : ` → `Cycle précédent : `, contenu identique).
 
@@ -5596,9 +5596,11 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 
 **Verdict sur le bloc 00-166 : ACCEPTABLE AVEC RÉSERVES — 0 P0 / 0 P1 / 0 P2 / 3 P3.** Aucun correctif de code justifié : le push ne contient que deux fichiers Markdown, ses 25 contrôles de fond sont exacts, ses 4 mutations sont rouges et sa correction d'en-tête est exacte.
 
+**Correctif A-31 de ce cycle (défaut propre, consigné)** : le premier commit (`bef54ba`, `2027-01-02T00:36:54Z`) publiait un en-tête `STATUS` daté `00:40Z`, donc **postérieur de 3 min 6 s** au commit — exactement le défaut **A-31** que ce cycle reproche aux blocs antérieurs. L'horodatage est ramené à `00:37Z` (heure de mesure antérieure au commit de correction), sans autre modification du bloc ni des documents vivants. **Aucune preuve n'est affectée** : les mesures citées vont de `00:25Z` à `00:35Z`.
+
 ### 7. Statuts
 
-- **Réalisé** : identification du push et de la PR #160 ; relevé de la CI du push jusqu'à terminaison ; recoupement des 25 contrôles du bloc 00-166 (API commits/PR/compare/check-runs/runs/jobs, logs backend `164813801301` et `164310387277`, GraphQL `reviewDecision`, `rulesets`) ; mesure exacte de la duplication d'en-tête corrigée ; exécution locale du module sans PostgreSQL sur les deux têtes ; 4 mutations rejouées et restaurées ; mise à jour de `STATUS.md` (en-tête 00-167) et ajout de ce bloc.
+- **Réalisé** : identification du push et de la PR #160 ; relevé de la CI du push jusqu'à terminaison ; recoupement des 25 contrôles du bloc 00-166 (API commits/PR/compare/check-runs/runs/jobs, logs backend `164813801301` et `164310387277`, GraphQL `reviewDecision`, `rulesets`) ; mesure exacte de la duplication d'en-tête corrigée ; exécution locale du module sans PostgreSQL sur les deux têtes ; 4 mutations rejouées et restaurées ; mise à jour de `STATUS.md` (en-tête 00-167) et ajout de ce bloc ; correction de l'horodatage A-31 de ce cycle dans le commit suivant (`00:40Z` → `00:37Z`).
 - **Testé** : `20 passed / 146 skipped` (module 166) sur `10e03132`, `12 passed / 146 skipped` (module 158) sur `37a0632`, `18 passed` pour `DeadlockRetryPolicyTests` ; mutations MA=2, MB=1, MC=2 au module (1 pur), MD=2 au module (1 pur) ; blob restauré `ec70897…` = `HEAD`.
 - **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **PR #159 / #160** : brouillons, non fusionnées, non modifiées par ce cycle. **A-48** : **OUVERTE** (3 niveaux d'empilement, 0 revue sur les têtes).
 - **Non vérifié** : module `166` avec PostgreSQL local (binaire absent) ; RLS sous `monty_app` (preuve CI seulement) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; revue indépendante par un autre compte (**B-007**).
