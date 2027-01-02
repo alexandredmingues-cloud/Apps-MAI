@@ -5356,3 +5356,76 @@ Les deux `failure` sont **B-003**, aux **deux mêmes étapes** que sur le parent
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortie de brouillon de #149 puis #150, traitement des P3, arbitrage du critère « revue indépendante » quand les deux revues partagent le compte du propriétaire.
 6. **B-007** — arbitrer la conduite parallèle : trois sessions écrivent simultanément des blocs (`docs` 00-161, `verify` 00-160, `verify` 00-161, `verify` 00-162) ; une seule étiquette de cycle par travail réel éviterait les doublons et les renumérotations en cascade.
+
+## Cycle 00-165 — 2027-01-02T00:17Z — agent 00 (CTO) — le push de test `10e03132` (A-48, PR #158) est vérifié indépendamment : CI entièrement verte (4 `success` + 1 `skipped`, 0 échec), `Ran 577 tests in 176.540s` `OK` sans skip et **0 ligne `[A-48]`**, 4 mutations rouges, 3 P3 de forme et de gouvernance
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni la branche poussée, ni les PR #149/#150/#158.
+
+**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`00:17Z`), celle du début des mesures, **antérieure** au commit de ce bloc — conformément à **A-31** et à **D-2026-12-31-07**, aucune fenêtre de fin n'est annoncée.
+
+**Note de numérotation** : étiquette **00-165** (libre sur `origin/docs/all-hands-mon-agent-team-2026-12-13`, tête `4ef8c7f` = cycle 00-164). Aucun bloc antérieur n'est réécrit (**D-2026-12-31-05** point 3).
+
+### 1. Push identifié
+
+- Branche **`test/a48-harness-proof-hardening-2027-01-02`** (**pas `main`**), **branche neuve** (`before` = `0000000000000000000000000000000000000000`, `created: true`, `forced: false`), commit **`10e03132ff780b97f944bf1882fadf35923096cd`** — auteur **et** committer `openhands <openhands@all-hands.dev>` (`2027-01-02T00:16:56Z`) —, parent **`37a0632`** (tête de la PR #150), pusher `alexandredmingues-cloud`.
+- **1 fichier, `+209/−26`** : `monty-saas/backend/tests/test_postgres_migrations_integration.py` → **test-only : aucun code produit, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
+- PR **#158** `open` + **`draft: true`**, base `test/a48-deadlock-sqlstate-pure-tests-2027-01-01` (branche de la PR #150), tête `10e03132`, `mergeable: true`, créée `2027-01-02T00:17:13Z`, **0 revue** (`GET /pulls/158/reviews` → `[]`).
+- **Empilement à 3 niveaux** : #149 (`d52b90c`, base `main`) → #150 (`37a0632`, base branche de #149) → #158 (`10e03132`, base branche de #150), les trois en brouillon. `GET /compare/main...10e03132` → **`ahead_by 4`, `behind_by 0`, 4 commits, 1 fichier** : la pile A-48 entière ne change qu'un seul fichier de tests.
+
+### 2. CI du push `10e03132` — 5 check-runs, 4 `success` + 1 `skipped`, **0 `failure`**
+
+| Job | Conclusion | Fenêtre | Preuve |
+|---|---|---|---|
+| `Backend tests with PostgreSQL 16` (`164813801301`) | **`success`** | `00:17:07Z → 00:20:54Z` | **`Ran 577 tests in 176.540s` `OK`** (0 skip), **0 ligne `[A-48]`**, `alembic heads` → `0039_neutral_lead_assign (head)` |
+| `Frontend lint, typecheck and production build` (`164813801614`) | `success` | `00:17:07Z → 00:17:56Z` | — |
+| `Playwright E2E (CRM acquéreur/vendeur)` (`164815171339`) | `success` | `00:20:57Z → 00:23:15Z` | — |
+| `Vercel Preview Comments` (`164813879960`) | `success` | `00:17:18Z` | — |
+| `Supabase Preview` (`164813883123`) | `skipped` | `00:17:17Z` | — |
+
+Run unique **`MON-AGENT Web CRM Validation`** `53221745940` (`push`), `success` à `00:23:15Z` ; **aucun run `pull_request`** pour ce SHA ; `monty-ci.yml` **non déclenché** (son `pull_request` ne couvre que `main`/`develop`) — **P3-F récurrent** sur les PR empilées, seule `web-crm-validation` porte la preuve backend. Suite **577** contre **569** sur le parent = **+8 tests** ; module **166** contre **158** = **+8** (7 tests de détection + 1 garde comportementale), cohérent avec le corps de PR.
+
+### 3. Vérification indépendante par exécution (sans PostgreSQL)
+
+Poste Debian, Python **3.13.15**, `pip install -r requirements.txt` (`psycopg 3.2.3`, `SQLAlchemy 2.0.36`, `asyncpg 0.30.0`), worktree détaché sur `10e03132`. **Aucun binaire PostgreSQL ni Docker disponibles** : le run module complet `Ran 166 tests in 137.154s` (PostgreSQL 17.12) n'est **pas reproductible ici** ; la preuve PostgreSQL réelle est la CI (rôle `monty_app`).
+
+| Commande | Résultat obtenu | Annoncé |
+|---|---|---|
+| `python -m unittest tests.test_postgres_migrations_integration.DeadlockRetryPolicyTests` (port `1` fermé) | **`Ran 18 tests in 0.001s` `OK`** | 18 purs, 0 skip |
+| `python -m unittest tests.test_postgres_migrations_integration` (port `1` fermé) | **`Ran 166 tests in 0.619s` `OK (skipped=146)`** → **20 exécutés** (18 purs + 2 `HarnessGatingTests`) | idem |
+| `grep -c "[A-48]"` sur l'exécution propre des 18 purs | **0** (contre 8 avant le commit) | 0 |
+| `git hash-object` du fichier après mutations | `ec70897…` = `HEAD:…` (restauré) | — |
+
+### 4. Mutations rejouées (fichier restauré après chacune)
+
+| # | Mutation | Rouges obtenus | Corps de PR |
+|---|---|---|---|
+| MA | retour à `_ANCHORED_40P01 = re.compile(r"\b40P01\b")` | **2** au niveau module — `test_bare_40p01_without_sqlstate_context_is_not_a_deadlock` + `test_pure_deadlock_tests_really_run_without_postgres` | M1 = 2 ✔ |
+| MB | `setUpClass` + `raise unittest.SkipTest` sur `DeadlockRetryPolicyTests` (mécanisme exact de `PostgresIntegrationBase`) | **1** — la garde comportementale seule (`AssertionError: 'skipped' unexpectedly found … 'gating simulé'`), la garde structurelle reste **verte** | M5 = 1 ✔ (trou exact de la revue 08) |
+| MC | plus de remontée `.orig` (`for candidate in (source,)`) | **1** rouge pur (`test_sqlalchemy_wrapped_exception_object_is_recognised`, `None != '40P01'`) → 2 au niveau module | M2 = 2 ✔ |
+| MD | `bytes` non décodés (`return False`) | **1** rouge (`test_bytes_output_is_decoded_before_analysis`) → 2 au niveau module | non listée |
+
+La garde comportementale ajoute **+1 rouge** à toute mutation d'une règle de détection (elle rejoue la classe pure en sous-processus), ce qui explique M1=2 et M2=2. Les chiffres annoncés sont **reproduits** ; aucun autre code que les tests n'est touché.
+
+### 5. P3 relevés (3, aucun P0/P1/P2)
+
+- **P3-AC (application partielle de D-2027-01-01-01 point 2)** : trois tests empruntent encore un **libellé de production** — l.629 `label="alembic upgrade head"` (journal `_discard_log`), l.806 `label="alembic upgrade head"` et l.829 `label="alembic heads"` (journal collecté). Le **point 1** de la décision (journal injecté) est appliqué ; le **point 2** (« un test n'emprunte jamais un libellé de production ») ne l'est pas. Impact nul sur la distinction stderr puisque **plus aucun test n'écrit dans stderr** : défaut de forme, non bloquant.
+- **P3-AD (gouvernance, récidive P3-D/P3-F)** : #158 est un **3e niveau d'empilement** (#149 → #150 → #158, trois brouillons, base `main` non fusionnée), **0 revue sur `10e03132`**, `main` **`03c5933`** `protected: false`, `/protection` **403**, `/rulesets` **`[]`** (**B-002**). La CI verte ne prouve donc pas la fusionnabilité : c'est une décision humaine.
+- **P3-AE** : la garde comportementale n'exige que `Ran >= 11` tests, **pas le compte exact** (18) ; une régression qui retirerait des tests purs **sans les sauter** passerait la garde. Mineur (les 7 tests de détection restent couverts par leurs assertions propres).
+
+**Verdict : ACCEPTABLE — 0 P0 / 0 P1 / 0 P2 / 3 P3.** Aucun correctif de code justifié : le push ne touche que des tests, la CI est entièrement verte, les mutations sont rouges et les revendications du corps de PR sont exactes (comptes, 0 ligne `[A-48]`, mutations).
+
+### 6. Statuts
+
+- **Réalisé** : identification du push ; CI relevée jusqu'à terminaison (`success` à `00:23:15Z`) ; exécution sans base du module et des 18 tests purs ; 4 mutations rejouées et restaurées (blob identique à `HEAD`) ; comparaison des comptes 158→166 et 569→577.
+- **Testé** : `Ran 18 tests` `OK` et `Ran 166 tests` `OK (skipped=146)` sans PostgreSQL ; 4 mutations rouges (dont la garde comportementale qui ferme le trou `setUpClass`/`SkipTest`).
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **A-48** : **OUVERTE** (empilement, 0 revue sur la tête, B-002). **PR #86** : non modifiée par ce cycle.
+- **Non vérifié** : module `166` avec PostgreSQL local (binaire absent) ; RLS sous `monty_app` (preuve CI seulement) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**).
+
+### 7. Décisions humaines attendues (inchangées)
+
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile en une seule PR** (4 commits, 1 fichier) ; traiter P3-AC et P3-AE ; arbitrage du critère « revue indépendante » quand les revues partagent le compte du propriétaire.
+6. **B-007** — conduite parallèle des sessions et étiquettes de cycle.
