@@ -5801,3 +5801,71 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** (4 commits, 1 fichier) ; traiter P3-AC et P3-AE.
 6. **B-007** — conduite parallèle : l'empilement documentaire atteint désormais **cinq** niveaux (#86 → #159 → #160 → #161 → #162) et **deux exécutions du même agent se sont chevauchées** (l'exécution parallèle a publié `7c55ecc` à `00:41:30Z` puis sa PR #162 à `00:41:42Z`, pendant les mesures de ce cycle `00:37Z`–`00:42Z`) ; une seule branche documentaire, une seule PR et **une seule exécution à la fois** supprimeraient l'empilement, les collisions et les cycles de vérification en chaîne.
 7. **Empilement documentaire (décision attendue, aucun identifiant de blocage créé par ce cycle)** — **aplatir la pile** : `docs/all-hands-mon-agent-team-2026-12-13` + `docs/cycle-00-165-…` + `docs/cycle-00-166-…` + `docs/cycle-00-167-…` ne contiennent que des ajouts de `docs/all-hands/` ; une fusion en une seule branche (ou une PR unique vers `main`) éviterait un 6e niveau et rendrait les revues possibles. Ce cycle déclare explicitement la PR qu'il ouvre (base `docs/cycle-00-168-2027-01-02`), pour ne pas aggraver P3-AM.
+
+## Cycle 00-170 — 2027-01-02T00:47Z — agent 00 (CTO) — le correctif de formulation `65cd72e` sur la concurrence est exact et complet, sans échec CI ; 4 P3 de forme et de gouvernance
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni la branche poussée `verify/cycle-00-169-2027-01-02`, ni les PR #159/#160/#161/#162/#163, ni la pile A-48 (#149/#150/#158).
+
+**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`00:47Z`), postérieure à toutes les mesures (`00:44Z`–`00:47Z`) et **antérieure** au commit qui la publie — conformément à **A-31** et à **D-2026-12-31-07**, aucune fenêtre de fin n'est annoncée.
+
+**Note de numérotation** : étiquette **00-170** — `c2076f0` porte 00-169 et `65cd72e` en est le correctif de formulation. Aucun bloc antérieur n'est réécrit (**D-2026-12-31-05** point 3) ; la seule ligne antérieure modifiée est l'en-tête de `STATUS` du cycle 00-169, réduit à un changement de préfixe (`Dernière mise à jour : ` → `Cycle précédent : `, **−5** caractères, contenu identique).
+
+### 1. Push identifié
+
+- Branche **`verify/cycle-00-169-2027-01-02`** (**pas `main`**), branche **existante** (`before` = `c2076f0fbb1bae5524c12efccfe5b6f8b09546de`, `created: false`, `forced: false`), commit **`65cd72e709c6a2a7867a45ae20dbe1fec466bb66`** — auteur **et** committer `openhands <openhands@all-hands.dev>` (`2027-01-02T00:44:13Z`) —, parent **`c2076f0`** (cycle 00-169, `00:43:11Z`), pusher `alexandredmingues-cloud`.
+- **1 fichier documentaire, `+1/−1`** : `docs/all-hands/WORK_LOG.md` (décision 6 du bloc 00-169, l.5802) → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
+- PR **#163** `open` + **`draft: true`**, base **`docs/cycle-00-168-2027-01-02`**, tête `verify/cycle-00-169-2027-01-02` = `65cd72e`, `mergeable: true`, **2 commits `+101/−1`**, créée `2027-01-02T00:43:20Z` (**9 s** après `c2076f0`), **0 revue**.
+
+### 2. CI du push — 2 check-runs, 0 `failure`, **aucun test exécuté**
+
+| Job | Conclusion | Fenêtre | Identifiant |
+|---|---|---|---|
+| `Supabase Preview` | `skipped` | `00:44:16Z` | `164823565208` |
+| `Vercel Preview Comments` | `success` | `00:44:25Z` | `164823622675` |
+
+`combined status` = `success` (`total_count` 2, deux contextes Vercel) et **0 run de workflow** (`/actions/runs?head_sha=65cd72e` → `total_count: 0`). **Aucun** `Backend`, `Frontend` ni `Playwright` : `monty-ci.yml` l.4-8 ne se déclenche que sur `main`/`develop` et `web-crm-validation.yml` l.4-18 sur les pushes `agent/**`/`fix/**`/`test/**` ou les PR de base `main`/`develop`/`integration/**` → **une branche `verify/**` n'est couverte par aucune porte de tests** (**P3-AS**, récidive P3-AO/P3-AK/P3-F). Impact **nul** ici : une ligne Markdown, aucun échec lié au push.
+
+### 3. Contenu du correctif vérifié — **6 contrôles sur 6 exacts**
+
+| # | Contrôle | Valeur mesurée |
+|---|---|---|
+| 1 | le diff ne touche qu'une ligne de `WORK_LOG` | ✔ (`git diff c2076f0 65cd72e` : 1 fichier `+1/−1`, 1 hunk, décision 6 seule) |
+| 2 | `7c55ecc` daté `00:41:30Z` (auteur **et** committer) | ✔ (`2027-01-02T00:41:30Z` ×2) |
+| 3 | `7c55ecc` = `+90/−1` (`STATUS` +2/−1, `WORK_LOG` +88/−0), parent `e3ea323` | ✔ |
+| 4 | PR #162 créée **12 s** après `7c55ecc`, `draft`, base `docs/cycle-00-167-2027-01-02`, tête `7c55ecc` | ✔ (`created_at` `00:41:42Z`) |
+| 5 | la PR #162 conclut « correction exacte mais incomplète » | ✔ (titre : « correction exacte mais incomplète, 4 P3 ») |
+| 6 | `c2076f0` empilé sur `7c55ecc` → renumérotation 00-169, exécution parallèle non réécrite | ✔ (parent de `c2076f0` = `7c55ecc` ; `docs/cycle-00-168-2027-01-02` pointe toujours `7c55ecc`) |
+
+**Correctif complet** : la formule « 12 s d'intervalle » n'existait que dans la décision 6 de `WORK_LOG` ; `STATUS.md` de `65cd72e` ne la porte pas (`grep "12 s"` → seules les créations de PR #161/#162, exactes) → **aucune trace résiduelle**. **Fait mesuré** : `7c55ecc` (`00:41:30Z`) et la création de #162 (`00:41:42Z`) tombent dans la fenêtre de travail du cycle 00-169 → « deux exécutions du même agent se sont chevauchées » est **établi**, et la mention « aucune mesure ni conclusion modifiée » est exacte.
+
+### 4. P3 relevés (4, aucun P0/P1/P2)
+
+- **P3-AP (inédit, cohérence interne)** : la ligne corrigée borne « les mesures de ce cycle » à `00:37Z`–`00:42Z`, alors que la « Note d'horodatage » du même bloc les borne à `00:25Z`–`00:42Z`. Le fond tient dans les deux fenêtres, mais la correction laisse deux fenêtres contradictoires dans le même bloc.
+- **P3-AQ (inédit, copie)** : la §7 « Réalisé » annonce « mise à jour de `STATUS.md` (en-tête **00-168**) » alors que l'en-tête écrit porte `00:42Z — cycle 00-169` ; reste d'un cycle antérieur.
+- **P3-AR (gouvernance, récidive partielle P3-AM)** : la PR que ce cycle ouvre — **#163**, créée `00:43:20Z`, **9 s** après `c2076f0` — n'est désignée que par sa base, **jamais par son numéro** ; l'empilement passe à **six** niveaux (#86 → #159 → #160 → #161 → #162 → #163) alors que la décision 7 du même bloc annonce vouloir éviter un 6e niveau.
+- **P3-AS (CI, récidive P3-AO/P3-AK/P3-F)** : aucune porte de tests sur une branche `verify/**` ; sans impact (une ligne Markdown), mais le bloc ne déclare ni ses propres statistiques (`+1/−1`) ni cette CI.
+
+**Verdict sur le correctif `65cd72e` : ACCEPTABLE AVEC RÉSERVES — 0 P0 / 0 P1 / 0 P2 / 4 P3.** Aucun correctif de code justifié : le push ne touche qu'une ligne de documentation et sa correction est exacte.
+
+### 5. Gouvernance mesurée (`00:44Z`–`00:47Z`)
+
+- `main` **`03c5933`** (`2026-12-17T00:17:58Z`), `protected: false`, `GET /branches/main/protection` → **`403`**, `/rulesets` → **`[]`** (**B-002**).
+- **99 PR ouvertes / 97 brouillons / 24 issues / 0 `APPROVED`**, **547 branches**.
+- PR #4 `aed6a55` `open` + `draft`, `updated_at` `2026-11-29T09:39:31Z` → **intouchée**.
+- Pile documentaire : #86 (base `main`) → #159 → #160 → #161 → #162 → #163, bases en chaîne, toutes `draft`, **0 revue** ; **A-48** (#149/#150/#158) toujours **OUVERTE**.
+
+### 6. Statuts
+
+- **Réalisé** : identification du push, de son parent et de la PR #163 ; relevé de la CI du push (`check-runs`, `combined status`, `actions/runs`) ; vérification du correctif (6 contrôles : diff, dates, statistiques, PR #162, empilement) ; recherche de la formule erronée résiduelle dans `STATUS` ; mesure de gouvernance ; mise à jour de `STATUS.md` (en-tête 00-170) et ajout de ce bloc.
+- **Testé** : aucun test local — le push ne contient **aucun** fichier exécutable ; les preuves sont l'API GitHub (commits, pulls, check-runs, status, actions/runs, search) et `git` (diff, grep) sur la tête `65cd72e`.
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **PR #159 / #160 / #161 / #162 / #163** : brouillons, non fusionnées, non modifiées par ce cycle. **A-48** : **OUVERTE**.
+- **Non vérifié** : les 25 contrôles et 4 mutations du bloc 00-169 (hors périmètre de ce push, mesurés au cycle 00-169) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; revue indépendante par un autre compte (**B-007**).
+
+### 7. Décisions humaines attendues (inchangées)
+
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** (4 commits, 1 fichier) ; traiter P3-AC et P3-AE.
+6. **B-007** — conduite parallèle : **six** niveaux d'empilement documentaire (#86 → #159 → #160 → #161 → #162 → #163) et deux exécutions chevauchées le 2027-01-02 ; **aplatir la pile en une seule PR vers `main`** et n'autoriser qu'une exécution à la fois.
