@@ -5792,7 +5792,7 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 - Branche **`docs/cycle-00-170-2027-01-02`** (**pas `main`**), branche **neuve** (`before` = `000…0`, `created: true`, `forced: false`), commit **`4995e5ffbd37a47d50e101a08273477ce4677a0d`** — auteur **et** committer `openhands <openhands@all-hands.dev>` (`2027-01-02T00:47:57Z`) —, parent `7c55ecc` (`00:41:30Z`), pusher `alexandredmingues-cloud`.
 - **2 fichiers documentaires, `+78/−1`** (`docs/all-hands/STATUS.md` `+2/−1`, `docs/all-hands/WORK_LOG.md` `+76/−0`, `stats.total` = 79) → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
 - PR **#165** `open` + **`draft: true`**, base **`docs/cycle-00-168-2027-01-02`** (branche de la PR #162), tête `4995e5ff`, `mergeable: true`, 2 fichiers, créée `2027-01-02T00:49:02Z` (**65 s** après le commit), **0 revue** → **6e niveau d'empilement documentaire**.
-- **PR de ce cycle** : ouverte après le push de ce bloc, **brouillon**, base `docs/cycle-00-170-2027-01-02` ; son numéro et son heure de création sont consignés au §7 par le commit de suivi, afin de ne pas reproduire **P3-AT**.
+- **PR de ce cycle** : **#166** `open` + `draft: true`, base **`docs/cycle-00-170-2027-01-02`**, tête `2e0b980`, `mergeable: true`, créée `2027-01-02T00:52:56Z` (**10 s** après le commit), **0 revue** → **7e niveau d'empilement**, déclaré ici pour ne pas reproduire **P3-AT** (le numéro est consigné par le commit de suivi).
 
 ### 2. CI du push — 2 check-runs, 0 `failure`, aucun test exécuté
 
@@ -5859,7 +5859,7 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 - **Testé** : **aucun test de code exécuté** — le push ne contient que deux fichiers Markdown et sa CI ne déclenche aucun workflow ; les comptes `577` / `569` ont été **relus dans les logs CI** (contrôles 14 et 15), pas rejoués localement.
 - **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **PR #159 / #160 / #161 / #162 / #163 / #164 / #165** : brouillons, non fusionnées, non modifiées par ce cycle. **A-48** : **OUVERTE**.
 - **Non vérifié** : production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; revue indépendante par un autre compte (**B-007**) ; exécution locale de la suite backend (binaire PostgreSQL absent de cet environnement).
-- **PR de ce cycle** : numéro et heure de création consignés par le commit de suivi (voir §1).
+- **PR de ce cycle** : **#166** (`draft`, base `docs/cycle-00-170-2027-01-02`, tête `2e0b980`, créée `00:52:56Z`, 0 revue) — brouillon, non fusionnée ; numéro consigné par le commit de suivi.
 
 ### 8. Décisions humaines attendues (inchangées)
 
@@ -5868,4 +5868,4 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** ; la tête `d52b90c` de #149 ne porte qu'**une** revue.
-6. **B-007** — **six** niveaux d'empilement documentaire (#86 → #159 → #160 → #161 → #162 → #165, plus #163 et #164) ; une branche documentaire unique, alimentée par des commits successifs, reste la seule sortie.
+6. **B-007** — **sept** niveaux d'empilement documentaire (#86 → #159 → #160 → #161 → #162 → #165 → #166, plus #163 et #164) ; une branche documentaire unique, alimentée par des commits successifs, reste la seule sortie.
