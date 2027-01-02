@@ -25,6 +25,8 @@ import uuid
 import httpx
 
 import psycopg
+from asyncpg import exceptions as asyncpg_exceptions
+from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -125,34 +127,121 @@ PG_SKIP_REASON = (
 
 DEADLOCK_ATTEMPTS = 3
 DEADLOCK_SQLSTATE = "40P01"
-_SQLSTATE_40P01 = re.compile(r"\b40P01\b")
+_MAX_ORIG_DEPTH = 5
+
+# `40P01` n'est reconnu dans du texte que s'il est ancré sur le mot-clé `SQLSTATE` : la
+# chaîne nue apparaît aussi dans des messages qui ne sont pas des échecs de sérialisation.
+_ANCHORED_40P01 = re.compile(r"(?i)\bsqlstate\b\s*[:=\[]?\s*['\"]?40P01\b")
 _DEADLOCK_EXCEPTION = re.compile(
-    r"\b(?:psycopg\.errors\.DeadlockDetected|asyncpg\.exceptions\.DeadlockDetectedError)\b"
+    r"\b(?:psycopg2?\.errors\.DeadlockDetected|asyncpg\.exceptions\.DeadlockDetectedError)\b"
 )
+# Sortie psql : ligne de sévérité `ERROR:` exacte, jamais un `WARNING:` ni un message libre.
+_PSQL_DEADLOCK_ERROR = re.compile(r"(?im)^(?:psql:[^\n]*?: )?\s*ERROR:\s+deadlock detected\s*$")
+# `str(exc)` d'un vrai deadlock ne porte ni code ni nom de classe : le message serveur
+# canonique est reconnu par sa première ligne exacte **et** son DETAIL d'attente de verrou.
+_SERVER_DEADLOCK_MESSAGE = re.compile(r"(?im)^\s*deadlock detected\s*$")
+_SERVER_DEADLOCK_DETAIL = re.compile(r"(?i)\bDETAIL:[^\n]*\bwaits for\b[^\n]*")
+_SERVER_DEADLOCK_BLOCKED_BY = "blocked by process"
+_DEADLOCK_CLASS_NAMES = frozenset({"DeadlockDetected", "DeadlockDetectedError"})
+
+
+def _exception_chain(source):
+    """Exception et ses enveloppes : SQLAlchemy expose l'erreur pilote sur `.orig`."""
+    seen = set()
+    current = source
+    for _ in range(_MAX_ORIG_DEPTH):
+        if current is None or id(current) in seen:
+            return
+        seen.add(id(current))
+        yield current
+        current = getattr(current, "orig", None)
 
 
 def deadlock_sqlstate(source) -> str | None:
-    """SQLSTATE porté par une exception psycopg/asyncpg, lu sur l'attribut structuré."""
-    diag = getattr(source, "diag", None)
-    state = getattr(diag, "sqlstate", None) or getattr(source, "sqlstate", None)
-    return state if isinstance(state, str) and state else None
+    """SQLSTATE lu sur l'attribut structuré, en remontant les enveloppes `.orig`."""
+    for candidate in _exception_chain(source):
+        diag = getattr(candidate, "diag", None)
+        state = (
+            getattr(diag, "sqlstate", None)
+            or getattr(candidate, "sqlstate", None)
+            or getattr(candidate, "pgcode", None)
+        )
+        if isinstance(state, str) and state:
+            return state
+    return None
+
+
+def _is_deadlock_exception(source) -> bool:
+    return any(type(candidate).__name__ in _DEADLOCK_CLASS_NAMES for candidate in _exception_chain(source))
+
+
+def _text_is_deadlock_failure(text: str) -> bool:
+    if _ANCHORED_40P01.search(text) or _DEADLOCK_EXCEPTION.search(text) or _PSQL_DEADLOCK_ERROR.search(text):
+        return True
+    return bool(
+        _SERVER_DEADLOCK_MESSAGE.search(text)
+        and _SERVER_DEADLOCK_DETAIL.search(text)
+        and _SERVER_DEADLOCK_BLOCKED_BY in text
+    )
 
 
 def is_deadlock_failure(stderr) -> bool:
     """Un deadlock est un échec de sérialisation (SQLSTATE 40P01), pas une régression produit.
 
-    Une exception est jugée sur son SQLSTATE structuré. Le harnais lançant Alembic en
-    sous-processus, la sortie d'erreur n'est disponible qu'en texte : on y exige alors le
-    code `40P01` ou la classe d'exception que psycopg associe strictement à ce code. Le
-    simple mot « deadlock » dans un message libre ne suffit pas (faux positif).
+    Alembic tournant en sous-processus, la sortie d'erreur n'arrive qu'en texte (ou en
+    `bytes`) : elle doit porter une signature structurée — nom de classe psycopg/psycopg2/
+    asyncpg, `SQLSTATE 40P01` ancré, ligne psql `ERROR: deadlock detected`, ou message
+    serveur canonique accompagné de son DETAIL d'attente de verrou. Le mot « deadlock » seul
+    et un `40P01` non ancré sur `SQLSTATE` ne suffisent pas (faux positifs). Une exception
+    est jugée sur son SQLSTATE structuré, en remontant les enveloppes SQLAlchemy (`.orig`).
     """
+    if isinstance(stderr, (bytes, bytearray)):
+        stderr = bytes(stderr).decode("utf-8", "replace")
     if not isinstance(stderr, str):
-        return deadlock_sqlstate(stderr) == DEADLOCK_SQLSTATE
-    return bool(_SQLSTATE_40P01.search(stderr) or _DEADLOCK_EXCEPTION.search(stderr))
+        state = deadlock_sqlstate(stderr)
+        if state is not None:
+            return state == DEADLOCK_SQLSTATE
+        if _is_deadlock_exception(stderr):
+            return True
+        stderr = str(stderr)
+    return _text_is_deadlock_failure(stderr)
 
 
 def _log_to_stderr(message: str) -> None:
     print(message, file=sys.stderr)
+
+
+def _discard_log(_message: str) -> None:
+    """Journal silencieux : un test pur ne doit pas polluer stderr du harnais (A-48)."""
+    return None
+
+
+# Extrait exact du log du job CI `160874702703` (run `52030246756`, 2026-12-27T00:18:37Z),
+# horodatage CI retiré : traceback psycopg puis enveloppe SQLAlchemy. Ce log ne contient
+# aucune occurrence de `40P01`, la détection doit donc passer par la classe d'exception.
+CI_DEADLOCK_STDERR = """Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 941, in do_execute
+    cursor.execute(statement, parameters)
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/psycopg/cursor.py", line 97, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.DeadlockDetected: deadlock detected
+DETAIL:  Process 1506 waits for AccessExclusiveLock on relation 17951 of database 16384; blocked by process 1415.
+Process 1415 waits for ShareLock on transaction 2302; blocked by process 1506.
+HINT:  See server log for query details.
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/alembic/__main__.py", line 4, in <module>
+    main(prog="alembic")
+sqlalchemy.exc.OperationalError: (psycopg.errors.DeadlockDetected) deadlock detected
+DETAIL:  Process 1506 waits for AccessExclusiveLock on relation 17951 of database 16384; blocked by process 1415.
+Process 1415 waits for ShareLock on transaction 2302; blocked by process 1506.
+HINT:  See server log for query details.
+[SQL: -- Migration 0023 : port du contexte RLS signé
+"""
 
 
 def _retry_on_deadlock(
@@ -524,15 +613,10 @@ class AlembicUpgradePathTests(PostgresIntegrationBase):
 class DeadlockRetryPolicyTests(unittest.TestCase):
     """Politique de reprise A-48 : tests purs, exécutés sans PostgreSQL et sans skip."""
 
-    def test_deadlock_reported_by_ci_is_retried(self) -> None:
-        ci_stderr = (
-            "psycopg.errors.DeadlockDetected: deadlock detected\n"
-            "DETAIL:  Process 1506 waits for AccessExclusiveLock on relation 17951 of database 5; "
-            "blocked by process 1415.\n"
-            "Process 1415 waits for ShareLock on transaction 2302; blocked by process 1506."
-        )
+    def test_deadlock_traceback_from_ci_job_log_is_retried(self) -> None:
+        self.assertNotIn("40P01", CI_DEADLOCK_STDERR)
         results = [
-            subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr),
+            subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=CI_DEADLOCK_STDERR),
             subprocess.CompletedProcess(args=[], returncode=0, stdout="OK", stderr=""),
         ]
         calls = []
@@ -541,11 +625,13 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
             calls.append(1)
             return results[len(calls) - 1]
 
-        result = _retry_on_deadlock(run_once, label="alembic upgrade head", sleep=lambda _seconds: None)
+        result = _retry_on_deadlock(
+            run_once, label="alembic upgrade head", sleep=lambda _seconds: None, log=_discard_log
+        )
 
         self.assertEqual(len(calls), 2)
         self.assertEqual(result.returncode, 0)
-        self.assertTrue(is_deadlock_failure(ci_stderr))
+        self.assertTrue(is_deadlock_failure(CI_DEADLOCK_STDERR))
 
     def test_retry_injects_sleep_instead_of_waiting_for_real(self) -> None:
         ci_stderr = "psycopg.errors.DeadlockDetected: deadlock detected"
@@ -557,7 +643,7 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
             return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr)
 
         started = time.monotonic()
-        result = _retry_on_deadlock(run_once, attempts=3, sleep=delays.append)
+        result = _retry_on_deadlock(run_once, attempts=3, sleep=delays.append, log=_discard_log)
         elapsed = time.monotonic() - started
 
         self.assertEqual(len(calls), 3)
@@ -576,7 +662,7 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
                 args=[], returncode=1, stdout="", stderr="psycopg.errors.DeadlockDetected: deadlock detected"
             )
 
-        _retry_on_deadlock(run_once, attempts=1, sleep=delays.append)
+        _retry_on_deadlock(run_once, attempts=1, sleep=delays.append, log=_discard_log)
 
         self.assertEqual(len(calls), 1)
         self.assertEqual(delays, [])
@@ -590,7 +676,7 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
                 args=[], returncode=1, stdout="", stderr="psycopg.errors.UndefinedTable: relation absente"
             )
 
-        result = _retry_on_deadlock(run_once, sleep=lambda _seconds: None)
+        result = _retry_on_deadlock(run_once, sleep=lambda _seconds: None, log=_discard_log)
 
         self.assertEqual(len(calls), 1)
         self.assertEqual(result.returncode, 1)
@@ -603,7 +689,7 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
             calls.append(1)
             return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=ci_stderr)
 
-        result = _retry_on_deadlock(run_once, attempts=3, sleep=lambda _seconds: None)
+        result = _retry_on_deadlock(run_once, attempts=3, sleep=lambda _seconds: None, log=_discard_log)
 
         self.assertEqual(len(calls), 3)
         self.assertEqual(result.returncode, 1)
@@ -612,6 +698,70 @@ class DeadlockRetryPolicyTests(unittest.TestCase):
         self.assertTrue(is_deadlock_failure("psycopg.errors.Error: SQLSTATE 40P01"))
         self.assertTrue(is_deadlock_failure("sqlstate='40P01'"))
         self.assertTrue(is_deadlock_failure("psycopg.errors.DeadlockDetected: deadlock detected"))
+
+    def test_bare_40p01_without_sqlstate_context_is_not_a_deadlock(self) -> None:
+        # Le code seul apparaît dans des textes qui ne sont pas des échecs de sérialisation
+        # (runbooks, références de policy) : il doit être ancré sur `SQLSTATE`.
+        for text in (
+            "policy ref 40P01",
+            "voir le runbook 40P01 avant de relancer",
+            "x40P01y",
+            "40P010",
+            "retry code: 40P01 mentionné dans la documentation",
+        ):
+            self.assertFalse(is_deadlock_failure(text), text)
+
+    def test_psycopg2_deadlock_class_is_recognised(self) -> None:
+        self.assertTrue(is_deadlock_failure("psycopg2.errors.DeadlockDetected: deadlock detected"))
+
+    def test_sqlalchemy_wrapped_exception_object_is_recognised(self) -> None:
+        # Forme réellement levée par Alembic : le SQLSTATE est porté par `.orig`, pas par
+        # l'enveloppe SQLAlchemy.
+        wrapped = sqlalchemy_exc.OperationalError(
+            "SELECT 1", None, psycopg.errors.DeadlockDetected("deadlock detected")
+        )
+        self.assertIsNone(getattr(wrapped, "sqlstate", None))
+        self.assertEqual(deadlock_sqlstate(wrapped), DEADLOCK_SQLSTATE)
+        self.assertTrue(is_deadlock_failure(wrapped))
+
+        not_deadlock = sqlalchemy_exc.OperationalError(
+            "SELECT 1", None, psycopg.errors.UndefinedTable('relation "foo" does not exist')
+        )
+        self.assertEqual(deadlock_sqlstate(not_deadlock), "42P01")
+        self.assertFalse(is_deadlock_failure(not_deadlock))
+
+    def test_asyncpg_deadlock_exception_object_is_recognised(self) -> None:
+        self.assertTrue(is_deadlock_failure(asyncpg_exceptions.DeadlockDetectedError("deadlock detected")))
+        self.assertFalse(is_deadlock_failure(asyncpg_exceptions.UndefinedTableError("relation absente")))
+
+    def test_bytes_output_is_decoded_before_analysis(self) -> None:
+        self.assertTrue(
+            is_deadlock_failure(
+                b"psql:scripts/upgrade.sql:12: ERROR:  deadlock detected\n"
+                b"DETAIL:  Process 1506 waits for ShareLock on transaction 2302; "
+                b"blocked by process 1415.\n"
+            )
+        )
+        self.assertTrue(is_deadlock_failure("psycopg.errors.DeadlockDetected: deadlock".encode()))
+        self.assertFalse(is_deadlock_failure(b"psycopg.errors.UndefinedTable: relation absente"))
+
+    def test_psql_error_line_is_recognised(self) -> None:
+        self.assertTrue(is_deadlock_failure("ERROR:  deadlock detected"))
+        self.assertFalse(is_deadlock_failure("WARNING:  deadlock detected"))
+
+    def test_server_message_without_class_needs_its_lock_detail(self) -> None:
+        # `str(exc)` d'un vrai deadlock psycopg/asyncpg : ni code, ni nom de classe.
+        server_message = (
+            "deadlock detected\n"
+            "DETAIL:  Process 1506 waits for AccessExclusiveLock on relation 17951 of database 16384; "
+            "blocked by process 1415.\n"
+            "Process 1415 waits for ShareLock on transaction 2302; blocked by process 1506."
+        )
+        self.assertTrue(is_deadlock_failure(server_message))
+        self.assertFalse(is_deadlock_failure("deadlock detected"))
+        self.assertFalse(
+            is_deadlock_failure("deadlock detected\nDETAIL:  something else happened")
+        )
 
     def test_deadlock_word_alone_is_not_a_deadlock_failure(self) -> None:
         # Faux positif historique : un message libre mentionnant « deadlock detected »
@@ -696,6 +846,39 @@ class HarnessGatingTests(unittest.TestCase):
                 getattr(getattr(DeadlockRetryPolicyTests, name), "__unittest_skip__", False),
                 f"{name} est conditionné à PostgreSQL",
             )
+
+    def test_pure_deadlock_tests_really_run_without_postgres(self) -> None:
+        """Contrôle comportemental : ni `setUpClass` ni `SkipTest` ne peut les contourner.
+
+        Une garde structurelle (`issubclass`, `__unittest_skip__`) laissait passer un
+        regatage par `setUpClass` + `raise unittest.SkipTest` — le mécanisme exact de
+        `PostgresIntegrationBase`. On rejoue donc la classe dans un sous-processus pointé
+        sur un port fermé : aucun test ne doit être sauté, et aucun journal `[A-48]` ne doit
+        apparaître, afin qu'une reprise réelle reste identifiable dans les logs CI.
+        """
+        env = dict(os.environ)
+        env["MONTY_TEST_DATABASE_URL_SYNC"] = "postgresql+psycopg://monty:monty@127.0.0.1:1/monty_test"
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "-v",
+                "tests.test_postgres_migrations_integration.DeadlockRetryPolicyTests",
+            ],
+            cwd=BACKEND_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertNotIn("skipped", completed.stderr.lower())
+        self.assertNotIn("[A-48]", completed.stderr)
+        self.assertIn("OK", completed.stderr)
+        ran = re.search(r"Ran (\d+) tests?", completed.stderr)
+        self.assertIsNotNone(ran, completed.stderr)
+        self.assertGreaterEqual(int(ran.group(1)), 11)
 
 
 class CiHarnessStabilityTests(PostgresIntegrationBase):
