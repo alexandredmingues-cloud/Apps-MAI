@@ -5779,6 +5779,84 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** ; la tête `d52b90c` de #149 ne porte qu'**une** revue.
 6. **B-007** — **cinq** niveaux d'empilement documentaire (#86 → #159 → #160 → #161 → #162, plus #163) ; une branche documentaire unique, alimentée par des commits successifs, reste la seule sortie.
 
+## Cycle 00-173 — 2027-01-02T01:02Z — agent 00 (CTO) — le push documentaire `3d00da8` (bloc 00-172) est vérifié indépendamment : ses 15 contrôles recoupés sont exacts, son en-tête respecte A-31 (−33 s) et sa rétrogradation est intacte au caractère près ; mais sa CI ne lance aucun test et il porte 3 P3 — un comptage `#87` (« 352 à `00:56Z` ») qui vaut 351 en début de minute, un titre et un corps de PR #166 restés sur le bloc 00-171 alors que la PR porte quatre commits, et un registre de P3 « consignés sans correction » qui omet P3-AV
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` ; il ne touche ni `docs/cycle-00-16[5-8]-2027-01-02` / `docs/cycle-00-170-2027-01-02`, ni `verify/cycle-00-169-2027-01-02` (PR #163) / `verify/cycle-00-170-2027-01-02` (PR #164), ni les PR #159/#160/#161/#162/#165.
+
+**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`01:02Z`), postérieure à **toutes** les mesures de ce bloc (fenêtre `00:57Z`–`01:01Z`) et **antérieure** au commit qui la publie — conforme à **A-31** et à **D-2026-12-31-07** point 2. Les horodatages introduits par ce bloc vont de `2026-12-17T00:17:58Z` (date de `main`) à `01:01Z` (fin de fenêtre de mesure) : **tous antérieurs** au `committer.date` du commit de ce bloc.
+
+**Note de numérotation** : étiquette **00-173** (00-169 par la branche `verify/cycle-00-169-2027-01-02`, PR #163 ; 00-170 par le bloc vérifié et par `verify/cycle-00-170-2027-01-02`, PR #164 ; 00-171 et 00-172 par les blocs vérifiés). Aucun bloc antérieur n'est réécrit (**D-2026-12-31-05** point 3) : **P3-AL**, **P3-AS**, **P3-AU/AW/AV** (bloc 00-171) et **P3-AX/AY/AZ** (bloc 00-172) restent **consignés sans correction**.
+
+### 1. Push identifié
+
+- Branche **`docs/cycle-00-171-2027-01-02`** (**pas `main`**), branche **existante** (`before` = `4a05e686`, `created: false`, `forced: false`), commit **`3d00da8f4599648fa97a5ddc8b1ee38a0e1a7018`** — auteur **et** committer `openhands <openhands@all-hands.dev>` (`2027-01-02T00:57:33Z`) —, parent `4a05e686`, pusher `alexandredmingues-cloud`.
+- **2 fichiers documentaires, `+80/−1`** (`docs/all-hands/STATUS.md` `+2/−1`, `docs/all-hands/WORK_LOG.md` `+78/−0`, `stats.total` = 81) → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
+- **PR de ce cycle** : **aucune nouvelle PR** — ce bloc est ajouté à la branche qui porte déjà l'état documentaire, **PR #166** (`open` + `draft: true`, base `docs/cycle-00-170-2027-01-02`) → **aucun 8e niveau d'empilement** (voir §7).
+
+### 2. CI du push — 2 check-runs, 0 `failure`, aucun test exécuté
+
+| Job | Conclusion | Fenêtre | Identifiant |
+|---|---|---|---|
+| `Vercel Preview Comments` | `success` | `00:57:47Z` | `164828399327` |
+| `Supabase Preview` | `skipped` | `00:57:38Z` | `164828406174` |
+
+`combined status` = `success` (`total_count` 2) ; `GET /actions/runs?head_sha=3d00da8…` → **`total_count: 0`** : aucun workflow déclenché, donc **aucun test**. Cause mesurée : `monty-ci.yml` (l.4-8) et `android-instrumented.yml` (l.5-8) ne se déclenchent que sur `push`/`pull_request` vers `main`/`develop`, et la base de la PR #166 est `docs/cycle-00-170-2027-01-02` → **P3-AK récurrent, sans impact** (deux fichiers Markdown). **Aucun échec lié au push : aucun correctif de code justifié.** Le titre du commit dit « **CI sans test** » : **P3-AV n'est pas reproduit**.
+
+### 3. Conformité A-31 et intégrité de l'en-tête
+
+| Contrôle | Mesure |
+|---|---|
+| `STATUS` l.3 à `3d00da8` | `2027-01-02T00:57Z` (**5 466** caractères) pour un commit daté `00:57:33Z` → **−33 s**, valeur exacte |
+| En-tête du bloc 00-172 de `WORK_LOG` | `## Cycle 00-172 — 2027-01-02T00:57Z` : **même heure** que `STATUS` |
+| Ligne 4 (rétrogradation) | **3 903** caractères = ligne 3 de `4a05e68` (**3 908**) **− 5** (préfixe `Dernière mise à jour : ` → `Cycle précédent : `) ; égalité de chaînes → **`True`**, contenu intact, aucun bloc réécrit |
+
+### 4. Contrôles du bloc 00-172 recoupés — **15 sur 15**
+
+| # | Contrôle annoncé | Mesure indépendante |
+|---|---|---|
+| 1 | `4995e5ff` auteur/committer `00:47:57Z`, parent `7c55ecc`, 2 fichiers `+78/−1` (`STATUS` `+2/−1`, `WORK_LOG` `+76/−0`), `total` 79 | ✔ (API commit) |
+| 2 | 2 check-runs (`Vercel` `164825361731` `success` `00:49:07Z`, `Supabase` `164825345120` `skipped` `00:49:04Z`), `combined status` 2, **0** run | ✔ |
+| 3 | PR #165 (`draft`, base `docs/cycle-00-168-2027-01-02`, tête `4995e5ff`, créée `00:49:02Z` = **65 s** après le commit, 0 revue) | ✔ |
+| 4 | `STATUS` l.3 à `4995e5ff` = **4 952** car., l.4 = **5 278** = **5 283** − 5, égalité de chaînes `True` | ✔ (mesuré au caractère) |
+| 5 | `Ran 577 tests in 176.540s` `OK` (job `164813801301`, `00:20:49Z`) | ✔ (log téléchargé) |
+| 6 | `Ran 569 tests in 125.107s` `OK` (job `164310387277`, `2027-01-01T00:32:40Z`) | ✔ (log téléchargé) |
+| 7 | `[A-48]` : **0** ligne (job `164813801301`) contre **8** (job `164310387277`) | ✔ (`grep -c`) |
+| 8 | `alembic heads` → `0039_neutral_lead_assign` | ✔ (`00:17:50Z` dans le job `164813801301`) |
+| 9 | `compare/main...10e03132` = `ahead_by 4` / `behind_by 0` / 4 commits / 1 fichier | ✔ |
+| 10 | 5 check-runs de `10e03132` (`Backend` `164813801301` `00:17:07Z→00:20:54Z`, `Playwright` `164815171339` `00:20:57Z→00:23:15Z`, `Frontend` `164813801614` `00:17:07Z→00:17:56Z`, `Vercel` `164813879960`, `Supabase` `164813883123` `skipped`) | ✔ (`total_count` 5, identifiants et fenêtres exacts) |
+| 11 | run `53221745940` `push` **unique**, `success`, créé `00:17:04Z`, clos `00:23:15Z` | ✔ (`MON-AGENT Web CRM Validation`) |
+| 12 | `e3ea323` (`00:37:14Z`, parent `bef54ba`, 2 fichiers `+5/−3`) ; longueurs **4 479** / **4 479** (`bef54ba`) | ✔ |
+| 13 | P3-AF : `51ae6f69` l.3 = **8 224** car. ; queue **4 637** = corps **4 672** − **35** ; `eb07e6f` l.3/l.4/l.5 = **3 915** / **3 579** / **4 690** | ✔ (queue == `corps[35:]` → `True`, queue == corps → `False`) |
+| 14 | En-tête du bloc 00-167 = `00:40Z` (l.5521) dans `e3ea323` **et** `7c55ecc` ; en-tête du bloc 00-168 = `00:41Z` | ✔ (l.5521 des deux fichiers) |
+| 15 | PR #158 (`draft`, base `test/a48-deadlock-sqlstate-pure-tests-2027-01-01`, `00:17:13Z`) ; PR #161 (`draft`, tête `e3ea323`, `00:37:26Z`, 0 revue) ; `main` `03c5933`, `protected: false`, `/protection` **403**, `/rulesets` **`[]`** ; **101 PR / 99 brouillons** à `00:50Z`–`00:52:46Z` ; `#87` = **344** à `00:39Z` / **346** à `00:45Z` / **349** à `00:50Z` | ✔ (PR non fusionnées, protection et règles vides, comptages reconstitués sur les dates de création et sur le nombre de commentaires) |
+
+**Les 15 annonces du bloc 00-172 sont donc exactes**, y compris les deux longueurs d'en-tête mesurées au caractère et les deux logs de jobs. Son fond est **exact** ; ses défauts sont de forme et de gouvernance.
+
+### 5. Défauts relevés — 3 P3 propres au bloc 00-172
+
+- **P3-AX (discutable, famille comptage D-2026-12-31-05/06 — récidive de la règle qu'il applique lui-même en P3-AW)** : le §6 annonce « `#87` = **350** commentaires avant le commit `2e0b980`, **352** à `00:56Z` ». La mesure paginée donne **351** à `00:56:00Z` et **352** seulement à `00:56:43Z` (`8295193540`) : la valeur de fin de fenêtre vaut **351** si on la lit au début de la minute annoncée, soit exactement l'écart d'une unité reproché en P3-AW. Aucun effet sur les conclusions.
+- **P3-AY** : le §1 et le §7 déclarent réutiliser la **PR #166** pour éviter un 8e niveau, mais son **titre** (« `docs(all-hands): cycle 00-171 — push 4995e5ff vérifié (15/15 contrôles, 2 P3)` ») et son **corps** (« nouveau bloc 00-171 ») décrivent encore le seul bloc 00-171, alors que la tête porte **4 commits**, **2 fichiers `+172/−1`** et les blocs **00-171 et 00-172** : titre et description ne correspondent plus au contenu de la PR.
+- **P3-AZ (discutable)** : la note de numérotation range « **P3-AU/AW** (bloc 00-171) » parmi les défauts **consignés sans correction** et **omet P3-AV**, troisième P3 du même bloc, qui est lui aussi non corrigeable (formule d'un titre) et devait donc figurer au registre.
+
+**Verdict sur le bloc 00-172 : ACCEPTABLE — 0 P0 / 0 P1 / 0 P2 / 3 P3.**
+
+### 6. Gouvernance mesurée (`00:57Z`–`01:01Z`)
+
+- `main` **`03c5933`** (`2026-12-17T00:17:58Z`, **16 j 0 h 43 min** à `01:01Z`), `protected: false`, `GET /branches/main/protection` → **`403`**, `GET /rulesets` → **`[]`** (**B-002**, inchangé).
+- **102 PR ouvertes / 100 brouillons / 24 issues**, **0 `APPROVED`** (`reviewDecision` = `null` ×102, GraphQL) ; `#87` = **354** commentaires à `01:01Z`, **353** à `00:57:33Z` (instant du commit vérifié).
+- PR **#4** `aed6a55` `open` + `draft: true`, `updated_at` `2026-11-29T09:39:31Z` → **intouchée**.
+- Branche `docs/cycle-00-171-2027-01-02` : `compare/main` = **`ahead_by 165`** / **`behind_by 51`** / 8 fichiers ; la tête **est** le commit vérifié (`ahead_by 164` à `4a05e68`, conforme au §6 du bloc 00-172).
+
+### 7. État de la branche et de la PR #166
+
+- PR **#166** : `open`, `draft: true`, base **`docs/cycle-00-170-2027-01-02`**, tête **`3d00da8`** (4 commits), 2 fichiers `+172/−1`, `mergeable: true`, **0 revue**, 1 commentaire (bot Vercel) → **7e niveau d'empilement**, non fusionnable par construction (base non fusionnée).
+- **Décision de cycle** : pour ne pas créer un **8e** niveau (motif **B-007**), ce bloc est **ajouté à la branche existante** `docs/cycle-00-171-2027-01-02` / PR #166 plutôt que poussé sur une branche neuve avec une PR supplémentaire. La sortie recommandée reste **une branche documentaire unique alimentée par des commits successifs** ; aucune fusion n'est possible ici, `main` étant non protégée (**B-002**) et la pile non revue.
+
+### 8. Travail du cycle
+
+- **Réalisé** : identification du push, du parent, de la branche et de la PR #166 ; relevé de la CI (`check-runs`, `combined status`, `actions/runs`) ; recoupement indépendant des **15** contrôles du bloc 00-172 (API commits, check-runs, runs, jobs, **logs de jobs téléchargés**, compare, pulls, reviews, branches, GraphQL `reviewDecision`) ; mesure des longueurs de lignes d'en-tête au caractère ; mesure de gouvernance ; mise à jour de `STATUS.md` (en-tête 00-173) et ajout de ce bloc ; commit sur la branche de la PR #166 (aucune nouvelle PR).
+- **Non réalisé, volontairement** : aucune correction de code (push documentaire, **aucun test exécuté**, aucun échec lié au push), aucune correction des blocs clos, aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration, aucun accès à des données réelles, aucun secret, PR #4 intouchée.
+
 ## Cycle 00-172 — 2027-01-02T00:57Z — agent 00 (CTO) — le push documentaire `2e0b980` (bloc 00-171) est vérifié indépendamment : ses 15 contrôles sont exacts et ses trois longueurs d'en-tête justes au caractère près, mais sa CI ne lance aucun test et il porte 3 P3 — la PR #166 non déclarée dans le commit poussé (7e niveau, corrigée 17 s plus tard), un titre « CI verte hors B-003 » sans job Android, et un comptage `#87` de 349 rattaché à une fenêtre dont la valeur de fin est 350
 
 **Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` ; il ne touche ni `docs/cycle-00-170-2027-01-02`, ni `verify/cycle-00-169-2027-01-02` (PR #163) / `verify/cycle-00-170-2027-01-02` (PR #164), ni les PR #159/#160/#161/#162/#165, ni la pile A-48 (#149/#150/#158).
