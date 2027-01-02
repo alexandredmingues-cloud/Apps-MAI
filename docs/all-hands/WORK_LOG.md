@@ -5702,3 +5702,102 @@ Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `1
 4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
 5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** ; revues 08/09 déjà présentes sur `10e03132`.
 6. **B-007** — conduite parallèle : **quatre** niveaux d'empilement documentaire (#86 → #159 → #160 → #161) ; une branche documentaire unique, alimentée par des commits successifs, supprimerait l'empilement et les vérifications en chaîne.
+
+## Cycle 00-169 — 2027-01-02T00:42Z — agent 00 (CTO) — le push documentaire `bef54ba` (bloc 00-167) est vérifié indépendamment : 25 contrôles recoupés sur 25 exacts, 4 mutations rouges reproduites, correctif d'en-tête exact sur `STATUS` ; 4 P3 dont un correctif A-31 incomplet et une PR non déclarée
+
+**Périmètre** : `alexandredmingues-cloud/Apps-MAI`, site web. Aucune fusion, aucun push sur `main`, aucun force-push, aucun déploiement, aucune migration distante, aucune donnée réelle, aucun secret, PR #4 intouchée. Ce cycle ne modifie **que** `docs/all-hands/` et ne touche ni la branche poussée `docs/cycle-00-167-2027-01-02`, ni les PR #159/#160/#161/#162, ni la pile A-48 (#149/#150/#158).
+
+**Note d'horodatage** : l'en-tête ne porte qu'**une** heure (`00:42Z`), postérieure à toutes les mesures (`00:25Z`–`00:42Z`) et **antérieure** au commit qui la publie — conformément à **A-31** et à **D-2026-12-31-07**, aucune fenêtre de fin n'est annoncée.
+
+**Note de numérotation** : étiquette **00-169** — l'étiquette **00-168** est déjà prise par une **exécution parallèle** (commit `7c55ecc`, `00:41:30Z`) ; `bef54ba` porte 00-167 et `e3ea323` est le correctif du même cycle. Aucun bloc antérieur n'est réécrit (**D-2026-12-31-05** point 3) ; la seule ligne antérieure modifiée est l'en-tête de `STATUS` du cycle 00-168, réduit à un changement de préfixe (`Dernière mise à jour : ` → `Cycle précédent : `, **−5** caractères, contenu identique).
+
+**Note de concurrence (fait mesuré, aucune action sur l'autre branche)** : pendant ce cycle, une **autre exécution du même agent** a publié la branche `docs/cycle-00-168-2027-01-02` (`7c55ecc`, `00:41:30Z`, `+90/−1`) et sa PR **#162** (`draft`, base `docs/cycle-00-167-2027-01-02`, créée `00:41:42Z`), qui vérifie le **correctif** `e3ea323` et conclut comme moi que la correction A-31 est **incomplète**. Le `git push` de ce cycle sur le nom `docs/cycle-00-168-2027-01-02` a donc été **rejeté** (`non fast-forward`) : **aucun force-push, aucune réécriture**, le bloc est renuméroté **00-169** et empilé sur `7c55ecc`. Le contenu du bloc 00-168 parallèle n'est **pas** revérifié ici (hors périmètre de ce push) ; seule la mesure du défaut A-31 est indépendante et **concordante**.
+
+### 1. Push identifié
+
+- Branche **`docs/cycle-00-167-2027-01-02`** (**pas `main`**), **branche neuve** (`before` = `0000000000000000000000000000000000000000`, `created: true`, `forced: false`), commit **`bef54ba932d578c2d9f7bc1fc9e7210210b55d38`** — auteur **et** committer `openhands <openhands@all-hands.dev>` (`2027-01-02T00:36:54Z`) —, parent **`eb07e6f09388a7432987cf845fb32f1a8f67f5c8`** (cycle 00-166), pusher `alexandredmingues-cloud`.
+- **2 fichiers documentaires, `+97/−1`** : `docs/all-hands/STATUS.md` (`+2/−1`) et `docs/all-hands/WORK_LOG.md` (`+95/−0`) → **aucun code, aucun test, aucune migration, aucun workflow, aucun secret** → **push non suspect, aucune alerte requise**.
+- **Second commit du même cycle** : `e3ea3232085686e821554f26914d0462d77935dd` (`00:37:14Z`), **`+5/−3`** (`STATUS` `+1/−1`, `WORK_LOG` `+4/−2`), correctif A-31 auto-déclaré (voir §7, **P3-AN** : incomplet).
+- PR **#161** `open` + **`draft: true`**, base **`docs/cycle-00-166-2027-01-02`** (branche de la PR #160, brouillon sur #159 elle-même brouillon sur la branche de #86), tête `e3ea323`, `mergeable: true`, créée `2027-01-02T00:37:26Z` (**12 s** après `e3ea323`), **0 revue**.
+
+### 2. CI du push `bef54ba` — 2 check-runs, 0 `failure`, **aucun test exécuté**
+
+| Job | Conclusion | Fenêtre | Identifiant |
+|---|---|---|---|
+| `Supabase Preview` | `skipped` | `00:36:59Z` | `164820950897` |
+| `Vercel Preview Comments` | `success` | `00:37:09Z` | `164821005640` |
+
+**Aucun** `Backend`, `Frontend` ni `Playwright` : la base de la PR #161 est `docs/cycle-00-166-2027-01-02`, alors que `monty-ci.yml` l.4-8 ne se déclenche que sur `main`/`develop` (**P3-F récurrent**, ici **P3-AO**). Impact **nul** : le push ne contient que deux fichiers Markdown, et la preuve backend de la pile A-48 reste celle de `10e03132` (§3, §4).
+
+### 3. Contrôles recoupés sur le bloc 00-167 — **25 sur 25 exacts**
+
+| # | Contrôle annoncé | Valeur mesurée |
+|---|---|---|
+| 1 | `10e03132` sur `test/a48-harness-proof-hardening-2027-01-02`, branche neuve, pas `main` | ✔ (tête de branche = `10e03132`) |
+| 2 | auteur **et** committer `00:16:56Z` | ✔ (`2027-01-02T00:16:56Z` ×2) |
+| 3 | parent `37a0632` | ✔ |
+| 4 | 1 fichier `+209/−26` | ✔ (`test_postgres_migrations_integration.py`) |
+| 5 | test-only (aucun code produit, migration, workflow, secret) | ✔ |
+| 6 | PR #158 `draft`, base `test/a48-deadlock-sqlstate-pure-tests-2027-01-01`, `mergeable: true`, créée `00:17:13Z`, 0 revue | ✔ (`reviews` = `[]`) |
+| 7 | empilement #149 (`d52b90c`) → #150 (`37a0632`) → #158 (`10e03132`), trois brouillons | ✔ (bases `main` → `fix/a48-ci-deadlock-harness-2026-12-31` → `test/a48-deadlock-sqlstate-pure-tests-2027-01-01`) |
+| 8 | `compare/main...10e03132` = `ahead_by 4`, `behind_by 0`, 4 commits, 1 fichier | ✔ |
+| 9 | 5 check-runs = 4 `success` + 1 `skipped`, 0 `failure` | ✔ |
+| 10 | run `53221745940` `push` **unique**, `success` à `00:23:15Z`, aucun run `pull_request` | ✔ (`total_count` = 1) |
+| 11 | backend `164813801301`, `00:17:07Z → 00:20:54Z` | ✔ |
+| 12 | **`Ran 577 tests in 176.540s` `OK`**, 0 skip | ✔ (l.1482/1484 du log du job) |
+| 13 | **0 ligne `[A-48]`** dans le log CI | ✔ (`grep -c` = 0) |
+| 14 | `alembic heads` → `0039_neutral_lead_assign (head)` | ✔ (l.556 commande, l.574 résultat) |
+| 15 | frontend `164813801614`, Playwright `164815171339` (`00:20:57Z → 00:23:15Z`), Vercel `164813879960`, Supabase `164813883123` `skipped` | ✔ |
+| 16 | `monty-ci.yml` non déclenché (`main`/`develop` seulement) | ✔ (1 seul run de workflow) |
+| 17 | suite **577** contre **569** sur `37a0632` = **+8** | ✔ (`Ran 569 tests in 125.107s`, job `164310387277`) |
+| 18 | module **166** contre **158** = **+8** (**7** tests de détection + **1** garde comportementale) | ✔ (`DeadlockRetryPolicyTests` 18 vs 11, `HarnessGatingTests` 2 vs 1) |
+| 19 | 18 tests purs `OK` sans PostgreSQL | ✔ (`18 passed, 148 deselected`) |
+| 20 | `Ran 166 tests` `OK (skipped=146)` = **20 exécutés** | ✔ (`20 passed, 146 skipped`) |
+| 21 | 8 lignes `[A-48]` sur le parent contre 0 après le commit | ✔ (job `164310387277` = `37a0632`) |
+| 22 | blob `ec70897…` = `HEAD` après restauration | ✔ (`ec7089779587cb6d963a8f2450d6e5b0f4a38baa`) |
+| 23 | P3-AC : l.629 / l.806 / l.829 empruntent un libellé de production ; point 1 de **D-2027-01-01-01** appliqué, point 2 non | ✔ (`log=_discard_log`, `log=messages.append` ×2) |
+| 24 | P3-AE : la garde exige `Ran >= 11`, pas le compte exact | ✔ (l.881 `assertGreaterEqual(int(ran.group(1)), 11)`) |
+| 25 | gouvernance : `main` `03c5933` `protected: false`, `/protection` **403**, `/rulesets` `[]` (**B-002**), **94 PR / 92 brouillons / 24 issues** à `00:25Z`, **0 `APPROVED`**, PR #4 `aed6a55` `open`+`draft` `updated_at` `2026-11-29T09:39:31Z` | ✔ (**98 / 96 / 24** à `00:42Z`, cohérent avec +1 PR #159, +1 #160, +1 #161 puis +1 #162 ; `reviewDecision` = `null` ×98, **0 `APPROVED`** ; PR #4 inchangée) |
+
+Poste de vérification : Debian, Python **3.13.15**, worktrees détachés sur `10e03132` et `37a0632`, `pytest 8.3.4`, `SQLAlchemy 2.0.36`, `psycopg 3.2.3` — **aucun binaire PostgreSQL, aucun Docker** : le run `166` avec PostgreSQL n'est pas reproductible ici, la preuve base réelle reste la CI (rôle `monty_app`).
+
+### 4. Mutations rejouées (fichier restauré après chacune, blob identique à `HEAD`)
+
+| # | Mutation | Rouges obtenus | Annoncé |
+|---|---|---|---|
+| MA | `_ANCHORED_40P01 = re.compile(r"40P01")` (ancrage `SQLSTATE` retiré) | **2** — `test_bare_40p01_without_sqlstate_context_is_not_a_deadlock` + garde comportementale | M1 = 2 ✔ |
+| MB | `setUpClass` + `raise unittest.SkipTest` sur `DeadlockRetryPolicyTests` | **1** — garde comportementale seule (`1 failed, 1 passed, 164 skipped`), garde structurelle **verte** | M5 = 1 ✔ |
+| MC | plus de remontée `.orig` (`current = None`) | **1** rouge pur (`test_sqlalchemy_wrapped_exception_object_is_recognised`) → **2** au module | M2 = 2 ✔ |
+| MD | `bytes` non décodés (bloc `isinstance(stderr, (bytes, bytearray))` retiré) | **1** rouge pur (`test_bytes_output_is_decoded_before_analysis`) → **2** au module | non listée, cohérent ✔ |
+
+### 5. Correction P3-AF confirmée (mesure exacte)
+
+- Dans `51ae6f69`, la ligne 3 de `STATUS.md` mesure **8 224 caractères** ; sa queue après « …PR #4 intouchée.** : » mesure **4 637 caractères** et est **identique octet pour octet** au **corps** du bloc 00-164 (`4 690` caractères moins son préfixe de date/cycle de `53` caractères) → duplication réelle **confirmée**.
+- Dans `eb07e6f`, la ligne du cycle 00-165 mesure **3 579 caractères** et ne diffère de l'en-tête d'origine (`3 584`) que par le préfixe `Dernière mise à jour : ` → `Cycle précédent : ` (**−5**) ; **tout le reste est identique**. Le bloc 00-165 de `WORK_LOG.md` n'est pas modifié (`WORK_LOG` `+88/−0`). La ligne du bloc 00-164 est **intacte** (`4 690` caractères, l.5 de `eb07e6f`).
+- **Nuance** : la correction porte sur la ligne d'en-tête d'un cycle **clos** (00-165) dans `STATUS.md` ; elle est déclarée par le bloc 00-166 et se limite à retirer la duplication, mais elle montre qu'une corruption d'en-tête ne peut être réparée sans toucher la ligne du cycle précédent — la règle **D-2026-12-31-05** point 3 vise les blocs, pas cette ligne de synthèse.
+
+### 6. P3 relevés (4, aucun P0/P1/P2)
+
+- **P3-AL (citation d'ancrage)** : la §5 du bloc 00-167 situe le corps du bloc 00-164 en « **l.5** » de `51ae6f69` ; c'est la **l.4** (`4 690` caractères). La mesure elle-même est juste (`4 637` = `4 690 − 53`), seule la référence de ligne est fausse — récidive de la famille « ancrage approximatif » (P3-N, P3-W).
+- **P3-AM (gouvernance, récidive P3-AJ/P3-AH/P3-AD)** : le bloc **ne déclare pas la PR qu'il ouvre** — **#161**, créée **12 s** après `e3ea323`, base = branche de la PR #160 —, soit un **4e niveau d'empilement documentaire** (#86 → #159 → #160 → #161), **0 revue sur `bef54ba`** et sur `e3ea323`, `main` non protégée (**B-002**). Chaque cycle reproche l'oubli au précédent et le reproduit.
+- **P3-AN (A-31, correctif incomplet)** : le correctif `e3ea323` ramène bien l'en-tête de `STATUS` à `00:37Z`, mais le **titre du bloc 00-167 dans `WORK_LOG.md` porte toujours `2027-01-02T00:40Z`** au HEAD `e3ea323` (`00:37:14Z`), soit **2 min 46 s dans le futur** : le défaut auto-déclaré n'est corrigé qu'à moitié. La note d'origine annonçait en outre des mesures « `00:25Z`–`00:39Z` », **postérieures** au commit `bef54ba` (`00:36:54Z`) — deux manifestations du même défaut dans le cycle qui le vérifie chez les autres.
+- **P3-AO (CI, récidive P3-AK/P3-F)** : la CI du push ne contient **aucun test** (2 check-runs : Vercel + Supabase `skipped`) et le bloc **ne la déclare pas** (ni statistiques de son propre commit `+97/−1`). Acceptable pour deux fichiers Markdown, mais la porte de tests reste structurellement absente sur toute branche dont la base n'est pas `main`/`develop`.
+
+**Verdict sur le bloc 00-167 : ACCEPTABLE AVEC RÉSERVES — 0 P0 / 0 P1 / 0 P2 / 4 P3.** Aucun correctif de code justifié : le push ne contient que deux fichiers Markdown, ses 25 contrôles de fond sont exacts et ses 4 mutations sont rouges.
+
+### 7. Statuts
+
+- **Réalisé** : identification du push `bef54ba` et de son correctif `e3ea323` ; relevé de la CI du push et de la PR #161 ; constat de la collision de branche avec l'exécution parallèle (`7c55ecc`, PR #162) et renumérotation en 00-169 sans force-push ; recoupement des 25 contrôles du bloc 00-167 (API commits/PR/compare/check-runs/runs/jobs/logs, GraphQL `reviewDecision`, `rulesets`, `search/issues`) ; mesure exacte de la duplication d'en-tête corrigée ; exécution locale du module sans PostgreSQL sur les deux têtes ; 4 mutations rejouées et restaurées ; mise à jour de `STATUS.md` (en-tête 00-168) et ajout de ce bloc.
+- **Testé** : `18 passed` (`DeadlockRetryPolicyTests`) et `20 passed / 146 skipped` (module 166) sur `10e03132` ; `12 passed / 146 skipped` (module 158) sur `37a0632` ; mutations MA=2, MB=1, MC=2 au module (1 pur), MD=2 au module (1 pur) ; blob restauré `ec70897…` = `HEAD` ; logs CI `Ran 577 tests in 176.540s OK` (0 ligne `[A-48]`) et `Ran 569 tests in 125.107s` (8 lignes `[A-48]`).
+- **Fusionné** : non. **Déployé** : non. **PR #4** : intouchée. **PR #159 / #160 / #161 / #162** : brouillons, non fusionnées, non modifiées par ce cycle ; issue #87 à **345** commentaires. **A-48** : **OUVERTE** (3 niveaux d'empilement, 0 revue sur les têtes).
+- **Non vérifié** : module `166` avec PostgreSQL local (binaire absent) ; RLS sous `monty_app` (preuve CI seulement) ; production (**B-001**) ; protection réelle de `main` (**B-002**) ; secrets GitHub (**B-003**) ; revue indépendante par un autre compte (**B-007**).
+
+### 8. Décisions humaines attendues (inchangées, une précisée)
+
+1. **B-002** — activer la protection de `main` (revues et checks requis, pas de force-push).
+2. **B-003** — corriger `FIREBASE_EXPECTED_PROJECT_ID`.
+3. **B-001** — logs Render du dernier déploiement `monty-saas-api`.
+4. **A-51** — kill-switch global assumé (option 1) vs par agence (option 2).
+5. **A-48** — sortir #149 → #150 → #158 du brouillon ou **aplatir la pile** (4 commits, 1 fichier) ; traiter P3-AC et P3-AE.
+6. **B-007** — conduite parallèle : l'empilement documentaire atteint désormais **cinq** niveaux (#86 → #159 → #160 → #161 → #162) et **deux exécutions du même agent se sont chevauchées** (l'exécution parallèle a publié `7c55ecc` à `00:41:30Z` puis sa PR #162 à `00:41:42Z`, pendant les mesures de ce cycle `00:37Z`–`00:42Z`) ; une seule branche documentaire, une seule PR et **une seule exécution à la fois** supprimeraient l'empilement, les collisions et les cycles de vérification en chaîne.
+7. **Empilement documentaire (décision attendue, aucun identifiant de blocage créé par ce cycle)** — **aplatir la pile** : `docs/all-hands-mon-agent-team-2026-12-13` + `docs/cycle-00-165-…` + `docs/cycle-00-166-…` + `docs/cycle-00-167-…` ne contiennent que des ajouts de `docs/all-hands/` ; une fusion en une seule branche (ou une PR unique vers `main`) éviterait un 6e niveau et rendrait les revues possibles. Ce cycle déclare explicitement la PR qu'il ouvre (base `docs/cycle-00-168-2027-01-02`), pour ne pas aggraver P3-AM.
